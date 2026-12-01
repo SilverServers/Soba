@@ -60,11 +60,11 @@ use Cms\Ui\Theme;
                     <p class="form-help">Shown on the admin's top bar and on the sign-in pages, each in the version that reads on its background. With one version set, it is used everywhere; with none, the Site title is shown.</p>
                     <div class="field" data-branding-logo="light">
                         <span class="label">For light backgrounds</span>
-                        <?= FieldRenderer::renderImage('logo_light', $form['logo_light']) ?>
+                        <?= FieldRenderer::renderImage('logo_light', $form['logo_light'], false) ?>
                     </div>
                     <div class="field" data-branding-logo="dark">
                         <span class="label">For dark backgrounds</span>
-                        <?= FieldRenderer::renderImage('logo_dark', $form['logo_dark']) ?>
+                        <?= FieldRenderer::renderImage('logo_dark', $form['logo_dark'], false) ?>
                     </div>
                 </div>
 

@@ -270,17 +270,50 @@
 .customer-list.entry-list .list__row {
   grid-template-columns: minmax(0, 1fr) var(--meta-w) var(--row-actions-w);
 }
+/* SO DOES A MEMBER'S: who and how to reach them, their orders, and Open; and
+   with a course to give (`members/index.php`), its tick box first, in the
+   selectable list's 28px track. */
+.member-list.entry-list .list__row {
+  grid-template-columns: minmax(0, 1fr) var(--meta-w) var(--row-actions-w);
+}
+.member-list.member-list--select .list__row {
+  grid-template-columns: 28px minmax(0, 1fr) var(--meta-w) var(--row-actions-w);
+}
 /* SO DOES A KEY'S OR A WEBHOOK'S ON SETTINGS → API: what it is, when it was
    last used or what it last answered, and the one verb that ends it. */
 .api-list.entry-list .list__row {
   grid-template-columns: minmax(0, 1fr) var(--meta-w) var(--row-actions-w);
+}
+/* A SCHEDULE'S ROW (Bookings → Schedule): a season, a change or a one-off
+   time, said in one cell, and the one verb that ends it. The bookings on a
+   time a save closed have no verb: who, and how to reach them. */
+.schedule-list.entry-list .list__row {
+  grid-template-columns: minmax(0, 1fr) var(--row-actions-w);
+}
+.schedule-list--read.entry-list .list__row {
+  grid-template-columns: minmax(0, 1fr) var(--meta-w);
+}
+/* ITS FACTS ARE ITS DAYS AND ITS TIMES, so on a phone they wrap rather than
+   end in an ellipsis that hides the times the row is there to say. */
+.schedule-list .list__row-title,
+.schedule-list .list__row-sub {
+  overflow: visible;
+  white-space: normal;
+}
+/* A WEBHOOK DELIVERY'S TRIES, each its time and its result, wrap on a phone
+   the same way, rather than hide the later ones (Settings → API). */
+.delivery-list__tries {
+  overflow: visible;
+  white-space: normal;
 }
 /* ONE VERB, ONE TRACK, against the rail's end. In the entry rail's
    `28px auto auto` a lone Open or Revoke sat in the 28px glyph slot, its right
    edge 28px from the row's where every other list's last verb ends at 12, the
    row's padding — measured at 1440 on Customers and Settings → API. */
 .customer-list.entry-list .list__row-actions,
-.api-list.entry-list .list__row-actions {
+.member-list.entry-list .list__row-actions,
+.api-list.entry-list .list__row-actions,
+.schedule-list.entry-list .list__row-actions {
   grid-template-columns: auto;
   justify-content: end;
 }
@@ -354,7 +387,18 @@
   .entry-list .list__row,
   .user-list.entry-list .list__row,
   .customer-list.entry-list .list__row,
+  .member-list.entry-list .list__row,
   .api-list.entry-list .list__row { grid-template-columns: minmax(0, 1fr) auto; }
+  /* A MEMBER'S ROW WITH ITS TICK BOX: the box, the name and Open on the first
+     line, their orders under the NAME. */
+  .member-list.member-list--select .list__row {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    grid-template-areas: "check main acts" ". meta meta";
+  }
+  .member-list.member-list--select .list__row > .entry-list__check  { grid-area: check; }
+  .member-list.member-list--select .list__row > .entry-list__main   { grid-area: main; }
+  .member-list.member-list--select .list__row > .list__row-meta     { grid-area: meta; }
+  .member-list.member-list--select .list__row > .list__row-actions  { grid-area: acts; }
   .entry-list .list__row-meta { justify-content: flex-start; }
 
   /* A ROW WITH A FACE HAS FOUR CELLS, and the two-track collapse above placed
@@ -1876,6 +1920,21 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .form-main .child-row .textarea { background-color: var(--surface); }
 .form-main .child-row .media-picker__preview { background: var(--surface); }
 .form-main .form-card .child-row .btn:not(.btn--primary) { background: var(--surface); }
+/* A ROW'S OWN PANEL, INSIDE IT: a module's lessons on its course's editor
+   (`Content\Courses`). The panel sits in the row's padding with an edge of
+   its own, and its rows go back to the form's tone so a lesson does not read
+   as the module around it. */
+.child-row__children { padding: 0 var(--sp-3) var(--sp-3); }
+.child-row__children > [data-children] {
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.child-row__children .form-card__title { font-size: var(--fs-sm); }
+.form-main .child-row__children .child-row { background: var(--surface-2); }
+/* A LESSON'S MOVE TO: a choice in its bar, its own width. */
+.child-row__move { flex: none; }
+.form-main .child-row .child-row__move .select { width: auto; max-width: 14rem; min-height: 28px; }
 
 /* ═══ 8b. THE FIELD EDITOR ════════════════════════════════════════════════ */
 
@@ -3184,12 +3243,20 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .dashboard-panels > .dashboard-panel--third { grid-column: span 4; }
 .dashboard-panel__body { overflow-wrap: anywhere; }
 .dashboard-panels + :is(.alert, .panel__section, .card-grid) { margin-top: var(--sp-5); }
+/* AND THE CMS'S OWN PANELS (courses, members, recent sales) under the
+   figures; no other screen has a row of panels after a grid of cards. */
+.card-grid + .dashboard-panels { margin-top: var(--sp-5); }
 @media (max-width: 720px) {
   .dashboard-panels > .dashboard-panel--half,
   .dashboard-panels > .dashboard-panel--third { grid-column: span 12; }
 }
 /* TWO FORMS ON ONE PAGE, one card each, stand apart as two cards do. */
 .page > form + form { display: block; margin-top: var(--sp-5); }
+/* AND A CARD THAT IS NO FORM (an email's preview, Settings → Email's list of
+   emails) stands apart from the card or form beside it the same way. Measured
+   before adding: no other screen has a top-level card beside a form or card. */
+.page > :is(form, .form-main) + .form-main,
+.page > .form-main + form { margin-top: var(--sp-5); }
 
 /* THE RESULT LINE IS AN ALERT SURFACE, not coloured text on the panel. Its own
    box, its own tint, its own edge — the rule that keeps red off ordinary
@@ -5052,7 +5119,8 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 /* ── The order list's select-all ───────────────────────────────────────────
    Above the list, in the bulk bar, with its box over the rows' boxes: the
    row's padding and the list's border to the left of it, in the same track. */
-.order-list__all {
+.order-list__all,
+.member-list__all {
   /* The list's tick track (`.entry-list--select`), out here above it. */
   --check-w: 28px;
   width: var(--check-w);
@@ -5143,6 +5211,9 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 }
 .print-doc__items th { font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--ink-2); }
 .print-doc__items .print-doc__num { text-align: right; }
+/* A DAY SHEET ON PAPER: a table to each time, each time's heading standing
+   off the table before it. */
+.print-doc__items + .print-doc__label { margin-top: var(--sp-6); }
 .print-doc__totals { margin: var(--sp-4) 0 var(--sp-5) auto; border-collapse: collapse; }
 .print-doc__totals th { padding: var(--sp-1) var(--sp-5) var(--sp-1) 0; font-weight: var(--fw-regular); text-align: left; color: var(--ink-2); }
 .print-doc__totals td { padding: var(--sp-1) 0; text-align: right; }
@@ -5559,6 +5630,10 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .modal--wide .textarea { max-height: 50vh; font-family: var(--font-mono); font-size: var(--fs-xs); }
 .prompt-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .prompt-file .form-help { margin: 0; }
+/* THE PICTURE A BOX DESCRIBES (`Prompt.ask()`'s `picture`): small, over its
+   label, in the library's own frame (`.media-picker__preview`), so its alt
+   text is written looking at it. */
+.prompt-picture { width: 160px; margin-bottom: var(--sp-2); }
 
 /* THE MODAL'S BODY KEEPS ITS LINE BREAKS. The shortcuts list is written with
    them and `.modal__body` is ordinary prose everywhere else, so this is the one
@@ -6671,3 +6746,16 @@ html.is-dragging-menu { cursor: grabbing; }
   max-height: none;
 }
 .mi-icons--glyphs .mi-icons__cell { width: 36px; font-size: var(--fs-xl); line-height: 1; }
+
+/* AN EMAIL'S PREVIEW (Settings → Email → an email): the email's own HTML in a
+   frame, so the admin's styles never reach it and it is drawn as a mail
+   program draws it. As tall as the email once it loads (email-preview.js). */
+.email-preview {
+  display: block;
+  width: 100%;
+  height: 640px;
+  margin-top: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface-inset);
+}

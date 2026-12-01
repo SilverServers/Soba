@@ -59,6 +59,7 @@ class GalleryController
         }
         $placeKey = self::postedPlace($errors, null);
         $posted   = $this->parseItems($_POST, $errors);
+        $this->describedOr($posted, $errors);
 
         if (!empty($errors)) {
             [$placesList, $holders] = self::placesForGallery();
@@ -137,6 +138,7 @@ class GalleryController
         }
         $placeKey = self::postedPlace($errors, $gallery['place_key'] ?? null);
         $posted   = $this->parseItems($_POST, $errors);
+        $this->describedOr($posted, $errors);
 
         if (!empty($errors)) {
             [$placesList, $holders] = self::placesForGallery();
@@ -295,6 +297,21 @@ class GalleryController
             ];
         }
         return $items;
+    }
+
+    /**
+     * A PICTURE WITH NO ALT TEXT, while the site asks for it on every one
+     * (`Media\AltText`): the gallery's, named in one sentence.
+     *
+     * @param list<array{attachment_id: int}> $posted
+     * @param list<string>                    $errors
+     */
+    private function describedOr(array $posted, array &$errors): void
+    {
+        $problem = \Cms\Media\AltText::picturesProblem(array_column($posted, 'attachment_id'), '');
+        if ($problem !== null) {
+            $errors[] = $problem;
+        }
     }
 
     /**

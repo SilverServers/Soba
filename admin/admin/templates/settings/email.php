@@ -66,6 +66,12 @@ $tested      = $tested ?? null;
     <div class="page__header">
         <div class="page__header-main">
             <h1 class="page__title">Email</h1>
+            <?php if (\Cms\Mail\Mailer::paused()): ?>
+                <p class="page__subtitle" data-mail-paused>Sending is paused: nothing leaves the site, and the email log says what was held.</p>
+            <?php endif; ?>
+        </div>
+        <div class="page__header-actions">
+            <a class="btn" href="<?= h(Url::admin('tools/email-log')) ?>" data-mail-log-link><?= icon('list-ol', 'icon icon--sm') ?>Email log</a>
         </div>
     </div>
 
@@ -118,6 +124,19 @@ $tested      = $tested ?? null;
 
         <div class="form-main">
             <div class="form-card">
+
+                <?php // THE PAUSE, its box the switch: on a copy being tried, or while
+                      // something is put right, nothing leaves (`Mailer::paused()`). ?>
+                <div class="form-card__section" data-mail-pause>
+                    <?= panel_title('Sending', 'mail-sending') ?>
+                    <label class="check-list__row check-list__row--stacked" for="f-mail-paused">
+                        <input type="checkbox" id="f-mail-paused" name="mail_paused" value="1"<?= $opt(\Cms\Mail\Mailer::PAUSE_KEY) === '1' ? ' checked' : '' ?>>
+                        <span class="check-list__body">
+                            <span class="check-list__name">Do not send</span>
+                            <span class="check-list__note">Nothing leaves the site: each email is held, and the email log says so. Sign-in links and codes are held too; a test email still goes.</span>
+                        </span>
+                    </label>
+                </div>
 
                 <div class="form-card__section">
                     <?= panel_title('Sender', 'sender') ?>
@@ -294,5 +313,38 @@ $tested      = $tested ?? null;
             </div>
         </div>
     </form>
+
+    <?php // WHAT EACH EMAIL SAYS (`Mail\Emails`): the emails customers and
+          // members get, a section for each group the site has, each email
+          // worded, previewed and tested on its own screen. A list is the
+          // rest of its section (`--bleed`). ?>
+    <?php $emailGroups = \Cms\Mail\Emails::shown(); ?>
+    <?php if ($emailGroups !== []): ?>
+        <div class="form-main" data-emails>
+            <div class="form-card">
+                <?php foreach ($emailGroups as $group => $keys): ?>
+                    <div class="form-card__section" data-emails-group="<?= h($group) ?>">
+                        <?= panel_title(\Cms\Mail\Emails::GROUPS[$group], 'emails-' . $group) ?>
+                        <div class="list list--bleed entry-list">
+                            <?php foreach ($keys as $key): ?>
+                                <?php $mail = \Cms\Mail\Emails::LIST[$key]; ?>
+                                <div class="list__row" data-email-row="<?= h($key) ?>">
+                                    <div class="entry-list__main">
+                                        <a class="list__row-link list__row-title" href="<?= h(Url::admin('settings/email/' . $key)) ?>"><?= h((string) $mail['label']) ?></a>
+                                        <div class="list__row-sub"><?= h((string) $mail['when']) ?></div>
+                                    </div>
+                                    <div class="list__row-meta">
+                                        <?php if (\Cms\Mail\Emails::edited($key)): ?><span data-email-edited>Your wording</span><?php endif; ?>
+                                        <?php if (\Cms\Mail\Emails::isOff($key)): ?><span data-email-off>Off</span><?php endif; ?>
+                                    </div>
+                                    <div class="list__row-actions"></div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    <?php endif; ?>
 
 </div>

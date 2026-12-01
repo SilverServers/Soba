@@ -70,7 +70,7 @@ final class TwoStep
     /** The choices for "Remember this browser", in days. */
     public const REMEMBER_CHOICES = [7, 30, 90];
 
-    public const ROLE_NAMES = ['admin' => 'Administrators', 'shop_manager' => 'Shop managers', 'editor' => 'Editors', 'author' => 'Authors'];
+    public const ROLE_NAMES = ['admin' => 'Administrators', 'shop_manager' => 'Shop managers', 'editor' => 'Editors', 'author' => 'Authors', 'course_author' => 'Course authors'];
 
     public const GRACE_RANGE        = [0, 90];
     public const CODE_MINUTES_RANGE = [2, 60];
@@ -411,7 +411,8 @@ final class TwoStep
             "Your code to finish signing in to {$site} is:\n\n    {$code}\n\n"
             . "It works for {$minutes} minutes, once.\n\n"
             . "If you did not just sign in, someone else knows your password. Change it: "
-            . LoginUrl::url() . "?action=lostpassword\n"
+            . LoginUrl::url() . "?action=lostpassword\n",
+            ['log_subject' => 'A sign-in code for ' . $site]   // the email log is read by staff: never the code
         );
 
         return 'sent';

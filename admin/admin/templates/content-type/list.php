@@ -526,14 +526,16 @@ ob_start();
                                 </select>
                             <?php endif; ?>
 
-                            <?php // PUBLISHED, PRIVATE OR SAMPLE — the three a
+                            <?php // PUBLISHED, MEMBERS, PRIVATE OR SAMPLE — the four a
                                   // selection can share. Password needs a
-                                  // password, and Scheduled is a date, not a
-                                  // status. ?>
+                                  // password, a course for members is chosen
+                                  // on the entry, and Scheduled is a date, not
+                                  // a status. ?>
                             <label class="label" for="bulk-status">Status</label>
                             <select class="select" id="bulk-status" name="bulk_status">
                                 <option value="">No change</option>
                                 <option value="published">Published</option>
+                                <option value="members">Members</option>
                                 <option value="private">Private</option>
                                 <option value="sample">Sample</option>
                             </select>

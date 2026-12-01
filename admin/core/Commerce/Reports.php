@@ -141,6 +141,38 @@ final class Reports
     }
 
     /**
+     * Each product's sales for a range of days, by its entry, counted as
+     * `byProduct()` counts them: the orders it was in, what its lines sold
+     * for, what was refunded on them, and the net, paid less refunded. For
+     * whoever is paid a share of a course's sales (`Commerce\CreditSales`).
+     *
+     * @return array<int, array{orders: int, sold: int, refunded: int, net: int}> by entry id
+     */
+    public static function byPost(string $from, string $to): array
+    {
+        $ids = array_map(static fn (array $o): int => (int) $o['id'], self::orders($from, $to));
+        if ($ids === []) {
+            return [];
+        }
+        $stmt = Database::getInstance()->prepare(
+            "SELECT i.post_id, COUNT(DISTINCT i.order_id) AS orders, SUM(i.line_total) AS sold, SUM(COALESCE(r.refunded, 0)) AS refunded
+               FROM order_items i
+          LEFT JOIN (SELECT order_item_id, SUM(amount) AS refunded FROM order_refund_items GROUP BY order_item_id) r
+                 ON r.order_item_id = i.id
+              WHERE i.order_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ") AND i.post_id IS NOT NULL
+           GROUP BY i.post_id"
+        );
+        $stmt->execute($ids);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $out[(int) $r['post_id']] = ['orders' => (int) $r['orders'], 'sold' => (int) $r['sold'], 'refunded' => (int) $r['refunded'],
+                'net' => (int) $r['sold'] - (int) $r['refunded']];
+        }
+
+        return $out;
+    }
+
+    /**
      * The tax collected, by where it was charged and by tax: what a GST/HST
      * return, or a province's own, is filled in from. Each with the orders it
      * was charged on, what was collected, what was refunded with refunds, and
@@ -210,7 +242,7 @@ final class Reports
         foreach ($rows as $row) {
             fputcsv($out, array_map(static function (string $key) use ($row): string {
                 $v = $row[$key] ?? '';
-                return in_array($key, ['goods', 'discount', 'delivery', 'tax', 'total', 'refunded', 'net', 'sales', 'collected'], true)
+                return in_array($key, ['goods', 'discount', 'delivery', 'tax', 'total', 'refunded', 'net', 'sales', 'collected', 'share'], true)
                     ? Money::edit((int) $v) : (string) $v;
             }, array_keys($columns)), ',', '"', '');
         }

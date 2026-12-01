@@ -137,7 +137,7 @@ class Page
             "SELECT p.*, " . \Cms\Models\User::bylineSql('u') . " AS author_name
              FROM pages p
              JOIN users u ON u.id = p.author_id
-             WHERE p.slug = :slug AND p.status IN ('published', 'password', 'private')
+             WHERE p.slug = :slug AND p.status IN ('published', 'password', 'members', 'private')
                AND " . \Cms\Models\Post::inLanguage('p', $lang) . "
              LIMIT 1"
         );
@@ -157,10 +157,10 @@ class Page
         $stmt = $pdo->prepare(
             'INSERT INTO pages
                  (parent_id, title, slug, lang, translation_of, content, excerpt, menu_order, status, unpublish_at,
-                  password_hash, featured_image_id, seo_title, meta_description, author_id)
+                  password_hash, members_course_id, featured_image_id, seo_title, meta_description, author_id)
              VALUES
                  (:parent_id, :title, :slug, :lang, :translation_of, :content, :excerpt, :menu_order, :status, :unpublish_at,
-                  :password_hash, :featured_image_id, :seo_title, :meta_description, :author_id)'
+                  :password_hash, :members_course_id, :featured_image_id, :seo_title, :meta_description, :author_id)'
         );
         $lang = \Cms\Site\Language::checked((string) ($data['lang'] ?? ''));
         $stmt->execute([
@@ -178,6 +178,8 @@ class Page
             ':status'            => $data['status']            ?? 'private',
             ':unpublish_at'      => self::unpublishAt($data['unpublish_at'] ?? null),
             ':password_hash'     => $data['password_hash']     ?? null,
+            // MEMBERS OF ONE COURSE, for a page for members (migration 155).
+            ':members_course_id' => !empty($data['members_course_id']) ? (int) $data['members_course_id'] : null,
             ':featured_image_id' => !empty($data['featured_image_id']) ? (int) $data['featured_image_id'] : null,
             ':seo_title'         => trim($data['seo_title']    ?? '') ?: null,
             ':meta_description'  => trim($data['meta_description'] ?? '') ?: null,
@@ -220,6 +222,9 @@ class Page
         $pdo    = Database::getInstance();
         $ending = array_key_exists('unpublish_at', $data);
         $summed = array_key_exists('excerpt', $data);
+        // ITS COURSE, for a page for members, only when named: the screen
+        // names it, and an import or the assistant leaves it alone.
+        $coursed = array_key_exists('members_course_id', $data);
         $stmt   = $pdo->prepare(
             'UPDATE pages
              SET parent_id         = :parent_id,
@@ -230,6 +235,7 @@ class Page
                  status            = :status,
                  ' . ($ending ? 'unpublish_at      = :unpublish_at,' : '') . '
                  ' . ($summed ? 'excerpt           = :excerpt,' : '') . '
+                 ' . ($coursed ? 'members_course_id = :members_course_id,' : '') . '
                  password_hash     = :password_hash,
                  featured_image_id = :featured_image_id,
                  seo_title         = :seo_title,
@@ -237,7 +243,8 @@ class Page
              WHERE id = :id'
         );
         $stmt->execute(($ending ? [':unpublish_at' => self::unpublishAt($data['unpublish_at'])] : [])
-            + ($summed ? [':excerpt' => \Cms\Models\Post::cleanExcerpt($data['excerpt'])] : []) + [
+            + ($summed ? [':excerpt' => \Cms\Models\Post::cleanExcerpt($data['excerpt'])] : [])
+            + ($coursed ? [':members_course_id' => !empty($data['members_course_id']) ? (int) $data['members_course_id'] : null] : []) + [
             ':parent_id'         => $data['parent_id']         ?? null,
             ':title'             => $data['title'],
             ':slug'              => $data['slug'],

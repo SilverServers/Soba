@@ -31,7 +31,7 @@ class ReportController
     {
         Auth::requireRole('shop_manager');
 
-        [$period, $from, $to, $by] = $this->asked();
+        [$period, $from, $to, $by] = self::asked();
         $summary  = Reports::summary($from, $to);
         $byDate   = Reports::byDate($from, $to, $by);
         $products = Reports::byProduct($from, $to);
@@ -49,7 +49,7 @@ class ReportController
     {
         Auth::requireRole('shop_manager');
 
-        [$period, $from, $to, $by] = $this->asked();
+        [$period, $from, $to, $by] = self::asked();
         $which = (string) ($_GET['report'] ?? 'sales');
         [$rows, $columns] = match ($which) {
             'products' => [Reports::byProduct($from, $to), ['name' => 'Product', 'units' => 'Units', 'sales' => 'Sales']],
@@ -75,7 +75,7 @@ class ReportController
      *
      * @return array{0: string, 1: string, 2: string, 3: string} period, first day, last day, by
      */
-    private function asked(): array
+    public static function asked(): array
     {
         $period = (string) ($_GET['period'] ?? 'this-month');
         $period = isset(self::PERIODS[$period]) ? $period : 'this-month';

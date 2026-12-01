@@ -87,13 +87,14 @@ final class Brevo
     }
 
     /**
-     * Send one message as plain text. True when Brevo answered 2xx.
+     * Send one message, its text and, when given, its HTML (`Layout`). True
+     * when Brevo answered 2xx.
      *
      * @param array{email: string, name?: string}       $sender
      * @param list<array{email: string, name?: string}> $to
      * @param array{email: string, name?: string}|null  $replyTo
      */
-    public function send(array $sender, array $to, ?array $replyTo, string $subject, string $text): bool
+    public function send(array $sender, array $to, ?array $replyTo, string $subject, string $text, ?string $html = null): bool
     {
         $this->error = '';
         if ($this->key === '') {
@@ -109,6 +110,9 @@ final class Brevo
         }
         $payload['subject']     = self::oneLine($subject);
         $payload['textContent'] = $text;
+        if ($html !== null && $html !== '') {
+            $payload['htmlContent'] = $html;
+        }
         // A BYTE THAT IS NOT UTF-8 BECOMES U+FFFD. Without the flag the whole
         // message encodes to false; with one that drops it, the body can be
         // empty, which Brevo refuses with a 400.

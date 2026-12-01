@@ -229,6 +229,12 @@ final class Sidebar
             // them. `sliders` is the adjust mark, so Tools cannot also have it.
             'group-tools'    => 'terminal',
             'group-settings' => 'sliders',
+            // MEMBERS ARE PEOPLE WITH AN ACCOUNT ON THE SITE: one person, filled,
+            // NOT `user-group`, which is the staff on Users.
+            'group-members'  => 'user-solid',
+            // BOOKINGS: a day with a time added to it, the Bookable
+            // archetype's own mark. NOT `calendar`, the Glyph picker's.
+            'group-bookings' => 'calendar-plus',
             // Security GUARDS things. Not `shield-halved`, which System health
             // already wears one group up — two rows with one mark read as one.
             'group-security' => 'lock',
@@ -273,9 +279,21 @@ final class Sidebar
             // A CUSTOMER, the mark the order's Customer panel wears: one person,
             // NOT `user-group`, which is the staff on Users.
             'customers'      => 'user',
+            // A MEMBER, as their group's mark: the one row of it.
+            'members'        => 'user-solid',
+            // THE CALENDAR: a day filled in. NOT `calendar`, the outline an
+            // Events type usually wears from the Glyph picker.
+            'booking-calendar' => 'calendar-solid',
+            // EVERY BOOKING, as their group's mark: its first row, as Members' is.
+            'bookings'       => 'calendar-plus',
+            // THE SCHEDULE: a season's week, the same each time round.
+            'schedule'       => 'repeat',
+            // HOW BOOKINGS WORK (Settings → Bookings), marked as Bookings is.
+            'bookings-settings' => 'calendar-plus',
             // SALES GOING UP: the mark the dashboard's sales card wears. NOT
             // `arrow-trend-down`, which marks a size running low.
             'reports'        => 'arrow-trend-up',
+            'sales'          => 'user-group',
             // WHAT PASSES BETWEEN THE SHOP AND ANOTHER PROGRAM, both ways. NOT
             // `link`, which is Permalinks in the same group.
             'api'            => 'arrows-left-right',
@@ -294,6 +312,9 @@ final class Sidebar
             // THE DISK THEY ARE KEPT ON.
             'backups'        => 'hard-drive',
             'system-health'  => 'shield-halved',
+            // EVERY EMAIL SENT, a record kept in order: `list-ol`, as a history
+            // is marked. NOT `mail`, which is Settings → Email.
+            'email-log'      => 'list-ol',
             'settings'       => 'sliders',
             // THE FRONT DESK: where a business meets the people it serves.
             'business'       => 'bell-concierge',

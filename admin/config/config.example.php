@@ -133,6 +133,25 @@ return [
     // ],
 
     // ----------------------------------------------------------------
+    // Card payments, on Stripe's own page (optional)
+    //
+    // Named here, Settings → Shop offers Card: the customer pays on Stripe's
+    // hosted page and comes back, and the order is marked paid by Stripe's
+    // webhook alone (Commerce\Stripe). `mode` is test or live, and each mode
+    // has its secret key and its webhook's signing secret. In Stripe's
+    // dashboard, send checkout.session.completed,
+    // checkout.session.async_payment_succeeded and charge.refunded to
+    // https://your-site/webhooks/stripe.
+    // ----------------------------------------------------------------
+    // 'stripe' => [
+    //     'mode'                => 'test',
+    //     'test_secret_key'     => 'sk_test_…',
+    //     'test_webhook_secret' => 'whsec_…',
+    //     'live_secret_key'     => 'sk_live_…',
+    //     'live_webhook_secret' => 'whsec_…',
+    // ],
+
+    // ----------------------------------------------------------------
     // Modules (optional) — which optional parts of the CMS this site runs.
     // Every module is on unless switched off here. A switched-off module
     // answers 404 at its addresses and shows nowhere in the admin; its data

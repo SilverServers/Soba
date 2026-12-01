@@ -48,9 +48,9 @@ final class Passwordless
     public const METHODS = ['code' => 'A code by email', 'link' => 'A sign-in link'];
 
     /** The roles that may, in the Users screen's order. */
-    public const ROLES = ['admin' => 'Administrators', 'shop_manager' => 'Shop managers', 'editor' => 'Editors', 'author' => 'Authors'];
+    public const ROLES = ['admin' => 'Administrators', 'shop_manager' => 'Shop managers', 'editor' => 'Editors', 'author' => 'Authors', 'course_author' => 'Course authors'];
 
-    public const DEFAULT_ROLES = ['editor', 'author'];
+    public const DEFAULT_ROLES = ['editor', 'author', 'course_author'];
 
     /** @var array<string, array{0: int, 1: int}> minutes a code or a link works, 10 by default */
     public const LIMITS = ['code' => [5, 60], 'link' => [5, 1440]];
@@ -190,7 +190,8 @@ final class Passwordless
             $code . ' is your sign-in code for ' . $site,
             "Your code to sign in to {$site} is:\n\n    {$code}\n\n"
             . 'It works for ' . $settings['code_minutes'] . " minutes, once.\n\n"
-            . "If you did not ask for it, ignore this message. Nobody can use it without this browser.\n"
+            . "If you did not ask for it, ignore this message. Nobody can use it without this browser.\n",
+            ['log_subject' => 'A sign-in code for ' . $site]   // the email log is read by staff: never the code
         );
     }
 

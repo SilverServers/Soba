@@ -39,6 +39,57 @@
         return { max: max > 0 ? max : 10485760, piece: piece > 0 ? piece : 1048576 };
     };
 
+    /** Does the site ask for alt text on every picture (`Media\AltText`, the head's `alt-required`)? */
+    CMS.altRequired = function () {
+        return !!document.querySelector('meta[name="alt-required"][content="1"]');
+    };
+
+    /** What a box for a picture's alt text says when it is left empty. */
+    CMS.ALT_NEEDED = 'Write what is in the picture: the site asks for alt text on every one.';
+
+    /** Is this file a picture, by its type or, where a system gives none, its name? */
+    function isPicture(file) {
+        return /^image\//i.test(file.type || '') || /\.(jpe?g|png|gif|webp|svg|hei[cf])$/i.test(file.name || '');
+    }
+
+    /**
+     * THE ALT TEXT FOR EACH PICTURE ABOUT TO GO UP, while the site asks for it
+     * on every one: asked for together, before a byte is sent, each picture
+     * drawn over its own box, and each box to be filled (the media API refuses
+     * a picture without it). Resolves to each file's alt text, in order — ''
+     * for a file that is no picture, and for every file while the setting is
+     * off, when nothing is asked — or to null when the person cancels, and
+     * then nothing is to be sent.
+     *
+     * @param {File[]} files
+     * @returns {Promise<string[]|null>}
+     */
+    CMS.describe = function (files) {
+        var out      = files.map(function () { return ''; });
+        var pictures = [];
+        files.forEach(function (file, i) { if (isPicture(file)) { pictures.push(i); } });
+        if (!CMS.altRequired() || !pictures.length || !window.Prompt) { return Promise.resolve(out); }
+
+        var drawn  = [];
+        var fields = pictures.map(function (i) {
+            var address = '';
+            try { address = URL.createObjectURL(files[i]); drawn.push(address); } catch (err) { address = ''; }
+            return { name: 'alt' + i, label: files[i].name, picture: address, required: CMS.ALT_NEEDED };
+        });
+
+        return window.Prompt.ask({
+            title: pictures.length === 1 ? 'Describe this picture' : 'Describe these ' + pictures.length + ' pictures',
+            body: 'Alt text is what a screen reader reads aloud in place of a picture. The site asks for it on every one.',
+            verb: 'Upload',
+            fields: fields
+        }).then(function (got) {
+            drawn.forEach(function (address) { URL.revokeObjectURL(address); });
+            if (got === null) { return null; }
+            pictures.forEach(function (i) { out[i] = String(got['alt' + i] || '').trim(); });
+            return out;
+        });
+    };
+
     /** Is this a HEIC or HEIF photo, by its type or, where a system gives none, its name? */
     function isHeic(file) {
         return /^image\/hei[cf](-sequence)?$/i.test(file.type || '') || /\.hei[cf]$/i.test(file.name || '');

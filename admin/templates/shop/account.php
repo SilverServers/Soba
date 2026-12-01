@@ -102,6 +102,33 @@ $address = static function (array $a, string $prefix): array {
             </section>
         <?php endif; ?>
 
+        <?php // A PAST BUYER MAY KEEP AN ACCOUNT, when anyone can make one and
+              // this address has none: the link they followed proved it, so
+              // a name and a password are all it asks (`MemberController::keep()`). ?>
+        <?php if (!empty($canKeep)): ?>
+            <?php $keepErrors = is_array($keepErrors ?? null) ? $keepErrors : []; ?>
+            <section class="shop-panel" data-account-keep>
+                <h2 class="shop-panel__title">Keep an account</h2><?php /* audit-ok: a section heading */ ?>
+                <p class="shop-account__note">Choose a password, and next time you can sign in with it rather than waiting for a link.</p><?php /* audit-ok: the system saying what an account does */ ?>
+                <form method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('account/keep')) ?>"><?php /* audit-ok: a route on this site */ ?>
+                    <?= Csrf::field() ?>
+                    <?php foreach (['name' => ['Your name', 'text', 'name'], 'password' => ['Password', 'password', 'new-password']] as $key => [$label, $type, $auto]): /* audit-ok: fields' labels */ ?>
+                        <?php $message = (string) ($keepErrors[$key] ?? ''); ?>
+                        <div class="shop-field<?= $message !== '' ? ' shop-field--error' : '' ?>">
+                            <label class="shop-field__label" for="account-keep-<?= htmlspecialchars($key) ?>"><?= htmlspecialchars($label) ?></label>
+                            <input class="shop-field__input" type="<?= htmlspecialchars($type) ?>" id="account-keep-<?= htmlspecialchars($key) ?>" name="<?= htmlspecialchars($key) ?>"
+                                   autocomplete="<?= htmlspecialchars($auto) ?>" value="<?= $key === 'name' ? htmlspecialchars((string) ($keepErrors['name_value'] ?? '')) : '' ?>">
+                            <?php if ($message !== ''): ?>
+                                <p class="shop-field__error"><?= htmlspecialchars($message) ?></p>
+                            <?php endif; ?>
+                        </div>
+                    <?php endforeach; ?>
+                    <p class="shop-account__note"><?= htmlspecialchars(\Cms\Security\PasswordPolicy::summary()) ?></p>
+                    <button type="submit" class="shop-btn">Keep my account</button><?php /* audit-ok: the button names what it does */ ?>
+                </form>
+            </section>
+        <?php endif; ?>
+
         <form method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('account/leave')) ?>" data-account-leave><?php /* audit-ok: a route on this site */ ?>
             <?= Csrf::field() ?>
             <button type="submit" class="shop-btn shop-btn--quiet">Sign out</button><?php /* audit-ok: the button names what it does */ ?>

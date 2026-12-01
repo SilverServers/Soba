@@ -95,6 +95,10 @@ final class ShopApi
                 'url'     => (string) $order['tracking_url'],
             ],
             'items'      => array_map(static fn (array $i): array => [
+                // ITS PRODUCT'S ENTRY, and its option, by id (`order_items`):
+                // null for a line no product stands behind, or one since deleted.
+                'product_id'   => (int) ($i['post_id'] ?? 0) > 0 ? (int) $i['post_id'] : null,
+                'variation_id' => (int) ($i['variation_id'] ?? 0) > 0 ? (int) $i['variation_id'] : null,
                 'sku'        => (string) $i['sku'],
                 'name'       => (string) $i['name'],
                 'option'     => (string) ($i['variation_label'] ?? ''),

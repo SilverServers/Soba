@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Cms\Helpers\Asset;
 use Cms\Helpers\Url;
+use Cms\SEO\Archives;
 use Cms\SEO\Head;
 use Cms\Security\Csrf;
 use Cms\Ui\VariableEditor;
@@ -77,6 +78,7 @@ $siteImage = static function (string $key) use ($opt): array {
 $tabs = [
     'general'   => 'General',
     'titles'    => 'Title patterns',
+    'archives'  => 'Archives',
     'schema'    => 'Organisation',
     'robots'    => 'robots.txt',
     'google'    => 'Google',
@@ -171,7 +173,7 @@ $tabUrl = static fn (string $key): string
                         <?php $ogImage = $siteImage('seo_og_image'); ?>
                         <div class="field">
                             <span class="label">Default image</span>
-                            <?= \Cms\ContentType\FieldRenderer::renderImage('seo_og_image', $ogImage['id']) ?>
+                            <?= \Cms\ContentType\FieldRenderer::renderImage('seo_og_image', $ogImage['id'], false) ?>
                             <p class="form-help">
                                 Used when a page or entry has no featured image of its
                                 own. An item's own image always wins.
@@ -261,6 +263,76 @@ $tabUrl = static fn (string $key): string
                 </div>
             </form>
 
+        <?php elseif ($tab === 'archives'): ?>
+            <?php // A TYPE'S ARCHIVE IN SEARCH RESULTS (`SEO\Archives`): each type
+                  // with an archive, its own title, description and sharing
+                  // image for the first page, each starting from what the
+                  // type's registration gives. A fieldset a type, under one
+                  // section, since each type cannot wear a mark of its own. ?>
+            <form method="post" action="<?= h(Url::admin('settings/seo')) ?>">
+                <?= Csrf::field() ?>
+                <input type="hidden" name="_seo_tab" value="archives">
+                <div class="form-card">
+                    <div class="form-card__section">
+                        <?= panel_title('Archives', 'archives') ?>
+                        <p class="form-help form-help--lead">
+                            A type's archive lists its entries at its own address. Its first page can have a
+                            title, a description and a sharing image of its own. Left empty, the title follows
+                            the Archives pattern under Title patterns, there is no description, and the image is
+                            the site's. Later pages, and the archive in the second language, keep the pattern.
+                        </p>
+                        <?php $archiveTypes = Archives::types(); ?>
+                        <?php if ($archiveTypes === []): ?>
+                            <p class="form-help">No type has an archive: each type's entries are listed nowhere of their own.</p>
+                        <?php endif; ?>
+                    </div>
+                        <?php foreach ($archiveTypes as $archiveType => $about): ?>
+                            <?php
+                            $posted = is_array($_POST['archive'][$archiveType] ?? null) ? $_POST['archive'][$archiveType] : null;
+                            $words  = $errors !== [] && $posted !== null
+                                ? ['title' => (string) ($posted['title'] ?? ''), 'description' => (string) ($posted['description'] ?? ''),
+                                   'image' => (string) (($posted['image'] ?? '0') !== '0' ? $posted['image'] : ($posted['image_url'] ?? ''))]
+                                : Archives::of($archiveType);
+                            $pictureId  = ctype_digit($words['image']) ? (int) $words['image'] : 0;
+                            $pictureUrl = ctype_digit($words['image']) ? '' : $words['image'];
+                            $fieldId    = 'f-archive-' . preg_replace('/[^a-z0-9_-]/i', '-', $archiveType);
+                            ?>
+                            <?php // EACH TYPE A SECTION, wearing its own mark from the sidebar. ?>
+                            <div class="form-card__section" data-archive-type="<?= h($archiveType) ?>">
+                                <h2 class="form-card__title"><?= icon(\Cms\Ui\Sidebar::iconFor($about['icon']), 'icon icon--sm') ?><?= h($about['label']) ?></h2>
+                                <p class="form-help form-help--lead">At <a class="link" href="<?= h($about['address']) ?>" target="_blank" rel="noopener"><?= h($about['address']) ?></a></p>
+                                <div class="field" <?= VariableEditor::attrs('archive') ?>>
+                                    <label class="label" for="<?= h($fieldId) ?>-title">Title</label>
+                                    <input class="input" type="text" id="<?= h($fieldId) ?>-title" name="archive[<?= h($archiveType) ?>][title]"
+                                           value="<?= h($words['title']) ?>" spellcheck="false" maxlength="300">
+                                </div>
+                                <div class="field">
+                                    <label class="label" for="<?= h($fieldId) ?>-description">Description</label>
+                                    <textarea class="textarea" id="<?= h($fieldId) ?>-description" name="archive[<?= h($archiveType) ?>][description]"
+                                              rows="2" maxlength="300"><?= h($words['description']) ?></textarea>
+                                </div>
+                                <div class="field">
+                                    <span class="label">Sharing image</span>
+                                    <?= \Cms\ContentType\FieldRenderer::renderImage('archive[' . $archiveType . '][image]', $pictureId, false) ?>
+                                </div>
+                                <?php if ($pictureUrl !== ''): ?>
+                                    <div class="field">
+                                        <label class="label" for="<?= h($fieldId) ?>-image-url">Or an image elsewhere, by its address</label>
+                                        <input class="input" type="text" id="<?= h($fieldId) ?>-image-url" name="archive[<?= h($archiveType) ?>][image_url]"
+                                               value="<?= h($pictureUrl) ?>" spellcheck="false">
+                                        <p class="form-help">Its registration gives this address. The archive uses it while no picture is chosen above; empty the box to stop.</p>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                        <?php endforeach; ?>
+
+                    <div class="form-card__section form-actions">
+                        <div class="form-actions__spacer"></div>
+                        <button type="submit" class="btn btn--primary">Save changes</button>
+                    </div>
+                </div>
+            </form>
+
         <?php elseif ($tab === 'schema'): ?>
             <form method="post" action="<?= h(Url::admin('settings/seo')) ?>">
                 <?= Csrf::field() ?>
@@ -303,7 +375,7 @@ $tabUrl = static fn (string $key): string
                         <?php $orgLogo = $siteImage('seo_org_logo'); ?>
                         <div class="field">
                             <span class="label">Logo</span>
-                            <?= \Cms\ContentType\FieldRenderer::renderImage('seo_org_logo', $orgLogo['id']) ?>
+                            <?= \Cms\ContentType\FieldRenderer::renderImage('seo_org_logo', $orgLogo['id'], false) ?>
                         </div>
                         <?php if ($orgLogo['url'] !== ''): ?>
                         <div class="field">
@@ -461,7 +533,7 @@ $tabUrl = static fn (string $key): string
 
 </div>
 
-<?php if ($tab === 'general' || $tab === 'titles'): ?>
+<?php if ($tab === 'general' || $tab === 'titles' || $tab === 'archives'): ?>
     <?php // The pill editor: its template once, reorder.js for the drag's mirror
           // and line, then the editor itself. ?>
     <?= VariableEditor::template() ?>

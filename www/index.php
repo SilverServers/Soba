@@ -200,6 +200,8 @@ $sessionPath = $sessionPath === '/' ? '/' : rtrim($sessionPath, '/');
 // A PUBLIC PAGE ANSWERED TO A SIGNED-IN ACCOUNT may carry its way into the
 // admin (`Site\EditBar`), so no browser or proxy keeps it for anyone else.
 \Cms\Site\EditBar::begin();
+// AND ONE ANSWERED TO A MEMBER may name them (`Members\Session`).
+\Cms\Members\Session::begin();
 
 // h() / icon() / partial() for the admin templates. Functions, not classes, so
 // the autoloader cannot reach them — see the file's own header. After the site
@@ -288,6 +290,14 @@ $router->addRoute('GET', '/assets/theme/{key:[a-z0-9][a-z0-9_-]*}/{path:.+}', [T
 use Cms\Controllers\Public\ShopController;
 $router->addRoute('GET',  '/cart',                    [ShopController::class, 'cart']);
 $router->addRoute('POST', '/cart/add',                [ShopController::class, 'addToCart']);
+// A TIME OF A BOOKABLE OFFERING, from its page's Book form (`Bookings\Book`).
+$router->addRoute('POST', '/cart/book',               [ShopController::class, 'book']);
+// A BOOKING'S OWN PAGE, and its calendar file once it is confirmed, by its token.
+$router->addRoute('GET',  '/booking/{token:[a-f0-9]{32}}',              [\Cms\Controllers\Public\BookingController::class, 'show']);
+$router->addRoute('GET',  '/booking/{token:[a-f0-9]{32}}/calendar.ics', [\Cms\Controllers\Public\BookingController::class, 'calendar']);
+// A REQUEST CONFIRMED OR DECLINED FROM STAFF'S EMAIL, with no sign-in (`Bookings\Alert`).
+$router->addRoute('GET',  '/booking/act/{token:[0-9a-z.]+}', [\Cms\Controllers\Public\BookingActController::class, 'show']);
+$router->addRoute('POST', '/booking/act/{token:[0-9a-z.]+}', [\Cms\Controllers\Public\BookingActController::class, 'act']);
 $router->addRoute('POST', '/shop/notify',             [ShopController::class, 'notifyWhenBack']);
 // A CUSTOMER'S ORDERS, behind a link to their inbox (`Commerce\CustomerAccount`).
 $router->addRoute('GET',  '/account',                          [\Cms\Controllers\Public\AccountController::class, 'show']);
@@ -295,11 +305,35 @@ $router->addRoute('POST', '/account',                          [\Cms\Controllers
 $router->addRoute('GET',  '/account/enter/{token:[a-f0-9]{64}}', [\Cms\Controllers\Public\AccountController::class, 'enterPage']);
 $router->addRoute('POST', '/account/enter/{token:[a-f0-9]{64}}', [\Cms\Controllers\Public\AccountController::class, 'enter']);
 $router->addRoute('POST', '/account/leave',                    [\Cms\Controllers\Public\AccountController::class, 'leave']);
+// A MEMBER'S ACCOUNT (`Members\*`): its own sign-in, apart from the admin's.
+use Cms\Controllers\Public\MemberController;
+$router->addRoute('GET',  '/account/sign-in',                    [MemberController::class, 'signInPage']);
+$router->addRoute('POST', '/account/sign-in',                    [MemberController::class, 'signIn']);
+$router->addRoute('POST', '/account/sign-out',                   [MemberController::class, 'signOut']);
+$router->addRoute('GET',  '/account/join',                       [MemberController::class, 'joinPage']);
+$router->addRoute('POST', '/account/join',                       [MemberController::class, 'join']);
+$router->addRoute('GET',  '/account/forgot',                     [MemberController::class, 'forgotPage']);
+$router->addRoute('POST', '/account/forgot',                     [MemberController::class, 'forgot']);
+$router->addRoute('GET',  '/account/reset/{token:[a-f0-9]{64}}',   [MemberController::class, 'resetPage']);
+$router->addRoute('POST', '/account/reset/{token:[a-f0-9]{64}}',   [MemberController::class, 'reset']);
+$router->addRoute('GET',  '/account/confirm/{token:[a-f0-9]{64}}', [MemberController::class, 'confirmPage']);
+$router->addRoute('POST', '/account/confirm/{token:[a-f0-9]{64}}', [MemberController::class, 'confirm']);
+$router->addRoute('GET',  '/account/purchases',                  [MemberController::class, 'purchases']);
+$router->addRoute('GET',  '/account/settings',                   [MemberController::class, 'settingsPage']);
+$router->addRoute('POST', '/account/settings/details',           [MemberController::class, 'saveDetails']);
+$router->addRoute('POST', '/account/settings/password',          [MemberController::class, 'savePassword']);
+$router->addRoute('POST', '/account/delete',                     [MemberController::class, 'delete']);
+$router->addRoute('POST', '/account/keep',                       [MemberController::class, 'keep']);
+$router->addRoute('POST', '/account/courses/start',              [MemberController::class, 'startCourse']);
+$router->addRoute('POST', '/account/lessons/progress',           [MemberController::class, 'markLesson']);
 $router->addRoute('POST', '/cart/update',             [ShopController::class, 'updateCart']);
 $router->addRoute('POST', '/cart/coupon',             [ShopController::class, 'applyCoupon']);
 $router->addRoute('GET',  '/checkout',                [ShopController::class, 'checkout']);
 $router->addRoute('POST', '/checkout',                [ShopController::class, 'placeOrder']);
 $router->addRoute('GET',  '/checkout/totals',         [ShopController::class, 'checkoutTotals']);
+$router->addRoute('POST', '/order/{key:[a-f0-9]{32}}/pay', [ShopController::class, 'payAgain']);
+// STRIPE'S WEBHOOK, signed: the card order it names marked paid, or a refund recorded (`Commerce\Stripe`).
+$router->addRoute('POST', '/webhooks/stripe',         [\Cms\Controllers\Public\StripeController::class, 'webhook']);
 // `[a-f0-9]+` and not `[a-f0-9]{32}`: FastRoute parses the braces itself, so a
 // quantifier inside one is a pattern it has to be trusted to read correctly.
 // The exact length is asserted in `Order::findByKey()`, which is where it has
@@ -424,6 +458,8 @@ $router->addRoute('POST', '/admin/orders/new',              [OrderController::cl
 $router->addRoute('POST', '/admin/orders/bulk',             [OrderController::class, 'handleBulk']);
 $router->addRoute('GET',  '/admin/reports',                 [\Cms\Controllers\Admin\ReportController::class, 'index']);
 $router->addRoute('GET',  '/admin/reports/export',          [\Cms\Controllers\Admin\ReportController::class, 'export']);
+$router->addRoute('GET',  '/admin/sales',                   [\Cms\Controllers\Admin\SalesController::class, 'index']);
+$router->addRoute('GET',  '/admin/sales/export',            [\Cms\Controllers\Admin\SalesController::class, 'export']);
 $router->addRoute('GET',  '/admin/customers',               [\Cms\Controllers\Admin\CustomerController::class, 'index']);
 $router->addRoute('GET',  '/admin/customers/{key:[0-9a-f]{16}}', [\Cms\Controllers\Admin\CustomerController::class, 'show']);
 $router->addRoute('GET',  '/admin/customers/{key:[0-9a-f]{16}}/data',  [\Cms\Controllers\Admin\CustomerController::class, 'data']);
@@ -563,6 +599,8 @@ $router->addRoute('GET', '/admin/tools/system-health', [ToolsController::class, 
 $router->addRoute('POST', '/admin/tools/system-health/samples', [ToolsController::class, 'trashSamples']);
 // Every earlier address of the site replaced with its own (`Site\OldAddresses`).
 $router->addRoute('POST', '/admin/tools/system-health/addresses', [ToolsController::class, 'replaceAddresses']);
+// Every email the site sent, and what came of it (`Mail\Sent`).
+$router->addRoute('GET', '/admin/tools/email-log', [\Cms\Controllers\Admin\EmailLogController::class, 'index']);
 
 // Redirects — a tool of its own, not a tab on Settings → SEO;
 // `RedirectsController`'s header has the reasoning. The old address,
@@ -651,6 +689,9 @@ $router->addRoute('POST', '/admin/settings/words',      [SettingsController::cla
 $router->addRoute('GET',  '/admin/settings/email',      [SettingsController::class, 'showEmail']);
 $router->addRoute('POST', '/admin/settings/email',      [SettingsController::class, 'handleEmail']);
 $router->addRoute('POST', '/admin/settings/email/test', [SettingsController::class, 'handleEmailTest']);
+$router->addRoute('GET',  '/admin/settings/email/{key:[a-z]+(?:-[a-z]+)+}',      [\Cms\Controllers\Admin\EmailWordingController::class, 'show']);
+$router->addRoute('POST', '/admin/settings/email/{key:[a-z]+(?:-[a-z]+)+}',      [\Cms\Controllers\Admin\EmailWordingController::class, 'save']);
+$router->addRoute('POST', '/admin/settings/email/{key:[a-z]+(?:-[a-z]+)+}/test', [\Cms\Controllers\Admin\EmailWordingController::class, 'test']);
 $router->addRoute('GET',  '/admin/settings/business',   [\Cms\Controllers\Admin\BusinessController::class, 'show']);
 $router->addRoute('POST', '/admin/settings/business',   [\Cms\Controllers\Admin\BusinessController::class, 'save']);
 $router->addRoute('GET',  '/admin/settings/commerce',   [SettingsController::class, 'showCommerce']);
@@ -678,6 +719,7 @@ $router->addRoute('POST', '/api/v1/media/upload/piece',             [ApiMediaCon
 $router->addRoute('POST', '/api/v1/media/{id:\d+}/update',          [ApiMediaController::class, 'update']);
 $router->addRoute('POST', '/api/v1/media/{id:\d+}/replace',         [ApiMediaController::class, 'replace']);
 $router->addRoute('GET',  '/api/v1/media/{id:\d+}/versions',        [ApiMediaController::class, 'versions']);
+$router->addRoute('GET',  '/api/v1/media/{id:\d+}/usage',           [ApiMediaController::class, 'usage']);
 $router->addRoute('POST', '/api/v1/media/{id:\d+}/delete',          [ApiMediaController::class, 'destroy']);
 $router->addRoute('GET',  '/api/v1/media/folders',                   [ApiMediaController::class, 'listFolders']);
 $router->addRoute('POST', '/api/v1/media/folders',                   [ApiMediaController::class, 'createFolder']);
@@ -823,6 +865,10 @@ foreach (Registry::all() as $contentTypeKey => $contentType) {
         // entry could never be opened by anyone.
         $router->addRoute('GET',  "/{$p}/{slug}", [PublicPostController::class, 'show', $contentTypeKey]);
         $router->addRoute('POST', "/{$p}/{slug}", [PublicPostController::class, 'show', $contentTypeKey]);
+        // A COURSE'S LESSONS, under its own address (`Content\Courses`).
+        if (\Cms\Content\Courses::isCourseType((string) $contentTypeKey)) {
+            $router->addRoute('GET', "/{$p}/{course:[a-z0-9-]+}/{lesson:[a-z0-9-]+}", [\Cms\Controllers\Public\LessonController::class, 'show', $contentTypeKey]);
+        }
     }
 
     // Admin CRUD
@@ -849,7 +895,79 @@ foreach (Registry::all() as $contentTypeKey => $contentType) {
     $router->addRoute('POST', "/admin/{$s}/order",            [ContentTypeController::class, 'handleOrder',     $contentTypeKey]);
     $router->addRoute('POST', "/admin/{$s}/{id:\\d+}/row",    [ContentTypeController::class, 'handleRowSave',   $contentTypeKey]);
     $router->addRoute('POST', "/admin/{$s}/{id:\\d+}/row/trash", [ContentTypeController::class, 'handleRowTrash', $contentTypeKey]);
+    // A LESSON TO ANOTHER MODULE OF ITS COURSE (`Content\Courses`).
+    $router->addRoute('POST', "/admin/{$s}/{id:\\d+}/move",      [ContentTypeController::class, 'handleMove',      $contentTypeKey]);
 }
+
+// MEMBERS: everyone with an account on the public site (`Members\*`).
+// AFTER THE CONTENT TYPES' ROUTES, so a site that already has a type at
+// /admin/members keeps it, and the router logs the Members screen as the
+// address's loser (`Router::dispatch()`); a new type cannot take the address
+// (`ContentTypeDefinitionController`).
+$router->addRoute('GET',  '/admin/members',                    [\Cms\Controllers\Admin\MemberController::class, 'index']);
+$router->addRoute('GET',  '/admin/members/new',                [\Cms\Controllers\Admin\MemberController::class, 'create']);
+$router->addRoute('POST', '/admin/members',                    [\Cms\Controllers\Admin\MemberController::class, 'store']);
+$router->addRoute('GET',  '/admin/members/{id:\d+}',           [\Cms\Controllers\Admin\MemberController::class, 'show']);
+$router->addRoute('POST', '/admin/members/{id:\d+}',           [\Cms\Controllers\Admin\MemberController::class, 'update']);
+$router->addRoute('POST', '/admin/members/{id:\d+}/link',      [\Cms\Controllers\Admin\MemberController::class, 'sendLink']);
+$router->addRoute('POST', '/admin/members/{id:\d+}/sign-out',  [\Cms\Controllers\Admin\MemberController::class, 'signOut']);
+$router->addRoute('POST', '/admin/members/{id:\d+}/suspend',   [\Cms\Controllers\Admin\MemberController::class, 'suspend']);
+$router->addRoute('POST', '/admin/members/{id:\d+}/restore',   [\Cms\Controllers\Admin\MemberController::class, 'restore']);
+$router->addRoute('POST', '/admin/members/{id:\d+}/lift',      [\Cms\Controllers\Admin\MemberController::class, 'lift']);
+$router->addRoute('POST', '/admin/members/{id:\d+}/delete',    [\Cms\Controllers\Admin\MemberController::class, 'delete']);
+$router->addRoute('POST', '/admin/members/{id:\d+}/courses',   [\Cms\Controllers\Admin\MemberController::class, 'giveCourse']);
+$router->addRoute('POST', '/admin/members/{id:\d+}/courses/{course:\d+}/revoke',  [\Cms\Controllers\Admin\MemberController::class, 'revokeCourse']);
+$router->addRoute('POST', '/admin/members/{id:\d+}/courses/{course:\d+}/restore', [\Cms\Controllers\Admin\MemberController::class, 'restoreCourse']);
+$router->addRoute('POST', '/admin/members/bulk',               [\Cms\Controllers\Admin\MemberController::class, 'bulk']);
+
+// BOOKINGS → SCHEDULE: when bookable offerings run (`Bookings\Schedule`).
+// After the content types' routes, as Members is, and for the same reason.
+use Cms\Controllers\Admin\BookingScheduleController;
+$router->addRoute('GET',  '/admin/bookings/schedule',                          [BookingScheduleController::class, 'index']);
+$router->addRoute('GET',  '/admin/bookings/schedule/seasons/new',              [BookingScheduleController::class, 'newSeason']);
+$router->addRoute('POST', '/admin/bookings/schedule/seasons',                  [BookingScheduleController::class, 'storeSeason']);
+$router->addRoute('GET',  '/admin/bookings/schedule/seasons/{id:\d+}',         [BookingScheduleController::class, 'showSeason']);
+$router->addRoute('POST', '/admin/bookings/schedule/seasons/{id:\d+}',         [BookingScheduleController::class, 'updateSeason']);
+$router->addRoute('POST', '/admin/bookings/schedule/seasons/{id:\d+}/delete',  [BookingScheduleController::class, 'deleteSeason']);
+$router->addRoute('GET',  '/admin/bookings/schedule/changes/new',              [BookingScheduleController::class, 'newChange']);
+$router->addRoute('POST', '/admin/bookings/schedule/changes',                  [BookingScheduleController::class, 'storeChange']);
+$router->addRoute('GET',  '/admin/bookings/schedule/changes/{id:\d+}',         [BookingScheduleController::class, 'showChange']);
+$router->addRoute('POST', '/admin/bookings/schedule/changes/{id:\d+}',         [BookingScheduleController::class, 'updateChange']);
+$router->addRoute('POST', '/admin/bookings/schedule/changes/{id:\d+}/delete',  [BookingScheduleController::class, 'deleteChange']);
+$router->addRoute('POST', '/admin/bookings/schedule/one-offs',                 [BookingScheduleController::class, 'addOneOff']);
+$router->addRoute('POST', '/admin/bookings/schedule/one-offs/{id:\d+}/delete', [BookingScheduleController::class, 'removeOneOff']);
+// BOOKINGS → BOOKINGS: every booking, its screen, and staff's own (`Bookings\Staff`).
+use Cms\Controllers\Admin\BookingController as AdminBookingController;
+$router->addRoute('GET',  '/admin/bookings',                    [AdminBookingController::class, 'index']);
+$router->addRoute('GET',  '/admin/bookings/new',                [AdminBookingController::class, 'create']);
+$router->addRoute('POST', '/admin/bookings/new',                [AdminBookingController::class, 'store']);
+$router->addRoute('POST', '/admin/bookings/new/time',           [AdminBookingController::class, 'addTime']);
+$router->addRoute('GET',  '/admin/bookings/{id:\d+}',           [AdminBookingController::class, 'show']);
+$router->addRoute('POST', '/admin/bookings/{id:\d+}/confirm',   [AdminBookingController::class, 'confirm']);
+$router->addRoute('POST', '/admin/bookings/{id:\d+}/decline',   [AdminBookingController::class, 'decline']);
+$router->addRoute('POST', '/admin/bookings/{id:\d+}/cancel',    [AdminBookingController::class, 'cancel']);
+$router->addRoute('POST', '/admin/bookings/{id:\d+}/restore',   [AdminBookingController::class, 'restore']);
+$router->addRoute('POST', '/admin/bookings/{id:\d+}/change',    [AdminBookingController::class, 'change']);
+$router->addRoute('POST', '/admin/bookings/{id:\d+}/mark',      [AdminBookingController::class, 'mark']);
+$router->addRoute('POST', '/admin/bookings/{id:\d+}/email',     [AdminBookingController::class, 'email']);
+$router->addRoute('POST', '/admin/bookings/{id:\d+}/note',      [AdminBookingController::class, 'note']);
+// BOOKINGS → CALENDAR: the bookings day by day, the day sheet, a message to everyone booked (`Bookings\Board`).
+use Cms\Controllers\Admin\BookingCalendarController;
+$router->addRoute('GET',  '/admin/bookings/calendar',             [BookingCalendarController::class, 'day']);
+$router->addRoute('GET',  '/admin/bookings/calendar/week',        [BookingCalendarController::class, 'week']);
+$router->addRoute('GET',  '/admin/bookings/calendar/sheet',       [BookingCalendarController::class, 'sheet']);
+$router->addRoute('GET',  '/admin/bookings/calendar/sheet/print', [BookingCalendarController::class, 'sheetPrint']);
+$router->addRoute('POST', '/admin/bookings/calendar/sheet/mark',  [BookingCalendarController::class, 'mark']);
+$router->addRoute('GET',  '/admin/bookings/calendar/email',       [BookingCalendarController::class, 'emailForm']);
+$router->addRoute('POST', '/admin/bookings/calendar/email',       [BookingCalendarController::class, 'emailSend']);
+$router->addRoute('GET',  '/admin/bookings/calendar/close',       [BookingCalendarController::class, 'closeForm']);
+$router->addRoute('POST', '/admin/bookings/calendar/close',       [BookingCalendarController::class, 'close']);
+$router->addRoute('POST', '/admin/bookings/calendar/reopen',      [BookingCalendarController::class, 'reopen']);
+$router->addRoute('GET',  '/admin/bookings/calendar/time',        [BookingCalendarController::class, 'timeForm']);
+$router->addRoute('POST', '/admin/bookings/calendar/time',        [BookingCalendarController::class, 'timeSave']);
+// SETTINGS → BOOKINGS: the rules every booking is held to, and what a customer agrees to.
+$router->addRoute('GET',  '/admin/settings/bookings', [\Cms\Controllers\Admin\BookingSettingsController::class, 'show']);
+$router->addRoute('POST', '/admin/settings/bookings', [\Cms\Controllers\Admin\BookingSettingsController::class, 'save']);
 
 // -----------------------------------------------------------------------
 // Public — a term's archive. Migration 048.
@@ -900,6 +1018,9 @@ if ($second !== '') {
         }
         $router->addRoute('GET',  "{$l}/{$p}/{slug}", [PublicPostController::class, 'show', $contentTypeKey, $second]);
         $router->addRoute('POST', "{$l}/{$p}/{slug}", [PublicPostController::class, 'show', $contentTypeKey, $second]);
+        if (\Cms\Content\Courses::isCourseType((string) $contentTypeKey)) {
+            $router->addRoute('GET', "{$l}/{$p}/{course:[a-z0-9-]+}/{lesson:[a-z0-9-]+}", [\Cms\Controllers\Public\LessonController::class, 'show', $contentTypeKey, $second]);
+        }
     }
     foreach (TaxonomyRegistry::all() as $taxKey => $taxonomy) {
         $tp = (string) ($taxonomy['public_slug'] ?? '');
@@ -1086,10 +1207,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // shared hosting has no cron to rely on.
 if (!$exporting) {
     \Cms\Commerce\Lapse::onVisit();
+    // AND A BOOKING NOT PAID FOR WHILE ITS PLACE WAS HELD, let go (`Bookings\Lifecycle`).
+    \Cms\Bookings\Lifecycle::onVisit();
     // And a backup on its timetable, the same way (`Site\Backups`).
     \Cms\Site\Backups::onVisit();
     // And the site's own scheduled tasks (`Site\Tasks`, admin/config/tasks.php).
     \Cms\Site\Tasks::onVisit();
+    // And a shop webhook that failed, sent again when its next try is due (`Commerce\Webhooks`).
+    \Cms\Commerce\Webhooks::onVisit();
     // A visit through a proxy config.php does not name, noted for System
     // health (`ClientIp::noteUnnamed()`): free unless one comes.
     \Cms\Security\ClientIp::noteUnnamed($_SERVER);
@@ -1112,6 +1237,12 @@ switch ($result[0]) {
         // unless the route is the second language's.
         \Cms\Site\Language::draw((string) ($handler[3] ?? ''),
             str_starts_with(ltrim((string) $controllerClass, '\\'), 'Cms\\Controllers\\Public\\'));
+
+        // A COURSE AUTHOR'S DOOR (`Auth\CourseAuthorDoor`): only what is
+        // theirs, whatever a screen's own door would let a signed-in account do.
+        if (\Cms\Auth\Auth::isCourseAuthor() && !\Cms\Auth\CourseAuthorDoor::admits((string) $controllerClass, (string) $method, $contentTypeKey)) {
+            \Cms\Auth\CourseAuthorDoor::turnAway();
+        }
 
         $controller = $contentTypeKey !== null
             ? new $controllerClass($contentTypeKey)

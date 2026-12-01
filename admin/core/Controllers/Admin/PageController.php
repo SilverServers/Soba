@@ -57,6 +57,7 @@ class PageController
             'status'            => $status,
             'unpublish_at'      => self::unpublishAt(),
             'password_hash'     => $passwordHash,
+            'members_course_id' => \Cms\Members\Access::formCourse($_POST, $status),
             'featured_image_id' => !empty($_POST['featured_image_id']) ? (int) $_POST['featured_image_id'] : null,
             // The title box starts from the Pages pattern; still saying exactly
             // that, it is stored as none and goes on following the pattern.
@@ -127,6 +128,7 @@ class PageController
             'menu_order'        => (int) ($_POST['menu_order'] ?? 0),
             'status'            => $status,
             'password_hash'     => $passwordHash,
+            'members_course_id' => \Cms\Members\Access::formCourse($_POST, $status),
             'featured_image_id' => !empty($_POST['featured_image_id']) ? (int) $_POST['featured_image_id'] : null,
             'seo_title'         => Head::ownTitle((string) ($_POST['seo_title'] ?? ''), 'page'),
             'meta_description'  => trim($_POST['meta_description'] ?? ''),
@@ -145,7 +147,7 @@ class PageController
         // terms follow (Redirects::moved(), which refuses an address a route
         // owns). `$page` is still the row as it was before the save. Under its
         // language's prefix, for a translation (/fr/about → /fr/a-propos).
-        if ($slug !== (string) $page['slug'] && in_array((string) $page['status'], ['published', 'password'], true)) {
+        if ($slug !== (string) $page['slug'] && in_array((string) $page['status'], ['published', 'password', 'members'], true)) {
             $in = (string) $page['lang'] !== '' ? '/' . $page['lang'] : '';
             \Cms\SEO\Redirects::moved($in . '/' . $page['slug'], $in . '/' . $slug);
         }
@@ -331,8 +333,18 @@ class PageController
             $errors[] = $ending;
         }
 
+        // A PICTURE WITH NO ALT TEXT, while the site asks for it on every one
+        // (`Media\AltText`): in the text, and as the featured image.
+        if (is_string($postData['content'] ?? null)) {
+            array_push($errors, ...\Cms\Media\AltText::htmlProblems($postData['content'], 'the text'));
+        }
+        if (is_scalar($postData['featured_image_id'] ?? null)
+            && ($problem = \Cms\Media\AltText::pictureProblem((int) $postData['featured_image_id'], 'The featured image')) !== null) {
+            $errors[] = $problem;
+        }
+
         // Status
-        $allowedStatuses = ['published', 'password', 'private'];
+        $allowedStatuses = ['published', 'password', 'members', 'private'];
         $status = in_array($postData['status'] ?? '', $allowedStatuses, true)
             ? $postData['status']
             // AN UNRECOGNISED STATUS IS NOT PUBLISHED. A hand-made POST, or a

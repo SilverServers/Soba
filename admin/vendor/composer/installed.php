@@ -1,9 +1,9 @@
 <?php return array(
     'root' => array(
         'name' => 'silverservers/soba',
-        'pretty_version' => 'v0.8.1',
-        'version' => '0.8.1.0',
-        'reference' => '68fcb75f6a3e9de76ff77f8ca45193e93ca176c4',
+        'pretty_version' => 'v0.8.2',
+        'version' => '0.8.2.0',
+        'reference' => 'a88168fbd8cccdaa21038dc11db4e583c9b39634',
         'type' => 'project',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -29,9 +29,9 @@
             'dev_requirement' => false,
         ),
         'silverservers/soba' => array(
-            'pretty_version' => 'v0.8.1',
-            'version' => '0.8.1.0',
-            'reference' => '68fcb75f6a3e9de76ff77f8ca45193e93ca176c4',
+            'pretty_version' => 'v0.8.2',
+            'version' => '0.8.2.0',
+            'reference' => 'a88168fbd8cccdaa21038dc11db4e583c9b39634',
             'type' => 'project',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

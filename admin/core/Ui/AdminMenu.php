@@ -71,7 +71,9 @@ final class AdminMenu
      * how its row lights (`lit()`): on its address and every one beneath it
      * ('under'), on its address alone ('exact'), or, for Taxonomies, on the
      * index and a taxonomy's own screens and never its terms, which are a
-     * type's. Who may open each is `admits()`.
+     * type's; Bookings the same way ('items'), on the list, New booking and a
+     * booking's screen, never Calendar or Schedule beneath it. Who may open
+     * each is `admits()`.
      *
      * @var array<string, array{0: string, 1: string, 2: string}>
      */
@@ -85,7 +87,13 @@ final class AdminMenu
         'forms/spam'                => ['Spam', 'spam', 'under'],
         'orders'                    => ['Orders', 'orders', 'under'],
         'customers'                 => ['Customers', 'customers', 'under'],
+        'members'                   => ['All members', 'members', 'under'],
+        'bookings/calendar'         => ['Calendar', 'booking-calendar', 'under'],
+        'bookings'                  => ['Bookings', 'bookings', 'items'],
+        'bookings/schedule'         => ['Schedule', 'schedule', 'under'],
         'reports'                   => ['Reports', 'reports', 'under'],
+        // EACH CREDITED PERSON'S SHARE of their courses' sales (`Controllers\Admin\SalesController`).
+        'sales'                     => ['Sales by person', 'sales', 'under'],
         'coupons'                   => ['Discount codes', 'coupons', 'under'],
         'stock'                     => ['Stock', 'stock', 'under'],
         'content-types'             => ['Content types', 'content-types', 'under'],
@@ -98,14 +106,16 @@ final class AdminMenu
         'tools/broken-links'        => ['Broken links', 'broken-links', 'exact'],
         'tools/backups'             => ['Backups', 'backups', 'exact'],
         'tools/system-health'       => ['System health', 'system-health', 'exact'],
+        'tools/email-log'           => ['Email log', 'email-log', 'exact'],
         'settings/general'          => ['General', 'settings', 'exact'],
         'settings/branding'         => ['Branding', 'branding', 'exact'],
         'settings/business'         => ['Business details', 'business', 'exact'],
         'settings/seo'              => ['SEO', 'seo', 'exact'],
         'settings/permalinks'       => ['Permalinks', 'permalinks', 'exact'],
         'settings/words'            => ['Words', 'words', 'exact'],
-        'settings/email'            => ['Email', 'email', 'exact'],
+        'settings/email'            => ['Email', 'email', 'under'],
         'settings/commerce'         => ['Shop', 'commerce', 'exact'],
+        'settings/bookings'         => ['Bookings', 'bookings-settings', 'exact'],
         'settings/api'              => ['API', 'api', 'exact'],
         'users'                     => ['Users', 'users', 'under'],
         'security'                  => ['Overview', 'security-overview', 'exact'],
@@ -196,6 +206,11 @@ final class AdminMenu
      */
     public static function barTools(): array
     {
+        // A COURSE AUTHOR MAKES NOTHING NEW: an administrator makes a course and
+        // credits them on it (`Auth\CourseAuthorDoor`).
+        if (Auth::isCourseAuthor()) {
+            return ['new' => [], 'site' => Url::public()];
+        }
         $new = [];
 
         // ASK THE REGISTRY, never the model. A type
@@ -228,6 +243,9 @@ final class AdminMenu
     public static function sidebarSpec(?string $here = null): array
     {
         $here = $here ?? self::here();
+        if (Auth::isCourseAuthor()) {
+            return Sidebar::spec(self::openWhereLit(self::courseAuthorSections($here)));
+        }
 
         $column   = \Cms\Site\Column::rows();
         $sections = $column !== null ? self::arrangedSections($here, $column) : self::ownSections($here);
@@ -242,6 +260,11 @@ final class AdminMenu
      */
     public static function admits(string $screen): bool
     {
+        // A COURSE AUTHOR'S OWN SALES, and none of the CMS's other screens (`Auth\CourseAuthorDoor`).
+        if (Auth::isCourseAuthor()) {
+            return $screen === 'sales';
+        }
+
         return match ($screen) {
             // `PageController` is `requireRole('editor')` on every action.
             'pages'                                    => Auth::hasRole('editor') && Modules::enabled('pages'),
@@ -256,14 +279,41 @@ final class AdminMenu
             // IT (`commerceSection()`).
             'orders', 'customers', 'reports', 'coupons', 'stock'
                                                        => self::hasProducts() && Modules::enabled('commerce') && Auth::hasRole('shop_manager'),
+            // MEMBERS, once the site has any or anyone can make an account,
+            // for whoever sees the customers (`Controllers\Admin\MemberController::ROLE`).
+            'members'                                  => \Cms\Members\Member::inUse() && Auth::hasRole('shop_manager'),
+            // BOOKINGS, once a type is Bookable, for whoever runs the shop
+            // (`Controllers\Admin\BookingScheduleController::ROLE`).
+            'bookings/calendar', 'bookings', 'bookings/schedule'
+                                                       => \Cms\Bookings\Offering::types() !== [] && Auth::hasRole('shop_manager'),
             // A SCREEN GRANTED BELOW ADMINISTRATOR (`Auth::can()`).
             'appearance/menus'                         => Modules::enabled('menus') && Auth::can('menus'),
             'tools/redirects'                          => Auth::can('redirects'),
             'settings/business'                        => Auth::can('business'),
             'settings/words'                           => Auth::can('words'),
             'settings/commerce', 'settings/api'        => self::hasProducts() && Modules::enabled('commerce') && Auth::hasRole('admin'),
+            // HOW BOOKINGS WORK, once a type is Bookable (`BookingSettingsController::ROLE`).
+            'settings/bookings'                        => \Cms\Bookings\Offering::types() !== [] && Auth::hasRole('admin'),
+            // EVERYONE'S, an administrator's once a type is a course; anyone
+            // credited on a course reads their own (`SalesController`).
+            'sales'                                    => (Auth::hasRole('admin') && \Cms\Content\Courses::courseTypes() !== [])
+                                                          || (Auth::check() && \Cms\Content\Credits::coursesOf((int) Auth::user()['id']) !== []),
             default                                    => isset(self::SCREENS[$screen]) && Auth::hasRole('admin'),
         };
+    }
+
+    /**
+     * The first segment of every CMS screen's address under the admin's
+     * (`SCREENS`): addresses a content type's admin slug may not take.
+     *
+     * @return list<string>
+     */
+    public static function ownSegments(): array
+    {
+        return array_values(array_unique(array_map(
+            static fn (string $screen): string => explode('/', $screen)[0],
+            array_keys(self::SCREENS)
+        )));
     }
 
     /**
@@ -330,7 +380,7 @@ final class AdminMenu
         }
         $on = match ($match) {
             'exact'      => $here === $path,
-            'taxonomies' => $here === $path || preg_match('~^' . preg_quote($path, '~') . '/(new|\d+)~', $here) === 1,
+            'taxonomies', 'items' => $here === $path || preg_match('~^' . preg_quote($path, '~') . '/(new|\d+)~', $here) === 1,
             default      => self::under($here, $path),
         };
 
@@ -347,6 +397,41 @@ final class AdminMenu
      *
      * @return list<array<string, mixed>>
      */
+    /**
+     * A COURSE AUTHOR'S COLUMN, all they may open (`Auth\CourseAuthorDoor`):
+     * Dashboard and their own sales, then each type of course, its list of
+     * theirs lit on its modules' and lessons' screens too. No site arrangement
+     * (`Site\Column`) reaches it.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function courseAuthorSections(string $here): array
+    {
+        $sections = [Sidebar::lead([
+            Sidebar::link('Dashboard', Url::admin(), $here === '/admin', 'dashboard'),
+            Sidebar::link('Your sales', Url::admin('sales'), self::under($here, '/admin/sales'), 'sales'),
+        ])];
+        $types = Registry::all();
+        foreach (\Cms\Content\Courses::courseTypes() as $key) {
+            if (!isset($types[$key])) {
+                continue;
+            }
+            $slug   = trim((string) $types[$key]['admin_slug'], '/');
+            $module = \Cms\Content\Courses::moduleTypeOf($key);
+            $lesson = $module !== null ? \Cms\Content\Courses::lessonTypeOf($module) : null;
+            $lit    = self::under($here, '/admin/' . $slug);
+            foreach ([$module, $lesson] as $part) {
+                if ($part !== null && isset($types[$part])) {
+                    $lit = $lit || self::under($here, '/admin/' . trim((string) $types[$part]['admin_slug'], '/'));
+                }
+            }
+            $sections[] = Sidebar::group('ct-' . $key, (string) $types[$key]['label'], (string) $types[$key]['menu_icon'], Url::admin($slug),
+                [Sidebar::link('All ' . $types[$key]['label'], Url::admin($slug), $lit, 'all-entries')], $lit);
+        }
+
+        return $sections;
+    }
+
     private static function ownSections(string $here): array
     {
         $sections = [self::leadSection($here, Auth::hasRole('editor'))];
@@ -390,6 +475,9 @@ final class AdminMenu
             $r[1] > 0 && $r[1] === $nearest, (string) $r[0]['icon']);
 
         $lead = [Sidebar::link('Dashboard', Url::admin(), $here === '/admin', 'dashboard'), ...array_map($link, $shown[0] ?? [])];
+        if (!Auth::hasRole('admin') && self::admits('sales')) {
+            $lead[] = Sidebar::link('Your sales', Url::admin('sales'), self::under($here, '/admin/sales'), 'sales');
+        }
         if (Modules::enabled('assistant')) {
             $lead[] = Sidebar::link('Assistant', Url::admin('assistant'), self::under($here, '/admin/assistant'), 'assistant');
         }
@@ -452,6 +540,18 @@ final class AdminMenu
         // author or an editor has no business there (`Auth::ROLE_LEVELS`).
         if (self::hasProducts() && Modules::enabled('commerce') && Auth::hasRole('shop_manager')) {
             $sections[] = self::commerceSection($here);
+        }
+
+        // ── MEMBERS, ONLY WHEN THE SITE HAS THEM ────────────────────────────
+        // A site where nobody can make an account and staff have added nobody
+        // has no Members row leading to an empty screen (`admits()`).
+        if (self::admits('members')) {
+            $sections[] = self::membersSection($here);
+        }
+
+        // ── BOOKINGS, ONLY WHEN SOMETHING IS BOOKABLE (`admits()`).
+        if (self::admits('bookings/schedule')) {
+            $sections[] = self::bookingsSection($here);
         }
 
         if ($isAdmin) {
@@ -525,6 +625,11 @@ final class AdminMenu
         $items = [
             Sidebar::link('Dashboard', Url::admin(), $here === '/admin', 'dashboard'),
         ];
+        // THEIR SHARE OF A COURSE'S SALES, for anyone credited on one who is
+        // not an administrator, whose Shop has everyone's (`SalesController`).
+        if (!Auth::hasRole('admin') && self::admits('sales')) {
+            $items[] = Sidebar::link('Your sales', Url::admin('sales'), self::under($here, '/admin/sales'), 'sales');
+        }
         foreach (\Cms\Site\Tools::all() as $tool) {
             if ($tool['place'] === 'top' && Auth::hasRole($tool['role'])) {
                 $items[] = Sidebar::link($tool['label'], Url::admin('tools/' . $tool['path']),
@@ -754,6 +859,7 @@ final class AdminMenu
         $onShop = self::under($here, '/admin/orders')
                || self::under($here, '/admin/customers')
                || self::under($here, '/admin/reports')
+               || self::under($here, '/admin/sales')
                || self::under($here, '/admin/coupons')
                || self::under($here, '/admin/stock');
 
@@ -764,6 +870,9 @@ final class AdminMenu
             self::row('customers', $here),
             // WHAT SOLD, AND THE TAX COLLECTED, over any stretch of days.
             self::row('reports', $here),
+            // WHAT EACH PERSON CREDITED ON A COURSE IS OWED A SHARE OF, the
+            // administrators'; anyone else credited reads theirs at the top.
+            Auth::hasRole('admin') ? self::screen('sales', $here) : null,
             // DISCOUNT CODES ARE NOT SETTINGS AND NOT CONTENT. Migration 045's
             // header has the argument: a coupon has no page, no slug and nothing
             // to say, so it is not a Content Type; there are many of them and
@@ -774,6 +883,22 @@ final class AdminMenu
             // EVERY COUNT ON ONE SCREEN, and each product's history of them.
             self::row('stock', $here),
         ], $onShop);
+    }
+
+    private static function membersSection(string $here): array
+    {
+        return Sidebar::group('members', 'Members', 'group-members', Url::admin('members'), [
+            self::row('members', $here),
+        ], self::under($here, '/admin/members'));
+    }
+
+    private static function bookingsSection(string $here): array
+    {
+        return Sidebar::group('bookings', 'Bookings', 'group-bookings', Url::admin('bookings/calendar'), [
+            self::row('bookings/calendar', $here),
+            self::row('bookings', $here),
+            self::row('bookings/schedule', $here),
+        ], self::under($here, '/admin/bookings'));
     }
 
     private static function structureSection(string $here): array
@@ -806,6 +931,7 @@ final class AdminMenu
             self::row('tools/broken-links', $here),
             self::row('tools/backups', $here),
             self::row('tools/system-health', $here),
+            self::row('tools/email-log', $here),
         ] : [];
         // A SCREEN GRANTED BELOW ADMINISTRATOR (`Auth::can()`) is its role's row too.
         if (!$isAdmin && Auth::can('redirects')) {
@@ -865,6 +991,8 @@ final class AdminMenu
             // and no empty row. Same test as `commerceSection()` (`admits()`),
             // so the two cannot disagree about whether this install is a shop.
             self::screen('settings/commerce', $here),
+            // HOW BOOKINGS WORK, once a type is Bookable, beside the shop's own.
+            self::screen('settings/bookings', $here),
             // THE KEYS AND WEBHOOKS OTHER PROGRAMS USE, beside the shop's settings.
             self::screen('settings/api', $here),
             self::row('users', $here),

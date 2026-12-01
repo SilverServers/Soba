@@ -305,6 +305,52 @@ $now         = time();
                     </div>
                 </div>
 
+                <div class="form-card__section" data-settings-media>
+                    <?= panel_title('Media', 'media-settings') ?>
+
+                    <?php // ALT TEXT REQUIRED (`Media\AltText`): one tick box, which
+                          // is the switch. Every place the help names refuses a
+                          // picture without it, and the admin asks for it first. ?>
+                    <div class="field">
+                        <label class="check-list__row" for="f-alt-required">
+                            <input type="checkbox" id="f-alt-required" name="<?= h(\Cms\Media\AltText::KEY) ?>" value="1"
+                                   <?= $opt(\Cms\Media\AltText::KEY, '0') === '1' ? 'checked' : '' ?>>
+                            <span>Every picture needs alt text</span>
+                        </label>
+                        <p class="form-help">
+                            Alt text is what a screen reader reads aloud in place of a
+                            picture. Ticked, it is asked for, and a picture without it is
+                            refused, when one is uploaded to the library and wherever one
+                            is placed: in the text of a page or an entry, as a featured
+                            image, in a picture or gallery field, as a product option's
+                            picture, in a gallery and in a picture place. Unticked, it may
+                            be left blank, for a picture that is only decoration.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="form-card__section" data-settings-membership>
+                    <?= panel_title('Membership', 'membership') ?>
+
+                    <?php // ANYONE CAN MAKE AN ACCOUNT: one tick box on this
+                          // screen, which is the switch (`Members\Member::open()`).
+                          // Off, a member staff added still signs in. ?>
+                    <div class="field">
+                        <label class="check-list__row" for="f-members-open">
+                            <input type="checkbox" id="f-members-open" name="<?= h(\Cms\Members\Member::OPEN_KEY) ?>" value="1"
+                                   <?= $opt(\Cms\Members\Member::OPEN_KEY, '0') === '1' ? 'checked' : '' ?>>
+                            <span>Anyone can make an account</span>
+                        </label>
+                        <p class="form-help">
+                            Visitors make an account on the site's account page, sign in
+                            there, and find their purchases there. Each one is listed
+                            under <a class="link" href="<?= h(\Cms\Helpers\Url::admin('members')) ?>" data-members-link>Members</a>,
+                            where you can add one too. Unticked, nobody new can make one, and
+                            the members already here, and those you add, still sign in.
+                        </p>
+                    </div>
+                </div>
+
                 <?php // No Assistant panel when the module is switched off
                       // (Helpers\Modules). The stored limit rides along
                       // hidden, so saving this form cannot reset it. ?>

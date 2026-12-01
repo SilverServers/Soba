@@ -490,5 +490,9 @@ final class Refund
         );
 
         OrderMail::refunded((int) $order['id'], $refund, $by);
+
+        // A CARD ORDER'S REFUND IS MADE AT STRIPE TOO, unless Stripe made it
+        // and this is its record (`Commerce\Stripe::refundRecorded()`).
+        Stripe::refundRecorded($order, $refund, $by);
     }
 }

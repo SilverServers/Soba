@@ -191,7 +191,7 @@ class Post
     {
         $a = $alias !== '' ? $alias . '.' : '';
         // A sample entry has a publish date as a live one does (liveDate()).
-        return "(CASE WHEN {$a}status IN ('published', 'password', 'sample') AND {$a}published_at IS NOT NULL"
+        return "(CASE WHEN {$a}status IN ('published', 'password', 'members', 'sample') AND {$a}published_at IS NOT NULL"
              . " THEN {$a}published_at ELSE {$a}updated_at END)";
     }
 
@@ -377,8 +377,9 @@ class Post
         $status = match ((string) ($q['status'] ?? '')) {
             'published' => "p.status = 'published' AND $come AND $going",
             'password'  => "p.status = 'password' AND $come AND $going",
-            'scheduled' => "p.status IN ('published', 'password') AND p.published_at > UTC_TIMESTAMP()",
-            'ended'     => "p.status IN ('published', 'password') AND $come AND NOT $going",
+            'members'   => "p.status = 'members' AND $come AND $going",
+            'scheduled' => "p.status IN ('published', 'password', 'members') AND p.published_at > UTC_TIMESTAMP()",
+            'ended'     => "p.status IN ('published', 'password', 'members') AND $come AND NOT $going",
             'private'   => "p.status = 'private'",
             // Its chip says Sample whatever its dates (Status::forEntry()).
             'sample'    => "p.status = 'sample'",
@@ -595,7 +596,7 @@ class Post
             "SELECT p.*, " . \Cms\Models\User::bylineSql('u') . " AS author_name
              FROM posts p
              JOIN users u ON u.id = p.author_id
-             WHERE p.slug = :slug AND p.status IN ('published', 'password', 'private', 'sample')
+             WHERE p.slug = :slug AND p.slug_scope = 0 AND p.status IN ('published', 'password', 'members', 'private', 'sample')
                AND " . self::inLanguage('p', $lang) . "
              LIMIT 1"
         );
@@ -620,16 +621,19 @@ class Post
         // than a new store being invented.
         $stmt = $pdo->prepare(
             'INSERT INTO posts
-                 (post_type, title, slug, lang, translation_of, content, excerpt, status, password_hash,
-                  featured_image_id, published_at, unpublish_at, menu_order, author_id)
+                 (post_type, title, slug, slug_scope, lang, translation_of, content, excerpt, status, password_hash,
+                  members_course_id, featured_image_id, published_at, unpublish_at, menu_order, author_id)
              VALUES
-                 (:post_type, :title, :slug, :lang, :translation_of, :content, :excerpt, :status, :password_hash,
-                  :featured_image_id, :published_at, :unpublish_at, :menu_order, :author_id)'
+                 (:post_type, :title, :slug, :slug_scope, :lang, :translation_of, :content, :excerpt, :status, :password_hash,
+                  :members_course_id, :featured_image_id, :published_at, :unpublish_at, :menu_order, :author_id)'
         );
         $stmt->execute([
             ':post_type'         => $data['post_type']     ?? 'post',
             ':title'             => $data['title'],
             ':slug'              => $data['slug'],
+            // 0 for every entry but a lesson, whose slug is its course's to
+            // keep unique (migration 153, `Content\Courses::scope()`).
+            ':slug_scope'        => (int) ($data['slug_scope'] ?? 0),
             // '' the site's own language; a translation names its own and the
             // entry it translates.
             ':lang'              => \Cms\Site\Language::checked((string) ($data['lang'] ?? '')),
@@ -638,6 +642,8 @@ class Post
             ':excerpt'           => self::cleanExcerpt($data['excerpt'] ?? null),
             ':status'            => $data['status']        ?? 'private',
             ':password_hash'     => $data['password_hash'] ?? null,
+            // MEMBERS OF ONE COURSE, for an entry for members (migration 155).
+            ':members_course_id' => self::shape('members_course_id', $data['members_course_id'] ?? null),
             ':featured_image_id' => !empty($data['featured_image_id']) ? (int) $data['featured_image_id'] : null,
             ':published_at'      => self::liveDate((string) ($data['status'] ?? 'private'), $data['published_at'] ?? null),
             ':unpublish_at'      => self::shape('unpublish_at', $data['unpublish_at'] ?? null),
@@ -962,7 +968,7 @@ class Post
      */
     public static function hasEnded(array $row): bool
     {
-        if (!in_array(self::siteStatus($row), ['published', 'password'], true)) {
+        if (!in_array(self::siteStatus($row), ['published', 'password', 'members'], true)) {
             return false;
         }
         $at = trim((string) ($row['unpublish_at'] ?? ''));
@@ -982,7 +988,7 @@ class Post
      */
     public static function isScheduled(array $row): bool
     {
-        if (!in_array(self::siteStatus($row), ['published', 'password'], true)) {
+        if (!in_array(self::siteStatus($row), ['published', 'password', 'members'], true)) {
             return false;
         }
         $at = trim((string) ($row['published_at'] ?? ''));
@@ -1002,7 +1008,7 @@ class Post
         if ($at !== '') {
             return $at;
         }
-        return in_array($status, ['published', 'password', self::SAMPLE], true) ? gmdate('Y-m-d H:i:s') : null;
+        return in_array($status, ['published', 'password', 'members', self::SAMPLE], true) ? gmdate('Y-m-d H:i:s') : null;
     }
 
     /**
@@ -1013,7 +1019,7 @@ class Post
      * import overwrite must not be able to move an entry to another author.
      */
     private const UPDATABLE = [
-        'title', 'slug', 'content', 'excerpt', 'status', 'password_hash',
+        'title', 'slug', 'slug_scope', 'content', 'excerpt', 'status', 'password_hash', 'members_course_id',
         'featured_image_id', 'published_at', 'unpublish_at', 'menu_order',
     ];
 
@@ -1063,7 +1069,7 @@ class Post
         if (array_key_exists('status', $data) || array_key_exists('published_at', $data)) {
             $pdo->prepare(
                 "UPDATE posts SET published_at = UTC_TIMESTAMP()
-                  WHERE id = :id AND status IN ('published', 'password', 'sample') AND published_at IS NULL"
+                  WHERE id = :id AND status IN ('published', 'password', 'members', 'sample') AND published_at IS NULL"
             )->execute([':id' => $id]);
         }
     }
@@ -1079,6 +1085,7 @@ class Post
             'excerpt'           => self::cleanExcerpt($value),
             'status'            => $value ?? 'private',
             'featured_image_id' => !empty($value) ? (int) $value : null,
+            'members_course_id' => !empty($value) ? (int) $value : null,
             'menu_order'        => (int) ($value ?? 0),
             'unpublish_at'      => is_string($value) && trim($value) !== '' ? trim($value) : null,
             default             => $value,
@@ -1396,13 +1403,13 @@ class Post
      *
      * @return array<string, mixed>|null
      */
-    public static function slugOwner(string $slug, ?int $excludeId = null, string $lang = ''): ?array
+    public static function slugOwner(string $slug, ?int $excludeId = null, string $lang = '', int $scope = 0): ?array
     {
         $stmt = Database::getInstance()->prepare(
             'SELECT id, post_type, title, status FROM posts
-              WHERE slug = :slug AND id <> :id AND ' . self::inLanguage('', $lang) . ' LIMIT 1'
+              WHERE slug = :slug AND slug_scope = :scope AND id <> :id AND ' . self::inLanguage('', $lang) . ' LIMIT 1'
         );
-        $stmt->execute([':slug' => $slug, ':id' => $excludeId ?? 0]);
+        $stmt->execute([':slug' => $slug, ':scope' => $scope, ':id' => $excludeId ?? 0]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row !== false ? $row : null;
     }
@@ -1412,11 +1419,13 @@ class Post
      * `$lang` ('' the site's own language).
      * Pass $excludeId when editing an existing post (exclude self).
      */
-    public static function slugExists(string $slug, ?int $excludeId = null, string $lang = ''): bool
+    public static function slugExists(string $slug, ?int $excludeId = null, string $lang = '', int $scope = 0): bool
     {
         $pdo  = Database::getInstance();
-        $stmt = $pdo->prepare('SELECT id FROM posts WHERE slug = :slug AND id != :id AND ' . self::inLanguage('', $lang) . ' LIMIT 1');
-        $stmt->execute([':slug' => $slug, ':id' => $excludeId ?? 0]);
+        // WITHIN ITS SCOPE: 0 for every entry but a lesson, whose slug is unique
+        // within its course (migration 153).
+        $stmt = $pdo->prepare('SELECT id FROM posts WHERE slug = :slug AND slug_scope = :scope AND id != :id AND ' . self::inLanguage('', $lang) . ' LIMIT 1');
+        $stmt->execute([':slug' => $slug, ':scope' => $scope, ':id' => $excludeId ?? 0]);
 
         return $stmt->fetch() !== false;
     }
@@ -1438,7 +1447,7 @@ class Post
      * table within `$lang` ('' the site's own language).
      * Optionally exclude a post ID (for edits — don't conflict with self).
      */
-    public static function generateSlug(string $title, ?int $excludeId = null, string $lang = ''): string
+    public static function generateSlug(string $title, ?int $excludeId = null, string $lang = '', int $scope = 0): string
     {
         // Build base slug: lowercase, alphanumeric + hyphens only.
         $base = strtolower($title);
@@ -1453,7 +1462,7 @@ class Post
         $candidate = $base;
         $suffix    = 2;
 
-        while (self::slugExists($candidate, $excludeId, $lang)) {
+        while (self::slugExists($candidate, $excludeId, $lang, $scope)) {
             $candidate = $base . '-' . $suffix;
             $suffix++;
         }

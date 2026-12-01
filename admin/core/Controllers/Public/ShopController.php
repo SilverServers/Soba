@@ -43,6 +43,16 @@ class ShopController
     public function cart(array $vars = []): void
     {
         $items    = Cart::items();
+        // WHAT THE BASKET CHANGED AS IT WAS READ, said on the basket itself: a
+        // time filled or closed, a size sold out, a line made smaller. Read
+        // here, they were kept until a checkout emptied it, and a line that
+        // went said nothing on the page the customer was looking at.
+        $changed = Cart::takeNotices();
+        if ($changed !== []) {
+            // AFTER WHAT WAS ALREADY TO BE SAID, such as "added to your basket".
+            $before = trim((string) ($_SESSION['shop_notice']['text'] ?? ''));
+            $this->notice(trim($before . ' ' . implode(' ', $changed)), 'error', false);
+        }
         $subtotal = Cart::subtotal();
         // ONE PLACE ADDS AN ORDER UP — `Commerce\Totals`. The basket, the
         // checkout page, `Order::place()` and the receipt all ask it, so they
@@ -88,6 +98,16 @@ class ShopController
 
         if ($product === null) {
             $this->notice('That product is no longer available.', 'error');
+        } elseif ($row !== null && \Cms\Bookings\Offering::isType((string) $row['post_type'])) {
+            // A BOOKABLE OFFERING IS BOOKED AT A TIME, on its page's Book form (`book()`).
+            $this->notice($product['title'] . ' is booked at one of its times: choose one on its page.', 'error');
+        } elseif (!empty($product['arranged'])) {
+            $this->notice($product['title'] . ' is not sold here: access to it is arranged with us.', 'error');
+        } elseif ($row !== null && \Cms\Content\Courses::isCourseType((string) $row['post_type']) && \Cms\Content\Courses::isFree($row)) {
+            // A FREE COURSE IS TAKEN, NOT BOUGHT: one click on its page.
+            $this->notice($product['title'] . ' is free: start it from its page.', 'error');
+        } elseif ($row !== null && \Cms\Members\Access::has((int) \Cms\Members\Member::currentId(), \Cms\Content\Courses::accessId($row))) {
+            $this->notice('You can open ' . $product['title'] . ' already.', 'success');
         } elseif (!$product['purchasable']) {
             $this->notice($product['title'] . ' is out of stock.', 'error');
         } elseif ($product['variations'] !== [] && $variationId <= 0) {
@@ -111,6 +131,97 @@ class ShopController
         }
 
         $this->back(BASE_URL . '/cart');
+    }
+
+    /**
+     * POST /cart/book — a time of a bookable offering into the basket, from
+     * its page's Book form (`partials/book-form.php`): its party, their
+     * answers to its questions (`Bookings\Questions`) and their agreement to
+     * the terms and the waiver as they were shown (`Bookings\Terms`), each
+     * checked; the places left asked of the engine (`Bookings\Book::left()`).
+     * Refused, it goes back to the form with what was typed, saying why. Five
+     * tries per address in ten minutes (`Bookings\Booking::tryFrom()`).
+     */
+    public function book(array $vars = []): void
+    {
+        $this->requireCsrf();
+        $postId = (int) ($_POST['product_id'] ?? 0);
+        $timeId = (int) ($_POST['time_id'] ?? 0);
+        $party  = (int) ($_POST['party'] ?? 0);
+        $day    = (string) ($_POST['day'] ?? '');
+
+        // ONLY WHAT A VISITOR CAN SEE IS BOOKED, as `addToCart()` sells.
+        $product = Product::find($postId);
+        $row     = $product !== null ? \Cms\Models\Post::find($postId) : null;
+        if ($row === null || !\Cms\Bookings\Offering::isType((string) $row['post_type'])
+            || !in_array(\Cms\Models\Post::siteStatus($row), ['published', 'password', 'members'], true)
+            || \Cms\Models\Post::isScheduled($row) || \Cms\Models\Post::hasEnded($row)
+            // FOR MEMBERS, booked by those it is open to (`Members\Access::mayRead()`).
+            || !\Cms\Members\Access::mayRead($row)) {
+            $this->notice('That can no longer be booked.', 'error');
+            $this->redirect(BASE_URL . '/');
+        }
+        $page  = \Cms\Helpers\Url::entry($row) . (\Cms\Bookings\Schedule::isDay($day) ? '?day=' . $day : '') . '#book';
+        $kept  = ['day' => $day, 'time_id' => $timeId, 'typed' => ['party' => (string) $party, 'answers' => []], 'errors' => [], 'error' => ''];
+        $refuse = function (array $kept) use ($postId, $page): void {
+            \Cms\Bookings\BookForm::keep($postId, $kept);
+            $this->redirect($page);
+        };
+
+        if (!\Cms\Bookings\Booking::tryFrom(\Cms\Security\ClientIp::key())) {
+            $refuse(['error' => 'You have tried to book several times just now. Please wait a few minutes and try again.'] + $kept);
+        }
+
+        $time  = \Cms\Bookings\Book::time($timeId);
+        $read  = \Cms\Bookings\BookForm::read(\Cms\Bookings\Questions::fields((string) $row['post_type']), is_array($_POST['answers'] ?? null) ? $_POST['answers'] : []);
+        $kept['typed']['answers'] = $read['typed'];
+        if ($read['errors'] !== []) {
+            $kept['errors']['answers'] = $read['errors'];
+        }
+        $terms  = \Cms\Bookings\Terms::terms();
+        $waiver = \Cms\Bookings\Terms::waiver();
+        $left   = $time !== null && $time['offering_id'] === $postId ? \Cms\Bookings\Book::left($time) : 0;
+        $key    = Cart::key($postId, 0, $timeId);
+
+        if ($time === null || $time['offering_id'] !== $postId) {
+            $kept['error'] = 'Choose a time.';
+        } elseif ($left === 0) {
+            $kept['error'] = 'That time can no longer be booked: choose another.';
+        } elseif (Cart::bookingDetails($key) !== null) {
+            $kept['error'] = $product['title'] . ' at ' . \Cms\Bookings\Book::when($time) . ' is in your basket already: change its people there.';
+        } elseif ((string) ($_POST['terms_version'] ?? '') !== $terms['version'] || (string) ($_POST['waiver_version'] ?? '') !== (string) ($waiver['version'] ?? '')) {
+            // AGREED TO AS SHOWN: the wording changed while the page was open.
+            $kept['error'] = 'The terms changed while this page was open: read them again below.';
+        }
+        if ($party < 1) {
+            $kept['errors']['party'] = 'Give how many people.';
+        } elseif ($time !== null && $left > 0 && $party > $left) {
+            $kept['errors']['party'] = 'That time has places for ' . $left . ($left === 1 ? ' person.' : ' people.');
+        }
+        if ($terms['wording'] !== '' && ($_POST['agree_terms'] ?? '') !== '1') {
+            $kept['errors']['terms'] = 'Agree to the cancellation terms to book.';
+        }
+        if ($waiver !== null && ($_POST['agree_waiver'] ?? '') !== '1') {
+            $kept['errors']['waiver'] = 'Agree to the waiver to book.';
+        }
+        if ($kept['error'] !== '' || $kept['errors'] !== []) {
+            if ($kept['error'] === '') {
+                $kept['error'] = 'Something below needs fixing before this can be booked.';
+            }
+            $refuse($kept);
+        }
+
+        if ($time === null || !Cart::add($postId, $party, 0, $timeId)) {
+            $refuse(['error' => 'That time can no longer be booked: choose another.'] + $kept);
+        }
+        Cart::setBookingDetails($key, [
+            'answers'   => $read['answers'],
+            'terms'     => $terms['version'],
+            'waiver'    => (string) ($waiver['version'] ?? ''),
+            'agreed_at' => gmdate('Y-m-d H:i:s'),
+        ]);
+        $this->notice($product['title'] . ', ' . \Cms\Bookings\Book::when($time) . ', for ' . $party . ($party === 1 ? ' person' : ' people') . ' was added to your basket.', 'success');
+        $this->redirect(BASE_URL . '/cart');
     }
 
     /**
@@ -309,7 +420,44 @@ class ShopController
             return;
         }
 
+        // ── A CARD IS PAID ON STRIPE'S PAGE (`Commerce\Stripe`) ─────────────
+        // The order is placed, unpaid, and the customer is sent to pay it;
+        // Stripe's webhook marks it paid. Stripe not answering leaves it on its
+        // page, unpaid, with a way to try again.
+        if (!PaymentMethods::isOffline((string) $order['payment_method'])) {
+            $pay = \Cms\Commerce\Stripe::checkout($order);
+            $this->redirect($pay ?? BASE_URL . '/order/' . $order['order_key'] . '?unpaid=1');
+        }
+
         $this->redirect(BASE_URL . '/order/' . $order['order_key']);
+    }
+
+    /**
+     * POST /order/{key}/pay — another try at paying an unpaid card order on
+     * Stripe's page: a new one for it, as the order now stands. Any other
+     * order goes back to its own page.
+     */
+    public function payAgain(array $vars = []): void
+    {
+        $this->requireCsrf();
+        $order = Order::findByKey((string) ($vars['key'] ?? ''));
+        if ($order === null) {
+            Template::notFound();
+            return;
+        }
+        $back = BASE_URL . '/order/' . $order['order_key'];
+        if (!PaymentMethods::isOffline((string) $order['payment_method']) && (string) $order['status'] === 'pending') {
+            // ITS PLACES HELD AGAIN FIRST, where a hold ran out (`Bookings\Lifecycle::holdAgain()`):
+            // an order whose booking was let go, or whose time filled, is not paid for as it stands.
+            $why = \Cms\Bookings\Lifecycle::holdAgain((int) $order['id']);
+            if ($why !== null) {
+                $this->notice($why, 'error', false);
+                $this->redirect($back);
+            }
+            $pay = \Cms\Commerce\Stripe::checkout($order);
+            $this->redirect($pay ?? $back . '?unpaid=1');
+        }
+        $this->redirect($back);
     }
 
     /**
@@ -326,6 +474,11 @@ class ShopController
         $totals    = Totals::forCart(Checkout::deliveryPlace($form), Checkout::method($form));
         $methods   = PaymentMethods::enabled();
         $countries = Countries::ALL;
+        // A COURSE IN THE BASKET AND NO MEMBER SIGNED IN: the page asks them
+        // to sign in or make an account first, and comes back here.
+        $signInFor = Checkout::accountNeeded();
+        $signInAt  = \Cms\Helpers\Url::page('account/sign-in') . '?next=' . rawurlencode('/checkout');
+        $joinAt    = \Cms\Members\Member::open() ? \Cms\Helpers\Url::page('account/join') . '?next=' . rawurlencode('/checkout') : null;
 
         Head::set([
             'title'  => 'Checkout — ' . $this->siteName(),
@@ -382,6 +535,14 @@ class ShopController
             return;
         }
 
+        // BACK FROM STRIPE'S PAGE WITH THE SESSION PAID IN: settled now, from
+        // what Stripe says of it, and the page drawn as it then stands.
+        $session = $_GET['session'] ?? null;
+        if (is_string($session) && $session !== '') {
+            \Cms\Commerce\Stripe::returned($order, $session);
+            $order = Order::find((int) $order['id']) ?? $order;
+        }
+
         $items       = Order::items((int) $order['id']);
         $instructions = PaymentMethods::describe((string) $order['payment_method'])['instructions'];
 
@@ -432,6 +593,20 @@ class ShopController
         $email = \Cms\Commerce\CustomerAccount::email();
         if ($email !== null) {
             foreach (\Cms\Commerce\CustomerAccount::lastAddresses($email) as $key => $value) {
+                if (array_key_exists($key, $form) && $value !== '') {
+                    $form[$key] = $value;
+                }
+            }
+        }
+        // A MEMBER SIGNED IN starts from their own address and name, and their
+        // newest order's addresses (`Members\Member::lastAddresses()`).
+        $member = \Cms\Members\Member::current();
+        if ($member !== null) {
+            $form['email'] = (string) $member['email'];
+            if (array_key_exists('billing_name', $form) && $form['billing_name'] === '') {
+                $form['billing_name'] = (string) $member['name'];
+            }
+            foreach (\Cms\Members\Member::lastAddresses((int) $member['id']) as $key => $value) {
                 if (array_key_exists($key, $form) && $value !== '') {
                     $form[$key] = $value;
                 }

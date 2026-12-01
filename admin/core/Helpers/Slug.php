@@ -71,5 +71,5 @@ final class Slug
      * www/ — `site` among them, the site's own folder, where its admin themes
      * live (`Ui\Theme::SITE_DIR`).
      */
-    public const PUBLIC_SEGMENTS = ['api', 'assets', 'uploads', 'account', 'cart', 'checkout', 'files', 'forms', 'order', 'search', 'site'];
+    public const PUBLIC_SEGMENTS = ['api', 'assets', 'uploads', 'account', 'cart', 'checkout', 'files', 'forms', 'order', 'search', 'site', 'webhooks', 'booking'];
 }

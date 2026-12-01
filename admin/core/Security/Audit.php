@@ -43,7 +43,7 @@ use Cms\Ui\AdminMenu;
 final class Audit
 {
     /** Tables whose writes are bookkeeping, not something an owner changed. */
-    public const BOOKKEEPING = ['security_log', 'user_sessions', 'migrations'];
+    public const BOOKKEEPING = ['security_log', 'user_sessions', 'migrations', 'mail_log'];
 
     /** Paths the security log already records with their own words. */
     public const ELSEWHERE = ['/admin/login', '/admin/logout', '/admin/confirm', '/admin/choose-password', '/admin/two-step'];

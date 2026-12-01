@@ -341,6 +341,9 @@ final class Order
             'customer_note'        => (string) ($fields['customer_note'] ?? ''),
             'terms_agreed'         => mb_substr((string) ($fields['terms_agreed'] ?? ''), 0, 255),
             'marketing_opt_in'     => !empty($fields['marketing_opt_in']) ? 1 : 0,
+            // THE MEMBER WHO PLACED IT, signed in at the checkout (migration 152),
+            // or nobody: a guest, a telephone order, an assistant's.
+            'member_id'            => !empty($fields['member_id']) ? (int) $fields['member_id'] : null,
         ];
 
         $db->beginTransaction();
@@ -567,6 +570,23 @@ final class Order
         // on the order. It never throws: a failure is a note on the order.
         if ($tell) {
             \Cms\Commerce\OrderMail::statusChanged($id, $status, $by);
+        }
+
+        // ── AND ITS COURSES OPENED TO ITS MEMBER (`Members\Access`): each line
+        // once, whichever paid status it reaches and however often.
+        if (in_array($status, self::PAID, true)) {
+            \Cms\Members\Access::fromOrder($id, $by);
+        }
+
+        // ── AND ITS BOOKINGS (`Bookings\Lifecycle`): confirmed once it is paid,
+        // however it is paid; cancelled with it, or refunded with it in full,
+        // their places free again.
+        if (in_array($status, self::PAID, true)) {
+            \Cms\Bookings\Lifecycle::paid($id, $by);
+        } elseif ($status === 'cancelled') {
+            \Cms\Bookings\Lifecycle::cancelled($id, $by);
+        } elseif ($status === 'refunded') {
+            \Cms\Bookings\Lifecycle::refunded($id, $by);
         }
 
         // ── AND ANOTHER PROGRAM, IF IT ASKED (`Commerce\Webhooks`): paid when

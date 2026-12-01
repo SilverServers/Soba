@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Cms\Commerce;
 
+use Cms\Content\Courses;
+use Cms\Members\Access;
+use Cms\Members\Member;
 use Cms\Models\Order;
 
 /**
@@ -228,6 +231,47 @@ final class Checkout
      * @param array<string, string> $form from readForm()
      * @return array<string, string>
      */
+    /** The street address: asked only of a basket with something to deliver (`asksStreet()`). */
+    public const STREET_FIELDS = ['billing_line1', 'billing_line2', 'billing_city', 'billing_post'];
+
+    /**
+     * Whether the checkout asks for a street address: only for a basket with
+     * something to deliver. A basket of courses, say, gives its country and
+     * province alone, which still decide its tax.
+     */
+    public static function asksStreet(): bool
+    {
+        return Cart::hasDeliverable();
+    }
+
+    /**
+     * Whether a field must be filled: as `FIELDS` says, and the telephone
+     * too for a basket with a booking in it, which staff call about the day
+     * (`Bookings\Book`).
+     */
+    public static function requires(string $key): bool
+    {
+        return (self::FIELDS[$key][1] ?? false) || ($key === 'phone' && Cart::hasBooking());
+    }
+
+    /**
+     * The first course in the basket while no member is signed in, which only
+     * a member buys; else null. The checkout asks them to sign in first.
+     */
+    public static function accountNeeded(): ?string
+    {
+        if (Member::currentId() !== null) {
+            return null;
+        }
+        foreach (Cart::items() as $line) {
+            if (Courses::isCourseType((string) $line['product']['post_type'])) {
+                return (string) $line['product']['title'];
+            }
+        }
+
+        return null;
+    }
+
     public static function validate(array $form): array
     {
         $errors = [];
@@ -241,10 +285,40 @@ final class Checkout
             return $errors;
         }
 
-        foreach (self::FIELDS as $key => [$label, $required]) {
-            if ($required && ($form[$key] ?? '') === '') {
+        // ── A COURSE IS BOUGHT BY A MEMBER SIGNED IN (`Members\Access`) ─────
+        // The order is theirs, and the course too once it is paid; one they
+        // can open already is not bought again.
+        if (($course = self::accountNeeded()) !== null) {
+            $errors['cart'] = 'A course is opened with an account: sign in, or make one, to buy ' . $course . '.';
+
+            return $errors;
+        }
+        foreach (Cart::items() as $line) {
+            $product = $line['product'];
+            if (Courses::isCourseType((string) $product['post_type']) && Access::has((int) Member::currentId(), (int) $product['id'])) {
+                $errors['cart'] = 'You can open ' . $product['title'] . ' already: take it out of your basket.';
+
+                return $errors;
+            }
+        }
+
+        $street = self::asksStreet();
+        foreach (self::FIELDS as $key => [$label]) {
+            if (!$street && in_array($key, self::STREET_FIELDS, true)) {
+                continue;
+            }
+            if (self::requires($key) && ($form[$key] ?? '') === '') {
                 $errors[$key] = $label . ' is required.';
             }
+        }
+
+        // ── AT MOST SO MANY BOOKINGS WAITING FOR ONE PERSON (`Bookings\Booking`):
+        // waiting on payment or on staff, by their email or their telephone.
+        $bookings = count(array_filter(Cart::items(), static fn (array $l): bool => $l['time'] !== null));
+        if ($bookings > 0 && ($form['email'] ?? '') !== ''
+            && \Cms\Bookings\Booking::waiting((string) $form['email'], (string) ($form['phone'] ?? '')) + $bookings > \Cms\Bookings\Booking::MOST_WAITING) {
+            $errors['email'] = 'There are bookings waiting for this email or telephone already: at most '
+                . \Cms\Bookings\Booking::MOST_WAITING . ' can wait to be paid for or confirmed at once.';
         }
 
         $email = $form['email'] ?? '';
@@ -370,7 +444,10 @@ final class Checkout
                 'post_id'         => (int) $line['product']['id'],
                 'variation_id'    => $variation !== null ? (int) $variation['id'] : null,
                 'variation_label' => $variation !== null ? (string) $variation['label'] : '',
-                'name'            => (string) $line['product']['title'],
+                // A BOOKING'S LINE NAMES ITS TIME, copied as the variant's label
+                // is: the receipt says when, whatever the schedule does later.
+                'name'            => (string) $line['product']['title']
+                                     . ($line['time'] !== null ? ' — ' . \Cms\Bookings\Book::when($line['time']) : ''),
                 // THE VARIANT'S SKU WHEN IT HAS ONE: that is the code on the
                 // shelf, and the product's is the family it belongs to.
                 'sku'             => $variation !== null && (string) $variation['sku'] !== ''
@@ -414,6 +491,9 @@ final class Checkout
                 $fields[$key] = '';
             }
         }
+
+        // A MEMBER SIGNED IN places it as theirs (`Members\Member::orders()`).
+        $fields['member_id'] = \Cms\Members\Member::currentId();
 
         $fields['billing_country']  = Countries::code($form['billing_country'] ?? '');
         $fields['shipping_country'] = Countries::code($fields['shipping_country'] ?? '');
@@ -496,17 +576,56 @@ final class Checkout
 
         $fields['stock_reduced'] = 1;
 
+        // ── THE PLACES ARE HELD LAST, JUST BEFORE THE ORDER IS WRITTEN ────────
+        // Under each day's lock, the rules asked again (`Bookings\Booking::
+        // holdFor()`), all of the basket's or none. Last, because once they
+        // are held the basket read again would count them against itself;
+        // and like the stock and the code, given back if the order fails.
+        $bookingLines = [];
+        foreach ($items as $i => $line) {
+            if ($line['time'] !== null) {
+                $bookingLines[$i] = $line + ['details' => Cart::bookingDetails((string) $line['key'])];
+            }
+        }
+        $held = \Cms\Bookings\Booking::holdFor(array_values($bookingLines), [
+            'name'      => (string) ($form['billing_name'] ?? ''),
+            'email'     => (string) ($form['email'] ?? ''),
+            'phone'     => (string) ($form['phone'] ?? ''),
+            'member_id' => $fields['member_id'],
+        ], !PaymentMethods::isOffline($method));
+        if (!$held['ok']) {
+            StockLog::during('cancelled', null, 'Customer', static fn () => Stock::giveForOrder($lines));
+            if ($fields['coupon_redeemed'] === 1) {
+                Coupon::release((string) $fields['coupon_code']);
+            }
+            self::$lastError = $held['short'] . ' filled while you were checking out: choose another time on its page.';
+
+            return null;
+        }
+
         try {
             $placed = Order::place($fields, $lines);
         } catch (\Throwable $e) {
             // THE SHELF IS PUT BACK. `Order::place()` is one transaction, so a
             // throw means no order row exists — and stock reserved for an order
-            // that does not exist is stock nobody can ever sell.
+            // that does not exist is stock nobody can ever sell. The places
+            // held for it are let go the same way.
             StockLog::during('cancelled', null, 'Customer', static fn () => Stock::giveForOrder($lines));
+            \Cms\Bookings\Booking::release($held['ids']);
             throw $e;
         }
         // THE LINES THE STOCK WROTE BEFORE THERE WAS AN ORDER ARE ITS NOW.
         StockLog::claimFor((int) $placed['id']);
+
+        // AND THE BOOKINGS ARE ITS, each its line's (`Order::items()` keeps the lines' order).
+        if ($held['ids'] !== []) {
+            $orderItems = Order::items((int) $placed['id']);
+            $itemIds    = [];
+            foreach (array_keys($bookingLines) as $i) {
+                $itemIds[] = isset($orderItems[$i]) ? (int) $orderItems[$i]['id'] : null;
+            }
+            \Cms\Bookings\Booking::attach($held['ids'], (int) $placed['id'], $itemIds, Order::number(Order::find((int) $placed['id']) ?? $placed));
+        }
 
         Order::addNote(
             $placed['id'],
@@ -531,6 +650,13 @@ final class Checkout
         // `afterOrder()` never throws; a failure becomes a note on the order.
         if ($order !== null) {
             OrderMail::afterOrder($order);
+            // A BOOKING THAT WAITS FOR STAFF, TOLD TO THEM (`Bookings\Alert`),
+            // after the customer's own emails and for the same reasons; never thrown.
+            try {
+                \Cms\Bookings\Alert::forOrder((int) $order['id']);
+            } catch (\Throwable $e) {
+                error_log('Bookings: the request email for order ' . (int) $order['id'] . ' failed: ' . $e->getMessage());
+            }
         }
 
         return $order;

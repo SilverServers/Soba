@@ -138,8 +138,9 @@ $navRow = function (array $it, int $depth = 0) use (&$navRow): void {
           // (`find.js`). A real form, so Enter before the list has come, or
           // with no script, still opens the first thing found (/admin/find).
           // Text only, as the bar is: the box says what it is for. It stays on
-          // a phone, taking the room the dropped tools leave (admin.css). ?>
-    <?php if ($user): ?>
+          // a phone, taking the room the dropped tools leave (admin.css). Not
+          // a Course author's, whose column is all they may open. ?>
+    <?php if ($user && !\Cms\Auth\Auth::isCourseAuthor()): ?>
         <form class="nav-top__group nav-top__find" role="search" method="get" action="<?= h(Url::admin('find')) ?>" data-find>
             <input class="input input--sm nav-top__find-input" type="search" name="q" placeholder="Find" aria-label="Find by name"
                    autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="nav-find-results" data-find-input>

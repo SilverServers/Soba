@@ -1040,6 +1040,25 @@ $renderSubRow = static function (
                                 And on each term of the taxonomies ticked here, on its own screen, and printed on its page.
                             </p>
                         <?php endif; ?>
+                        <?php // A BOOKABLE TYPE'S BOOKINGS are a place too (`Bookings\Questions`): the
+                              // group's fields are what the Book form asks the party. ?>
+                        <?php if (\Cms\Bookings\Offering::types() !== []): ?>
+                            <div class="check-list" data-booking-locations>
+                                <?php foreach (\Cms\Bookings\Offering::types() as $bookableType): ?>
+                                    <?php $bookingsAt = \Cms\Bookings\Questions::location($bookableType); ?>
+                                    <label class="check-list__row">
+                                        <input type="checkbox" name="content_types[]"
+                                               value="<?= h($bookingsAt) ?>"
+                                               <?= in_array($bookingsAt, $targets, true) ? 'checked' : '' ?>>
+                                        <?= icon(Sidebar::iconFor('group-bookings'), 'icon icon--sm') ?>
+                                        <span>Bookings of <?= h((string) (\Cms\ContentType\Registry::get($bookableType)['label'] ?? $bookableType)) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                            <p class="form-help">
+                                And asked of the party on the Book form of each bookable type ticked here: text, a number, a choice or a tick box.
+                            </p>
+                        <?php endif; ?>
                     </div>
 
                     <?php // BOTH PANES ARE SECTIONS OF THE SAME CARD. A second

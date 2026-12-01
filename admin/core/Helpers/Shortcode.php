@@ -44,6 +44,9 @@ class Shortcode
      */
     private const GROUP_TYPES = ['radio', 'checkboxes', 'lookup', 'scale', 'rating', 'likert', 'ranking', 'repeater', 'signature', 'appointment'];
 
+    /** A `[gallery id="N"]`, its gallery's id the first group: drawn here, and read for its pictures' alt text (`Media\AltText`). */
+    public const GALLERY = '/\[gallery\s+id=["\']?(\d+)["\']?\s*\]/i';
+
     /**
      * Process all shortcodes in a content string.
      */
@@ -51,7 +54,7 @@ class Shortcode
     {
         // [gallery id="N"]
         $content = preg_replace_callback(
-            '/\[gallery\s+id=["\']?(\d+)["\']?\s*\]/i',
+            self::GALLERY,
             static fn (array $m): string => self::renderGallery($m),
             $content
         );
@@ -183,7 +186,7 @@ class Shortcode
                        . ($lightbox ? ' data-lightbox="' . htmlspecialchars($group) . '"' : '') . '>';
             }
             // Without a thumbnail, the image's own smaller widths, at a column's width.
-            $set   = $thumb === '' && $visibility !== 'private' ? \Cms\Media\Sizes::srcset((int) $item['attachment_id']) : '';
+            $set   = $thumb === '' && $visibility === 'public' ? \Cms\Media\Sizes::srcset((int) $item['attachment_id']) : '';
             $html .= '<img src="' . htmlspecialchars($thumb !== '' ? $thumb : $url) . '"'
                    . ($set !== '' ? ' srcset="' . htmlspecialchars($set) . '" sizes="(min-width: 860px) ' . (int) ceil(860 / max(1, $columns))
                        . 'px, ' . (int) ceil(100 / max(1, $columns)) . 'vw"' : '')

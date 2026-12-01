@@ -43,5 +43,4 @@ use Cms\Helpers\Asset;
 </div>
 <script src="<?= h(Asset::admin('js/entry-form.js')) ?>"></script>
 <?= \Cms\Ui\Editor::iconTemplate() ?>
-<script src="<?= h(Asset::admin('js/prompt.js')) ?>" defer></script>
 <script src="<?= h(Asset::admin('js/editor.js')) ?>" defer></script>

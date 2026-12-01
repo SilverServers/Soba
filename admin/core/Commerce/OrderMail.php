@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms\Commerce;
 
+use Cms\Mail\Emails;
 use Cms\Mail\Mailer;
 use Cms\Models\Option;
 use Cms\Models\Order;
@@ -108,12 +109,9 @@ final class OrderMail
 
         $id    = (int) $order['id'];
         $email = trim((string) $order['email']);
-        $sent  = $email !== '' && Mailer::send(
-            [$email],
-            self::siteName() . ' — a note about order ' . Order::number($order),
-            self::noteBody($order, Order::items($id), $note),
-            ['reply_to' => Mailer::adminAddress()]
-        );
+        $mail  = self::compose('order-note', $order, Order::items($id), ['note' => $note]);
+        $sent  = $email !== '' && Mailer::send([$email], $mail['subject'], $mail['text'],
+            ['reply_to' => Mailer::adminAddress(), 'heading' => $mail['heading']]);
 
         Order::addNote($id, $note, $sent, $by);
         if (!$sent) {
@@ -205,20 +203,15 @@ final class OrderMail
             return false;
         }
 
-        $items  = Order::items((int) $order['id']);
-        $number = Order::number($order);
-        if ($status === 'processing') {
-            $subject = self::siteName() . ' — order ' . $number . ': payment received';
-            $body    = self::paidBody($order, $items);
-            $what    = 'that the payment arrived';
-        } else {
-            $ships   = self::ships($order);
-            $subject = self::siteName() . ' — order ' . $number . ($ships ? ' is on its way' : ' is complete');
-            $body    = self::sentBody($order, $items);
-            $what    = $ships ? 'that the order is on its way' : 'that the order is complete';
-        }
+        $items = Order::items((int) $order['id']);
+        $mail  = self::compose($status === 'processing' ? 'order-paid' : 'order-sent', $order, $items);
+        $what  = match (true) {
+            $status === 'processing' => 'that the payment arrived',
+            self::ships($order)      => 'that the order is on its way',
+            default                  => 'that the order is complete',
+        };
 
-        $sent = Mailer::send([$email], $subject, $body, ['reply_to' => Mailer::adminAddress()]);
+        $sent = Mailer::send([$email], $mail['subject'], $mail['text'], ['reply_to' => Mailer::adminAddress(), 'heading' => $mail['heading']]);
 
         Order::addNote(
             (int) $order['id'],
@@ -251,12 +244,8 @@ final class OrderMail
         }
 
         $amount = Money::format((int) $refund['amount'], (string) $order['currency']);
-        $sent   = Mailer::send(
-            [$email],
-            self::siteName() . ' — order ' . Order::number($order) . ': ' . $amount . ' refunded',
-            self::refundBody($order, $refund),
-            ['reply_to' => Mailer::adminAddress()]
-        );
+        $mail   = self::compose('order-refunded', $order, [], ['refund' => $refund]);
+        $sent   = Mailer::send([$email], $mail['subject'], $mail['text'], ['reply_to' => Mailer::adminAddress(), 'heading' => $mail['heading']]);
         Order::addNote(
             $orderId,
             $sent
@@ -282,22 +271,9 @@ final class OrderMail
         if ($email === '') {
             return false;
         }
-        $rule   = str_repeat('-', self::WIDTH);
-        $method = PaymentMethods::describe((string) $order['payment_method']);
-        $when   = \Cms\Helpers\Dates::format($lapsesAt, 'g:i A \o\n l, j F');
-        $body   = 'Order ' . Order::number($order) . ' is still waiting for its payment. If none arrives by ' . $when
-                . ', it will be cancelled and its items put back on sale.' . "\n\n"
-                . $rule . "\n" . 'HOW TO PAY — ' . (string) $order['payment_method_title'] . "\n" . $rule . "\n"
-                . (trim($method['instructions']) !== '' ? trim($method['instructions']) . "\n" : '')
-                . 'Please quote order ' . Order::number($order) . '.' . "\n\n"
-                . self::orderPart($order, Order::items((int) $order['id'])) . self::footer();
-
-        $sent = Mailer::send(
-            [$email],
-            self::siteName() . ' — order ' . Order::number($order) . ' is waiting for payment',
-            $body,
-            ['reply_to' => Mailer::adminAddress()]
-        );
+        $when = self::payBy($lapsesAt);
+        $mail = self::compose('order-reminder', $order, Order::items((int) $order['id']), ['lapses_at' => $lapsesAt]);
+        $sent = Mailer::send([$email], $mail['subject'], $mail['text'], ['reply_to' => Mailer::adminAddress(), 'heading' => $mail['heading']]);
         Order::addNote(
             (int) $order['id'],
             $sent
@@ -325,14 +301,15 @@ final class OrderMail
             return false;   // guest checkout requires one, so this is belt and braces
         }
 
+        $mail = self::compose('order-received', $order, $items);
         $sent = Mailer::send(
             [$email],
-            self::siteName() . ' — order ' . Order::number($order),
-            self::customerBody($order, $items),
+            $mail['subject'],
+            $mail['text'],
             // REPLY-TO IS THE SHOP. A customer answering their confirmation is
             // asking the shop a question, and the default sender may well be a
             // no-reply address on a mail provider.
-            ['reply_to' => Mailer::adminAddress()]
+            ['reply_to' => Mailer::adminAddress(), 'heading' => $mail['heading']]
         );
 
         // SENT AGAIN BY SOMEBODY: noted either way, under their name, so the
@@ -390,12 +367,75 @@ final class OrderMail
 
     // ── The bodies ──────────────────────────────────────────────────────────
 
+    /**
+     * One of the customer's emails as it is sent, worded as Settings → Email
+     * → Emails has it (`Mail\Emails`): its subject, heading and text, from
+     * the order and what more it needs (`refund` for a refund, `note` for a
+     * note, `lapses_at` for a reminder to pay). Its preview and its test are
+     * written here too, from a sample order (`Mail\Samples`).
+     *
+     * @param array<string, mixed>       $order
+     * @param list<array<string, mixed>> $items
+     * @param array<string, mixed>       $more
+     * @return array{subject: string, heading: string, text: string}
+     */
+    public static function compose(string $key, array $order, array $items, array $more = []): array
+    {
+        $method = (string) ($order['shipping_method'] ?? '');
+        [$middle, $words] = match ($key) {
+            'order-received' => [self::customerBody($order, $items), []],
+            'order-paid'     => [self::orderPart($order, $items), ['next step' => match (true) {
+                self::ships($order)          => 'We are getting your order ready to send.',
+                $method === Shipping::PICKUP => 'We are getting your order ready to collect.',
+                default                      => 'Thank you.',
+            }]],
+            'order-sent'     => [self::sentBody($order, $items), ['progress' => match (true) {
+                self::ships($order)          => 'is on its way',
+                $method === Shipping::PICKUP => 'has been collected',
+                default                      => 'is complete',
+            }]],
+            'order-refunded' => [self::refundBody($order, (array) $more['refund']),
+                ['refund' => Money::format((int) $more['refund']['amount'], (string) $order['currency'])]],
+            'order-note'     => [trim((string) $more['note']) . "\n\n" . self::orderPart($order, $items), []],
+            'order-reminder' => [self::howToPay($order) . "\n\n" . self::orderPart($order, $items), ['pay by' => self::payBy((int) $more['lapses_at'])]],
+            default          => throw new \InvalidArgumentException('Not one of an order\'s emails: ' . $key),
+        };
+        $name   = trim((string) ($order['billing_name'] ?? ''));
+        $filled = Emails::fill($key, [
+            'site'         => self::siteName(),
+            'name'         => $name,
+            'first name'   => Emails::firstName($name),
+            'order number' => Order::number($order),
+            'total'        => Money::format((int) $order['total'], (string) $order['currency']),
+        ] + $words);
+
+        // WHOSE RECEIPT IT IS, under its closing words: the business's name,
+        // address and GST/HST number when Settings → Shop has them, else the
+        // site's name.
+        return ['subject' => $filled['subject'], 'heading' => $filled['heading'], 'text' => Emails::text($filled, $middle, self::footer())];
+    }
+
+    /** When an unpaid order is cancelled, as its reminder and its note say it. */
+    private static function payBy(int $lapsesAt): string
+    {
+        return \Cms\Helpers\Dates::format($lapsesAt, 'g:i A \o\n l, j F');
+    }
+
+    /** How to pay an unpaid order, ruled off: its method, the method's instructions, its number to quote. */
+    private static function howToPay(array $order): string
+    {
+        $rule   = str_repeat('-', self::WIDTH);
+        $method = PaymentMethods::describe((string) $order['payment_method']);
+
+        return $rule . "\n" . 'HOW TO PAY — ' . (string) $order['payment_method_title'] . "\n" . $rule . "\n"
+            . (trim($method['instructions']) !== '' ? trim($method['instructions']) . "\n" : '')
+            . 'Please quote order ' . Order::number($order) . '.';
+    }
+
+    /** Received: the order, how to pay it or that it is paid, where it goes, and the customer's notes. */
     private static function customerBody(array $order, array $items): string
     {
-        $rule = str_repeat('-', self::WIDTH);
-
-        $body  = 'Thank you for your order.' . "\n\n";
-        $body .= 'Order ' . Order::number($order) . "\n";
+        $body  = 'Order ' . Order::number($order) . "\n";
         $body .= self::stamp((string) $order['created_at']) . "\n\n";
 
         $body .= self::itemTable($items, $order) . "\n";
@@ -409,12 +449,7 @@ final class OrderMail
         if (in_array((string) $order['status'], Order::PAID, true)) {
             $body .= 'PAID — ' . (string) $order['payment_method_title'] . "\n\n";
         } else {
-            $method = PaymentMethods::describe((string) $order['payment_method']);
-            $body .= $rule . "\n";
-            $body .= 'HOW TO PAY — ' . (string) $order['payment_method_title'] . "\n";
-            $body .= $rule . "\n";
-            $body .= trim($method['instructions']) . "\n";
-            $body .= 'Please quote order ' . Order::number($order) . '.' . "\n\n";
+            $body .= self::howToPay($order) . "\n\n";
         }
 
         $body .= self::addressBlock($order, 'billing', 'BILLING ADDRESS');
@@ -434,35 +469,13 @@ final class OrderMail
             $body .= 'YOUR NOTES' . "\n" . trim((string) $order['customer_note']) . "\n\n";
         }
 
-        // WHOSE RECEIPT IT IS: the business's name, address and GST/HST
-        // number when Settings → Shop has them, else the site's name.
-        return $body . self::footer();
+        return $body;
     }
 
-    /** Paid: the money arrived, and what happens next. */
-    private static function paidBody(array $order, array $items): string
-    {
-        $number = Order::number($order);
-        $method = (string) ($order['shipping_method'] ?? '');
-        $body   = match (true) {
-            self::ships($order)        => 'Your payment for order ' . $number . ' has arrived, and we are getting your order ready to send.',
-            $method === Shipping::PICKUP => 'Your payment for order ' . $number . ' has arrived, and we are getting your order ready to collect.',
-            default                    => 'Your payment for order ' . $number . ' has arrived. Thank you.',
-        } . "\n\n";
-
-        return $body . self::orderPart($order, $items) . self::footer();
-    }
-
-    /** Sent: on its way, with the carrier and tracking when there are some; or done. */
+    /** Sent: the carrier and tracking when there are some, then the order. */
     private static function sentBody(array $order, array $items): string
     {
-        $number = Order::number($order);
-        $method = (string) ($order['shipping_method'] ?? '');
-        $body   = match (true) {
-            self::ships($order)        => 'Order ' . $number . ' is on its way.',
-            $method === Shipping::PICKUP => 'Order ' . $number . ' has been collected. Thank you.',
-            default                    => 'Order ' . $number . ' is complete. Thank you.',
-        } . "\n\n";
+        $body = '';
 
         // THE TRACKING IS WHY A CUSTOMER OPENS THIS EMAIL, so it comes first.
         $tracking = trim((string) ($order['tracking_carrier'] ?? '') . ' ' . (string) ($order['tracking_number'] ?? ''));
@@ -474,7 +487,7 @@ final class OrderMail
                    . "\n";
         }
 
-        return $body . self::orderPart($order, $items) . self::footer();
+        return $body . self::orderPart($order, $items);
     }
 
     /**
@@ -489,9 +502,7 @@ final class OrderMail
         $currency = (string) $order['currency'];
         $rule     = str_repeat('-', self::WIDTH);
 
-        $body  = 'We have refunded ' . Money::format((int) $refund['amount'], $currency)
-               . ' for order ' . Order::number($order) . '.' . "\n\n";
-        $body .= $rule . "\n";
+        $body  = $rule . "\n";
         foreach ((array) $refund['items'] as $item) {
             $label = trim((string) ($item['variation_label'] ?? ''));
             $body .= (string) $item['name'] . ($label !== '' ? ' (' . $label . ')' : '')
@@ -513,15 +524,7 @@ final class OrderMail
             $body .= 'Reason: ' . $reason . "\n\n";
         }
 
-        $body .= 'Order ' . Order::number($order) . "\n" . self::stamp((string) $order['created_at']) . "\n\n";
-
-        return $body . self::footer();
-    }
-
-    /** A note from the shop, with the order it is about beneath it. */
-    private static function noteBody(array $order, array $items, string $note): string
-    {
-        return $note . "\n\n" . self::orderPart($order, $items) . self::footer();
+        return $body . 'Order ' . Order::number($order) . "\n" . self::stamp((string) $order['created_at']);
     }
 
     /**
@@ -602,10 +605,11 @@ final class OrderMail
      * The line items, as a plain-text table.
      *
      * ── THE FIGURES HAVE TO LINE UP, AND str_pad COUNTS BYTES ─────────────
-     * `Mailer` sends plain text on purpose — its header says why — so a
-     * receipt's alignment is done with spaces, and `str_pad()` measures in
-     * BYTES. A product called "Café membership" is 15 characters and 16 bytes,
-     * so its row would come out a column short of every other row.
+     * The plain-text part is the receipt as written, so its alignment is done
+     * with spaces (the HTML part draws the same lines as a table, its rules
+     * and gaps read by `Mail\Layout`), and `str_pad()` measures in BYTES. A
+     * product called "Café membership" is 15 characters and 16 bytes, so its
+     * row would come out a column short of every other row.
      *
      * `mb_strlen()` counts characters, which is what a monospace column is in.
      * (`mb_str_pad()` arrived in PHP 8.3 and exists on this install — checked —

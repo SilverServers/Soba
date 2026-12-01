@@ -44,7 +44,10 @@ namespace Cms\Ui;
 final class Status
 {
     /**
-     * The status vocabulary, in the order the `posts.status` ENUM declares it.
+     * The status vocabulary, in the order the `posts.status` ENUM declares it,
+     * but for Members, which the column added last (migration 155) and the
+     * select offers beside Password, the other status that asks something of
+     * a visitor.
      *
      * @return array<string, array{label: string, icon: string, class: string}>
      */
@@ -53,6 +56,8 @@ final class Status
         return [
             'published' => ['label' => 'Published', 'icon' => 'check',          'class' => 'status--active'],
             'password'  => ['label' => 'Password',  'icon' => 'lock',           'class' => ''],
+            // Read by members signed in, or one course's (`Members\Access::mayRead()`).
+            'members'   => ['label' => 'Members',   'icon' => 'user-group',     'class' => ''],
             'private'   => ['label' => 'Private',   'icon' => 'shield-halved',  'class' => ''],
             // Neutral, not accent: it is not the real thing, and in production
             // it is not live. The note is a stand-in, to be replaced.

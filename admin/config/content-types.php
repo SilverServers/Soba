@@ -88,6 +88,13 @@ declare(strict_types=1);
  * over the editor's title box and its list, and in the sentence refusing an
  * entry saved without one. Without it the box says "{Singular} title".
  *
+ * A type's archive can have its own words in search results, on its first
+ * page: 'archive_title' => 'Meet our team {sep} {site_name}' (a pattern, as the
+ * Archives title pattern is), 'archive_description' => '…' and
+ * 'archive_image' => a library picture's id or an image's address. Settings →
+ * SEO → Archives starts from these and can change them; without them the
+ * archive follows the Archives pattern, as before.
+ *
  * A type whose fields are the point, an event's date and place, has its
  * editor open on them, between the title and the text: 'fields_position' =>
  * 'high'. After the text is the default. A field group's own Position, on its

@@ -109,6 +109,10 @@ class Registry
             'nav_items'    => [],     // custom sidebar sub-items: [['label', 'slug'|'url', 'page_key'?, 'icon'?, 'role'?]], 'role' the least role that sees it
         ], $definition, ['key' => $key]); // key is always overwritten to match $key
 
+        // WHAT AN ARCHETYPE BRINGS COMES WITH IT, however the type was made
+        // (`ArchetypeDefaults::BRINGS`): a bookable offering is a product too.
+        self::$contentTypes[$key]['archetypes'] = ArchetypeDefaults::withBrought(array_values((array) self::$contentTypes[$key]['archetypes']));
+
         // A FIELD'S OPTION THE CMS DOES NOT KNOW, said in the log (`FieldOptions`).
         if (is_array($definition['fields'] ?? null) && $definition['fields'] !== []) {
             FieldOptions::note('the type "' . $key . '"', $definition['fields']);
@@ -117,16 +121,16 @@ class Registry
 
     /**
      * The Status a new entry of the type starts at on its editor: 'published'
-     * when the type says so ('default_status', or "New entries start as" on
-     * the Content Types screen), else 'private', as every new entry started
-     * before. A status that is not one of the two is said in the log and taken
-     * as Private: a new entry is never on the site by a typo. Copy, Translate
-     * and imports keep their own rules.
+     * or 'members' when the type says so ('default_status', or "New entries
+     * start as" on the Content Types screen), else 'private', as every new
+     * entry started before. A status that is not one of the three is said in
+     * the log and taken as Private: a new entry is never on the site by a
+     * typo. Copy, Translate and imports keep their own rules.
      */
     public static function defaultStatus(string $key): string
     {
         $status = (string) (self::get($key)['default_status'] ?? 'private');
-        if (!in_array($status, ['private', 'published'], true)) {
+        if (!in_array($status, ['private', 'published', 'members'], true)) {
             error_log('Content types: "' . $key . '" names a status for new entries there is none of ("' . $status . '"); they start Private');
 
             return 'private';
@@ -192,6 +196,21 @@ class Registry
     public static function get(string $key): ?array
     {
         return self::$contentTypes[$key] ?? null;
+    }
+
+    /**
+     * Change parts of a registered type's definition, once every type is
+     * registered (`Registries::load()`): what can only be known from another
+     * type, such as the course a lesson type's modules belong to. A key that is
+     * not registered is left alone.
+     *
+     * @param array<string, mixed> $changes
+     */
+    public static function amend(string $key, array $changes): void
+    {
+        if (isset(self::$contentTypes[$key])) {
+            self::$contentTypes[$key] = array_merge(self::$contentTypes[$key], $changes, ['key' => $key]);
+        }
     }
 
     /**

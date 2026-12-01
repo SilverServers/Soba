@@ -16,6 +16,13 @@
  *   ITS ORDER is kept as it is arranged, by a row's grip (reorder.js) or by Up
  *   one and Down one, the keyboard's way (`handleOrder()`).
  *
+ *   A ROW MAY HOLD PANELS OF ITS OWN: a course's modules, each with its
+ *   lessons (`Content\Courses`). Each panel answers for its own rows alone,
+ *   and a row posts its own boxes, never those of the rows inside it. A row
+ *   added and saved is handed its own panels by the server, ready to fill. A
+ *   row with a Move to choice (a lesson) moves to another panel of its kind
+ *   (another module of the course) as it is chosen (`handleMove()`).
+ *
  *   NOTHING HERE GOES WITH THE PARENT'S SAVE. A row's controls are named
  *   `rows[…][…]`, which the parent's save does not read, and they are taken
  *   out of what it posts, so a long list never runs the parent's own fields
@@ -44,6 +51,9 @@
         var ordering = { busy: false, again: false };
         if (!list || !template) { return; }
 
+        /** This panel's own, and not a panel's nested in one of its rows. */
+        function mine(el) { return !!el && el.closest('[data-children]') === panel; }
+
         function rows() {
             return Array.prototype.filter.call(list.children, function (el) { return el.hasAttribute('data-child-row'); });
         }
@@ -60,6 +70,8 @@
             for (var i = 0; i < els.length; i++) {
                 var el = els[i];
                 if (!el.name || el.disabled || el.type === 'file') { continue; }
+                // ITS OWN BOXES: a row nested inside it posts its own.
+                if (el.closest('[data-child-row]') !== row) { continue; }
                 if ((el.type === 'checkbox' || el.type === 'radio') && !el.checked) { continue; }
                 var m = NAME.exec(el.name);
                 if (m) { fd.append(m[1] + m[2], el.value); }
@@ -104,6 +116,13 @@
                         row.setAttribute('data-id', String(data.id));
                         var edit = row.querySelector('[data-child-edit]');
                         if (edit) { edit.href = data.edit; edit.hidden = false; }
+                        // ITS OWN PANELS, now it has an id to hold them, and a
+                        // place among the Move to choices of the rows inside
+                        // this panel's others (a new module, for every lesson).
+                        if (data.children) {
+                            grow(row, data.children);
+                            offer(String(data.id), data.title);
+                        }
                         // ITS PLACE IS WHERE IT IS ON THE SCREEN, which may not
                         // be last if it was moved before it was saved.
                         order();
@@ -153,6 +172,53 @@
             if (empty) { empty.hidden = rows().length !== 0; }
         }
 
+        /** The row's waiting panels swapped for the ones the server drew for it, bound. */
+        function grow(row, html) {
+            var holder = doc.createElement('div');
+            holder.innerHTML = html;
+            Array.prototype.forEach.call(holder.querySelectorAll('[data-children]'), function (fresh) {
+                var key  = fresh.getAttribute('data-children');
+                var old  = Array.prototype.filter.call(row.querySelectorAll('[data-children]'), function (p) {
+                    return p.getAttribute('data-children') === key && p.closest('[data-child-row]') === row;
+                })[0];
+                if (!old) { return; }
+                old.parentNode.replaceChild(fresh, old);
+                bindPanel(fresh);
+            });
+        }
+
+        /** A new row of this panel offered as a place to move to, in every Move to choice inside it. */
+        function offer(id, title) {
+            Array.prototype.forEach.call(panel.querySelectorAll('select[data-child-move]'), function (select) {
+                var option = doc.createElement('option');
+                option.value = id;
+                option.textContent = title || ('New ' + single.toLowerCase());
+                select.appendChild(option);
+            });
+        }
+
+        /** Moved to another panel of its kind: the row goes where the server put it, last. */
+        function relocate(row, select) {
+            var id   = row.getAttribute('data-id');
+            var was  = select.getAttribute('data-was') || '';
+            var to   = select.value;
+            if (!id || to === was) { return; }
+            var fd = new FormData();
+            fd.append('parent_id', to);
+            say(row, 'Moving…');
+            CMS.api(base + '/' + id + '/move', { method: 'POST', body: fd })
+                .then(function () {
+                    var target = panels.filter(function (p) {
+                        return p.el.getAttribute('data-children') === panel.getAttribute('data-children') && p.el.getAttribute('data-parent') === to;
+                    })[0];
+                    select.setAttribute('data-was', to);
+                    if (target) { target.adopt(row); } else { row.remove(); }
+                    shown();
+                    say(row, 'Moved');
+                })
+                .catch(function (err) { select.value = was; say(row, ''); refuse(row, err.message); });
+        }
+
         function bindRow(row) {
             if (window.GalleryImages) {
                 var galleries = row.querySelectorAll('[data-gallery]');
@@ -199,27 +265,33 @@
 
         list.addEventListener('input', function (e) {
             var row = e.target.closest('[data-child-row]');
-            if (!row || !e.target.name) { return; }
+            if (!row || !mine(row) || !e.target.name) { return; }
             if (e.target.hasAttribute('data-child-title')) { named(row); }
             later(row);
         });
         list.addEventListener('change', function (e) {
             var row = e.target.closest('[data-child-row]');
-            if (row && e.target.name) { save(row); }
+            if (!row || !mine(row)) { return; }
+            if (e.target.matches('select[data-child-move]')) { relocate(row, e.target); return; }
+            if (e.target.name) { save(row); }
         });
         // ENTER IN A ROW'S BOX SAVES THE ROW, and not the parent, which is
         // what an Enter in a box of its form would otherwise do.
         list.addEventListener('keydown', function (e) {
             if (e.key !== 'Enter' || !e.target.matches('input') || /^(checkbox|radio|button|submit|file)$/.test(e.target.type)) { return; }
             var row = e.target.closest('[data-child-row]');
-            if (!row) { return; }
+            if (!row || !mine(row)) { return; }
             e.preventDefault();
             save(row);
         });
         panel.addEventListener('click', function (e) {
-            if (e.target.closest('[data-child-add]')) { e.preventDefault(); add(); return; }
+            var adder = e.target.closest('[data-child-add]');
+            if (adder) {
+                if (mine(adder)) { e.preventDefault(); add(); }
+                return;
+            }
             var row = e.target.closest('[data-child-row]');
-            if (!row) { return; }
+            if (!row || !mine(row)) { return; }
             var up = e.target.closest('[data-child-up]');
             if (up) { e.preventDefault(); move(row, -1, up); return; }
             var down = e.target.closest('[data-child-down]');
@@ -242,7 +314,7 @@
         }
 
         rows().forEach(bindRow);
-        panels.push({ unsaved: function () {
+        panels.push({ el: panel, adopt: function (row) { list.appendChild(row); shown(); }, unsaved: function () {
             return rows().some(function (r) { var s = state(r); return s.dirty || s.saving || !!s.timer; });
         }, flush: function () {
             rows().forEach(function (r) { var s = state(r); if (s.dirty || s.timer) { save(r); } });

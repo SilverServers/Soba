@@ -135,5 +135,4 @@ $action = Url::admin('site-settings/' . $page['key']);
 }());
 </script>
 <?= \Cms\Ui\Editor::iconTemplate() ?>
-<script src="<?= h(Asset::admin('js/prompt.js')) ?>" defer></script>
 <script src="<?= h(Asset::admin('js/editor.js')) ?>" defer></script>

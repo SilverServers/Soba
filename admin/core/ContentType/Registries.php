@@ -56,7 +56,7 @@ final class Registries
                     'list_columns'     => isset($dbPt['list_columns']) ? json_decode((string) $dbPt['list_columns'], true) : null,
                     'default_sort'     => isset($dbPt['list_sort']) ? json_decode((string) $dbPt['list_sort'], true) : null,
                     // Migration 131: the Status a new entry starts at.
-                    'default_status'   => ($dbPt['default_status'] ?? null) === 'published' ? 'published' : 'private',
+                    'default_status'   => in_array($dbPt['default_status'] ?? null, ['published', 'members'], true) ? (string) $dbPt['default_status'] : 'private',
                     // Migration 150: its own word for its entries' title.
                     'title_label'      => isset($dbPt['title_label']) ? (string) $dbPt['title_label'] : null,
                     // Migration 145: the child types its editor shows, with
@@ -80,6 +80,20 @@ final class Registries
                     'source'       => 'database',
                     'db_id'        => $dbPt['id'],
                 ]);
+            }
+        }
+
+        // A COURSE'S MODULES AND LESSONS SIT IN ITS GROUP of the column, as a
+        // child type a site declares in code does (`nav_parent`): known only
+        // once every type is registered (`Content\Courses`).
+        foreach (Registry::all() as $key => $type) {
+            if (($type['nav_parent'] ?? null) !== null) {
+                continue;
+            }
+            $course = \Cms\Content\Courses::isModuleType((string) $key) ? (string) ($type['parent_type'] ?? '')
+                : (\Cms\Content\Courses::isLessonType((string) $key) ? (string) \Cms\Content\Courses::courseTypeOfLesson((string) $key) : '');
+            if ($course !== '' && Registry::get($course) !== null) {
+                Registry::amend((string) $key, ['nav_parent' => $course]);
             }
         }
 

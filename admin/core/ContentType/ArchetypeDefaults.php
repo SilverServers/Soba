@@ -18,7 +18,36 @@ class ArchetypeDefaults
      * EVERY ARCHETYPE, in the order the Content Types screen offers them: the
      * one list its form draws and its controller accepts.
      */
-    public const KEYS = ['post', 'event', 'listing', 'product', 'announcement'];
+    public const KEYS = ['post', 'event', 'listing', 'product', 'bookable', 'announcement', 'course', 'module', 'lesson'];
+
+    /**
+     * WHAT AN ARCHETYPE BRINGS WITH IT: a bookable offering is sold per
+     * person, so it is a product too, its price the product's.
+     *
+     * @var array<string, list<string>>
+     */
+    public const BRINGS = ['bookable' => ['product']];
+
+    /**
+     * The archetypes given, each once, and after them what they bring
+     * (`BRINGS`) that is not among them.
+     *
+     * @param  list<string> $archetypes
+     * @return list<string>
+     */
+    public static function withBrought(array $archetypes): array
+    {
+        $out = array_values(array_unique($archetypes));
+        foreach ($out as $archetype) {
+            foreach (self::BRINGS[$archetype] ?? [] as $brought) {
+                if (!in_array($brought, $out, true)) {
+                    $out[] = $brought;
+                }
+            }
+        }
+
+        return $out;
+    }
 
     /**
      * AN ARCHETYPE THAT STANDS ALONE: an announcement has no page and is in no
@@ -204,6 +233,30 @@ class ArchetypeDefaults
                 ],
             ],
 
+            // ── AN OFFERING BOOKED AT ITS TIMES (`Bookings\*`) ────────────
+            // How long it lasts, which with the schedule's times and the gap
+            // after it says how long a group is out, and the most people one
+            // group can be. Its price per person is the product's.
+            'bookable' => [
+                [
+                    'key'          => 'booking_minutes',
+                    'label'        => 'Minutes',
+                    'type'         => 'number',
+                    'required'     => true,
+                    'min'          => '1',
+                    'width'        => 'half',
+                    'instructions' => 'How long it lasts, from its start.',
+                ],
+                [
+                    'key'          => 'booking_most_people',
+                    'label'        => 'Most people in a group',
+                    'type'         => 'number',
+                    'required'     => true,
+                    'min'          => '1',
+                    'width'        => 'half',
+                ],
+            ],
+
             // AN ANNOUNCEMENT (`Site\Announcements`): how and where it shows.
             // Its title and message are the entry's own, and so are the dates
             // it runs between, its publish date and its unpublish date.
@@ -265,6 +318,68 @@ class ArchetypeDefaults
                 ],
             ],
 
+            // ── A COURSE, ITS MODULES AND ITS LESSONS (`Content\Courses`) ──
+            // A course is sold, so it is a product too: its price is the
+            // product's. By arrangement, it is shown and never sold; staff give
+            // each member access.
+            'course' => [
+                [
+                    'key'          => 'course_by_arrangement',
+                    'label'        => 'By arrangement',
+                    'type'         => 'checkbox',
+                    'instructions' => 'Shown on the site and never sold: staff give each member access.',
+                ],
+                [
+                    'key'        => 'course_files',
+                    'label'      => 'Files',
+                    'type'       => 'repeater',
+                    'layout'     => 'table',
+                    'sub_fields' => [
+                        ['key' => 'file', 'label' => 'File', 'type' => 'file'],
+                        ['key' => 'title', 'label' => 'Called', 'type' => 'text'],
+                    ],
+                ],
+            ],
+
+            // A MODULE IS ITS TITLE, ITS SUMMARY (the excerpt) AND ITS PICTURE
+            // (the featured image): the entry's own parts, no fields of its own.
+            'module' => [],
+
+            // A LESSON: its text is the entry's, and its one video a pasted
+            // embed, kept as the provider's own code (`Html\Embed`).
+            'lesson' => [
+                [
+                    'key'          => 'lesson_video',
+                    'label'        => 'Video',
+                    'type'         => 'rich_text',
+                    'instructions' => 'Paste the video\'s embed code from Vimeo or YouTube (its Share or Embed option).',
+                ],
+                [
+                    'key'   => 'lesson_duration',
+                    'label' => 'Minutes',
+                    'type'  => 'number',
+                    'min'   => '0',
+                    'width' => 'third',
+                ],
+                [
+                    'key'          => 'lesson_free_preview',
+                    'label'        => 'Free preview',
+                    'type'         => 'checkbox',
+                    'width'        => 'two-thirds',
+                    'instructions' => 'Open to everyone, without the course.',
+                ],
+                [
+                    'key'        => 'lesson_files',
+                    'label'      => 'Files',
+                    'type'       => 'repeater',
+                    'layout'     => 'table',
+                    'sub_fields' => [
+                        ['key' => 'file', 'label' => 'File', 'type' => 'file'],
+                        ['key' => 'title', 'label' => 'Called', 'type' => 'text'],
+                    ],
+                ],
+            ],
+
             // Post archetype: no extra fields (uses supports: title, content, thumbnail, excerpt)
             default => [],
         };
@@ -282,8 +397,13 @@ class ArchetypeDefaults
             'event'   => ['title', 'content', 'thumbnail'],
             'listing' => ['title', 'thumbnail'],
             'product' => ['title', 'content', 'thumbnail'],
+            'bookable' => ['title', 'content', 'thumbnail', 'excerpt'],
             // Its heading and its message: drawn over the page, not on one.
             'announcement' => ['title', 'content'],
+            'course'  => ['title', 'content', 'thumbnail', 'excerpt'],
+            // The summary is its excerpt and its picture its featured image.
+            'module'  => ['title', 'thumbnail', 'excerpt'],
+            'lesson'  => ['title', 'content'],
             default   => ['title', 'content', 'thumbnail', 'excerpt'],
         };
     }
@@ -329,8 +449,15 @@ class ArchetypeDefaults
             'listing' => 'table-cells-large',
             // "something with a transaction".
             'product' => 'box-open',
+            // "a time booked": a day with one added to it. Not `calendar`,
+            // the Glyph picker's Calendar option.
+            'bookable' => 'calendar-plus',
             // "a notice across the site".
             'announcement' => 'bell',
+            // "a place kept in a long read": where a member is in a course.
+            'course'  => 'bookmark',
+            'module'  => 'list-ol',
+            'lesson'  => 'circle-play',
         ];
     }
 
@@ -369,7 +496,11 @@ class ArchetypeDefaults
             'event'   => 'anchored to a time — start and end, location, a calendar view',
             'listing' => 'a record in a directory — people, places, clubs, shown as cards',
             'product' => 'something with a transaction — price, options, a buy action',
+            'bookable' => 'booked at its times — a tour, a class, a session, priced per person, a product too',
             'announcement' => 'a notice on the site\'s pages — a banner, a pop-up or a slide-in, between its dates',
+            'course'  => 'something taught — modules of lessons, sold or free, opened to its members',
+            'module'  => 'a part of a course — its lessons, in order, under a title and a summary',
+            'lesson'  => 'one lesson of a module — its text, a video, its files and minutes',
             default   => 'rich content in a feed — news, articles, anything dated',
         };
     }
@@ -388,7 +519,11 @@ class ArchetypeDefaults
             'event'   => 'Date and location',
             'listing' => 'Contact details',
             'product' => 'Price and plan',
+            'bookable' => 'Length and group',
             'announcement' => 'Where and how it shows',
+            'course'  => 'The course',
+            'module'  => 'The module',
+            'lesson'  => 'The lesson',
             default   => 'Article details',
         };
     }
@@ -420,6 +555,11 @@ class ArchetypeDefaults
     {
         if (in_array('event', $archetypes, true)) {
             return false;
+        }
+
+        // A MODULE AND A LESSON keep the order the course's curriculum gives them.
+        if (in_array('module', $archetypes, true) || in_array('lesson', $archetypes, true)) {
+            return true;
         }
 
         return in_array('listing', $archetypes, true)

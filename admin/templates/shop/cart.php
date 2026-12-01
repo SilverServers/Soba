@@ -87,6 +87,10 @@ use Cms\Security\Csrf;
                                 <?php if ($v !== null): ?>
                                     <span class="shop-table__variant"><?= htmlspecialchars((string) $v['label']) ?></span>
                                 <?php endif; ?>
+                                <?php // A BOOKING'S TIME, and its quantity is its party (`Bookings\Book`). ?>
+                                <?php if (($line['time'] ?? null) !== null): ?>
+                                    <span class="shop-table__variant" data-cart-booking-time><?= htmlspecialchars(\Cms\Bookings\Book::when($line['time'])) ?></span>
+                                <?php endif; ?>
                                 <?php if ($sku !== ''): ?>
                                     <span class="u-text-muted u-text-sm"><?= htmlspecialchars($sku) ?></span>
                                 <?php endif; ?>
@@ -106,7 +110,7 @@ use Cms\Security\Csrf;
                                        id="qty-<?= htmlspecialchars($key) ?>"
                                        name="quantity[<?= htmlspecialchars($key) ?>]"
                                        value="<?= (int) $line['quantity'] ?>"
-                                       min="0" max="<?= Cart::MAX_QTY ?>" step="1">
+                                       min="0" max="<?= ($line['time'] ?? null) !== null ? \Cms\Bookings\Book::left($line['time']) : Cart::MAX_QTY ?>" step="1">
                             </td>
                             <td class="shop-table__num"><?= htmlspecialchars(Money::format((int) $line['line_total'])) ?></td>
                             <td class="shop-table__num">

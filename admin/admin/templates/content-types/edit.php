@@ -823,7 +823,7 @@ $seedTicked = static function (string $archetype, string $fieldKey) use ($formDa
                                     <input type="checkbox" name="archetypes[]" value="<?= h($archetype) ?>"
                                            <?= $isOn ? 'checked' : '' ?>
                                            data-archetype="<?= h($archetype) ?>"<?= in_array($archetype, ArchetypeDefaults::ALONE, true) ? ' data-archetype-alone' : '' ?>
-                                           data-archetype-supports="<?= h(implode(' ', ArchetypeDefaults::getSupports($archetype))) ?>">
+                                           data-archetype-supports="<?= h(implode(' ', ArchetypeDefaults::getSupports($archetype))) ?>"<?= isset(ArchetypeDefaults::BRINGS[$archetype]) ? ' data-archetype-brings="' . h(implode(' ', ArchetypeDefaults::BRINGS[$archetype])) . '"' : '' ?>>
                                     <?php // NAME AND MEANING ON ONE LINE. Two stacked
                                           // lines inside a wrapper span would be a line
                                           // of height bought for nothing — the name is
@@ -958,8 +958,9 @@ $seedTicked = static function (string $archetype, string $fieldKey) use ($formDa
                                 <select class="select" id="f-default-status" name="default_status">
                                     <option value="private">Private</option>
                                     <option value="published"<?= $val('default_status', 'private') === 'published' ? ' selected' : '' ?>>Published</option>
+                                    <option value="members"<?= $val('default_status', 'private') === 'members' ? ' selected' : '' ?>>Members</option>
                                 </select>
-                                <p class="form-help">The Status a new entry's editor starts at. Copies and translations keep their own.</p>
+                                <p class="form-help">The Status a new entry's editor starts at: Members for a type whose entries are for members. Copies and translations keep their own.</p>
                             </div>
                         </div>
                         <?php // WHERE ITS FIELDS GO on its editor (migration 149):

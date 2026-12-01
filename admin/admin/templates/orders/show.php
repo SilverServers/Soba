@@ -57,10 +57,15 @@ $canRefund  = $refundLeft['amount'] > 0 && (string) $order['status'] !== 'refund
 $refundTyped = isset($typed['refund']);
 $refundQty   = is_array($typed['refund_qty'] ?? null) ? $typed['refund_qty'] : [];
 
-/** An address block, or a stated absence. */
+/**
+ * An address block, or a stated absence. A delivery address with no street
+ * is the billing one's; a billing address with none is a basket's that was
+ * not delivered (`Checkout::asksStreet()`), its name and province still
+ * shown.
+ */
 $address = static function (array $order, string $prefix): void {
     $line1 = (string) $order[$prefix . '_line1'];
-    if ($line1 === '') {
+    if ($line1 === '' && $prefix === 'shipping') {
         echo '<p class="u-text-muted">Same as the billing address.</p>';
         return;
     }
@@ -569,6 +574,13 @@ ob_start();
                             <input class="input" type="text" id="order-ref" name="transaction_ref"
                                    value="<?= h((string) $order['transaction_ref']) ?>" maxlength="120"
                                    autocomplete="off" spellcheck="false">
+                            <?php // A CARD PAYMENT'S REFERENCE OPENS IT IN STRIPE'S
+                                  // DASHBOARD (`Commerce\Stripe`), in the mode it was made in. ?>
+                            <?php if ((string) $order['payment_method'] === \Cms\Commerce\Stripe::ID && str_starts_with((string) $order['transaction_ref'], 'pi_')): ?>
+                                <p class="form-help">
+                                    <a href="<?= h(\Cms\Commerce\Stripe::dashboardUrl((string) $order['transaction_ref'])) ?>" target="_blank" rel="noopener" data-order-stripe-link>Open this payment in Stripe's dashboard</a>
+                                </p>
+                            <?php endif; ?>
                         </div>
                         <div class="form-actions form-actions--bare">
                             <button type="submit" class="btn">Save reference</button>

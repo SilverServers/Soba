@@ -55,6 +55,14 @@ final class PicturePlaceController
                 $chosen[$key] = PicturePlace::chosen($key);
                 continue;
             }
+            // A PICTURE WITH NO ALT TEXT, while the site asks for it on every
+            // one (`Media\AltText`), refused the same way, naming the place.
+            $problem = \Cms\Media\AltText::pictureProblem((int) trim((string) $raw), (string) $place['name']);
+            if ($problem !== null) {
+                $errors[]     = $problem;
+                $chosen[$key] = PicturePlace::chosen($key);
+                continue;
+            }
             $chosen[$key] = (int) trim((string) $raw);
         }
         if ($errors !== []) {

@@ -1,0 +1,122 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Cms\Mail;
+
+use Cms\Helpers\Url;
+
+/**
+ * AN EMAIL FROM SAMPLE VALUES, for its preview and its test (Settings →
+ * Email → Emails): written by its own sender's `compose()` from a made-up
+ * order, member, course or booking, so what staff see is what a customer is
+ * sent, but for whose it is. The site's own name, business, payment method,
+ * course and review link are used where it has them. Nothing is saved, and
+ * no link in it works.
+ */
+final class Samples
+{
+    public const NAME  = 'Alex Sample';
+    public const EMAIL = 'alex@example.com';
+
+    /** @return array{subject: string, heading: string, text: string} */
+    public static function compose(string $key): array
+    {
+        return match (true) {
+            str_starts_with($key, 'order-')   => \Cms\Commerce\OrderMail::compose($key, self::order(), self::items(), self::more($key)),
+            $key === 'customer-link'          => \Cms\Commerce\CustomerAccount::compose(Url::page('account/enter/sample')),
+            str_starts_with($key, 'member-')  => \Cms\Members\Links::compose($key, self::person(),
+                Url::page(in_array($key, ['member-welcome', 'member-confirm'], true) ? 'account/confirm/sample' : 'account/reset/sample'),
+                ['new address' => 'alex.new@example.com']),
+            $key === 'course-open'            => \Cms\Members\Access::compose(self::person(), self::course()),
+            str_starts_with($key, 'booking-') => \Cms\Bookings\BookingMail::compose($key, self::booking(), \Cms\Bookings\Reminders::settings()['review']),
+            default                           => throw new \InvalidArgumentException('No such email: ' . $key),
+        };
+    }
+
+    /** @return array<string, mixed> */
+    private static function person(): array
+    {
+        return ['name' => self::NAME, 'email' => self::EMAIL];
+    }
+
+    /**
+     * An order waiting to be paid, by the shop's first way to pay that is not
+     * a card, so Order received shows how to pay as it would.
+     *
+     * @return array<string, mixed>
+     */
+    private static function order(): array
+    {
+        $methods = \Cms\Commerce\PaymentMethods::enabled();
+        $offline = array_diff_key($methods, [\Cms\Commerce\Stripe::ID => true]);
+        $method  = (string) (array_key_first($offline) ?? array_key_first($methods) ?? 'bacs');
+        $address = ['name' => self::NAME, 'line1' => '123 Example Street', 'line2' => '', 'city' => 'Example City', 'region' => '', 'post' => '', 'country' => ''];
+        $order   = [
+            'id' => 1001, 'status' => 'on-hold', 'payment_method' => $method,
+            'payment_method_title' => \Cms\Commerce\PaymentMethods::describe($method)['title'],
+            'created_at' => gmdate('Y-m-d H:i:s'), 'currency' => \Cms\Commerce\Money::currency(),
+            'subtotal' => 6500, 'discount_total' => 0, 'shipping_total' => 1000, 'tax_total' => 0, 'tax_inclusive' => 0,
+            'tax_label' => '', 'tax_rate' => 0, 'tax_lines' => [], 'coupon_code' => '', 'total' => 7500,
+            'shipping_method' => 'flat_rate', 'shipping_method_title' => 'Standard delivery', 'customer_note' => '',
+            'email' => self::EMAIL, 'phone' => '', 'terms_agreed' => '', 'marketing_opt_in' => 0,
+            'tracking_carrier' => 'Sample Post', 'tracking_number' => '1234 5678', 'tracking_url' => '',
+        ];
+        foreach ($address as $field => $value) {
+            $order['billing_' . $field]  = $value;
+            $order['shipping_' . $field] = '';
+        }
+
+        return $order;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function items(): array
+    {
+        return [
+            ['name' => 'A sample product', 'variation_label' => '', 'quantity' => 2, 'line_total' => 4000],
+            ['name' => 'Another sample product', 'variation_label' => 'Large', 'quantity' => 1, 'line_total' => 2500],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private static function more(string $key): array
+    {
+        return match ($key) {
+            'order-refunded' => ['refund' => ['amount' => 2000, 'shipping' => 0, 'taxLines' => [], 'reason' => 'One came back.',
+                'items' => [['name' => 'A sample product', 'variation_label' => '', 'quantity' => 1]]]],
+            'order-note'     => ['note' => 'The note staff write on the order goes here.'],
+            'order-reminder' => ['lapses_at' => time() + 86400],
+            default          => [],
+        };
+    }
+
+    /** The site's first course, else a made-up one. @return array<string, mixed> */
+    private static function course(): array
+    {
+        $first = \Cms\Content\Courses::all()[0] ?? null;
+        $post  = $first !== null ? \Cms\Models\Post::find((int) $first['id']) : null;
+
+        return is_array($post) ? $post
+            : ['title' => 'A sample course', 'post_type' => \Cms\Content\Courses::courseTypes()[0] ?? '', 'slug' => 'a-sample-course', 'lang' => ''];
+    }
+
+    /** Tomorrow at 9:00, for two, of the site's first offering when it has one. @return array<string, mixed> */
+    private static function booking(): array
+    {
+        $title = 'A sample offering';
+        foreach (\Cms\Bookings\Offering::types() as $type) {
+            $stmt = \Cms\Database\Database::getInstance()->prepare(
+                "SELECT title FROM posts WHERE post_type = ? AND status = 'publish' ORDER BY id LIMIT 1");
+            $stmt->execute([$type]);
+            $found = $stmt->fetchColumn();
+            if (is_string($found) && trim($found) !== '') {
+                $title = $found;
+                break;
+            }
+        }
+
+        return ['id' => 0, 'title' => $title, 'day' => (new \DateTimeImmutable('tomorrow', \Cms\Helpers\Dates::zone()))->format('Y-m-d'),
+            'starts_at' => '09:00:00', 'party' => 2, 'name' => self::NAME, 'email' => self::EMAIL, 'token' => 'sample'];
+    }
+}

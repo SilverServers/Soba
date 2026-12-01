@@ -91,20 +91,42 @@ final class CustomerPrivacy
         if ($email === '') {
             return 0;
         }
-        $db  = Database::getInstance();
-        $ids = array_map(static fn (array $o): int => (int) $o['id'], Customers::orders($email));
+
+        return self::eraseOrders(array_map(static fn (array $o): int => (int) $o['id'], Customers::orders($email)), $email, $by);
+    }
+
+    /**
+     * The same erasure for orders named by id: a member's, who may have
+     * ordered with more than one address (`Members\Member::delete()`). `$email`
+     * is the address their notes and waiting list are cleared of.
+     *
+     * @param list<int> $ids
+     */
+    public static function eraseOrders(array $ids, string $email, string $by): int
+    {
+        $email = mb_strtolower(trim($email));
+        $db    = Database::getInstance();
 
         $db->beginTransaction();
         try {
             $clear = $db->prepare('UPDATE orders SET ' . implode(', ', array_map(static fn (string $c): string => $c . " = ''", self::PERSONAL))
                 . ', marketing_opt_in = 0 WHERE id = :id');
             $named = $db->prepare('UPDATE order_notes SET body = REPLACE(body, :e, :gone) WHERE order_id = :id');
+            $own   = $db->prepare('SELECT LOWER(email) FROM orders WHERE id = :id');
             foreach ($ids as $id) {
+                // EACH ORDER'S OWN ADDRESS TOO: a member may have ordered with
+                // another than the one their account has now.
+                $own->execute([':id' => $id]);
+                $addresses = array_unique(array_filter([$email, (string) $own->fetchColumn()]));
                 $clear->execute([':id' => $id]);
-                $named->execute([':e' => $email, ':gone' => '[erased]', ':id' => $id]);
+                foreach ($addresses as $address) {
+                    $named->execute([':e' => $address, ':gone' => '[erased]', ':id' => $id]);
+                }
             }
-            $db->prepare('DELETE FROM stock_waitlist WHERE LOWER(email) = :e')->execute([':e' => $email]);
-            $db->prepare('DELETE FROM customer_links WHERE email = :e')->execute([':e' => $email]);
+            if ($email !== '') {
+                $db->prepare('DELETE FROM stock_waitlist WHERE LOWER(email) = :e')->execute([':e' => $email]);
+                $db->prepare('DELETE FROM customer_links WHERE email = :e')->execute([':e' => $email]);
+            }
             $db->commit();
         } catch (\Throwable $e) {
             $db->rollBack();

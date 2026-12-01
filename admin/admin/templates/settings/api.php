@@ -18,6 +18,7 @@ use Cms\Security\Csrf;
  *
  * @var list<array<string, mixed>>               $keys
  * @var list<array<string, mixed>>               $hooks
+ * @var list<array<string, mixed>>               $deliveries the newest, with their tries (`Webhooks::recent()`)
  * @var string|null                              $made
  * @var array{url: string, secret: string}|null  $hookMade
  * @var string|null                              $problem
@@ -159,6 +160,36 @@ ob_start();
                     </div>
                 <?php endif; ?>
             </div>
+            <?php // EACH EVENT SENT, AND EACH TRY OF IT (migration 163): a try
+                  // answered anything but 2xx is sent again later, the waits
+                  // growing, until it arrives or its last try fails
+                  // (`Commerce\Webhooks::RETRY_AFTER`). Drawn once there is one. ?>
+            <?php if (($deliveries ?? []) !== []): ?>
+            <div class="form-card__section" data-api-deliveries>
+                <?= panel_title('Deliveries', 'deliveries') ?>
+                <div class="list list--bleed entry-list api-list delivery-list">
+                    <?php foreach ($deliveries as $delivery): ?>
+                        <?php
+                        $tried = array_map(static fn (array $t): string => Dates::stamp((string) ($t['at'] ?? '')) . ': ' . (string) ($t['status'] ?? ''), $delivery['tries']);
+                        $state = $delivery['delivered_at'] !== null ? 'Delivered'
+                            : ($delivery['next_at'] !== null ? 'Tries again ' . Dates::stamp((string) $delivery['next_at'])
+                                : 'Stopped after ' . count($delivery['tries']) . ' tries');
+                        ?>
+                        <div class="list__row" data-delivery-row="<?= (int) $delivery['id'] ?>">
+                            <div class="entry-list__main">
+                                <span class="list__row-title"><?= h(($delivery['order_id'] !== null ? 'Order #' . (int) $delivery['order_id'] : 'An order since deleted')
+                                    . ' ' . (Webhooks::SAID[(string) $delivery['event']] ?? (string) $delivery['event'])) ?></span>
+                                <div class="list__row-sub" title="<?= h((string) $delivery['url']) ?>"><?= h((string) $delivery['url']) ?></div>
+                                <div class="list__row-sub delivery-list__tries" data-delivery-tries><?= h(implode(' · ', $tried)) ?></div>
+                            </div>
+                            <div class="list__row-meta">
+                                <span data-delivery-state><?= h($state) ?></span>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <?php endif; ?>
             <form method="post" action="<?= h(Url::admin('settings/api/webhooks')) ?>" class="form-card__section" data-webhook-add>
                 <?= Csrf::field() ?>
                 <div class="field">
@@ -198,7 +229,7 @@ ob_start();
                         </div>
                     <?php endforeach; ?>
                 </div>
-                <p class="form-help">Each request sends its key as <code>X-Api-Key: cms_…</code>, or as <code>Authorization: Bearer cms_…</code> where the server passes that header on. A webhook is POSTed the order, as <code>/orders/{id}</code> gives it, with <code>X-CMS-Signature: sha256=</code> the HMAC of the body with its secret.</p>
+                <p class="form-help">Each request sends its key as <code>X-Api-Key: cms_…</code>, or as <code>Authorization: Bearer cms_…</code> where the server passes that header on. A webhook is POSTed the order, as <code>/orders/{id}</code> gives it, with <code>X-CMS-Signature: sha256=</code> the HMAC of the body with its secret. One answered anything but 2xx is sent again later, up to <?= count(Webhooks::RETRY_AFTER) + 1 ?> tries over about a day and a half, the same body each time with the same <code>X-CMS-Delivery</code>, so a second arrival can be told from a new event.</p>
             </div>
         </div>
     </div>

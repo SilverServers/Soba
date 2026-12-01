@@ -166,13 +166,26 @@
     /* AND WHAT IT BRINGS TO THE ENTRY FORM. A product has a photo, so ticking
        Product ticks Featured image under Entry form, where the owner sees it
        and can untick it. Unticking the archetype leaves those boxes alone:
-       they may have been ticked for their own sake. */
+       they may have been ticked for their own sake.
+
+       AND THE ARCHETYPES IT BRINGS (`ArchetypeDefaults::BRINGS`): a bookable
+       offering is sold, so ticking Bookable ticks Product, its starter fields
+       open, as the server adds it on saving whatever the box says. */
     function bring(box) {
         var parts = (box.getAttribute('data-archetype-supports') || '').split(' ');
         for (var j = 0; j < parts.length; j++) {
             if (!parts[j]) { continue; }
             var part = doc.querySelector('input[name="supports[' + parts[j] + ']"]');
             if (part) { part.checked = true; }
+        }
+        var kinds = (box.getAttribute('data-archetype-brings') || '').split(' ');
+        for (var k = 0; k < kinds.length; k++) {
+            if (!kinds[k]) { continue; }
+            var kind = doc.querySelector('[data-archetype][value="' + kinds[k] + '"]');
+            if (kind && !kind.checked) {
+                kind.checked = true;
+                kind.dispatchEvent(new Event('change'));
+            }
         }
     }
 }());

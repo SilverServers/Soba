@@ -78,7 +78,7 @@ class MediaController
             $this->json(['success' => false, 'error' => 'That piece did not arrive. Send the file again.'], 400);
             return;
         }
-        $visibility = ($_POST['visibility'] ?? 'public') === 'private' && Auth::hasRole('editor') ? 'private' : 'public';
+        $visibility = in_array($_POST['visibility'] ?? 'public', ['private', 'members'], true) && Auth::hasRole('editor') ? (string) $_POST['visibility'] : 'public';
         $folderId   = isset($_POST['folder_id']) && is_numeric($_POST['folder_id']) ? (int) $_POST['folder_id'] : null;
         $replacing  = isset($_POST['replace']) && ctype_digit((string) $_POST['replace']) ? $this->replaceable((int) $_POST['replace']) : null;
         $whole      = $replacing !== null
@@ -86,11 +86,22 @@ class MediaController
                 $this->replaceWith($replacing, $path, $name, false);
                 return (int) $replacing['id'];
             }
-            : static fn (string $path, string $name): int => Media::store($path, $name, [
-                'folder_id'  => $folderId,
-                'visibility' => $visibility,
-                'alt_text'   => isset($_POST['alt_text']) ? trim((string) $_POST['alt_text']) : null,
-            ]);
+            : static function (string $path, string $name) use ($folderId, $visibility): int {
+                // A PICTURE WITH NO ALT TEXT, while the site asks for it on
+                // every one (`Media\AltText`): refused once it is whole, as a
+                // file of a kind the library does not take is.
+                $missing = \Cms\Media\AltText::uploadProblem($path, $_POST['alt_text'] ?? null);
+                if ($missing !== null) {
+                    throw new MediaRejected($missing);
+                }
+
+                return Media::store($path, $name, [
+                    'folder_id'   => $folderId,
+                    'visibility'  => $visibility,
+                    'alt_text'    => isset($_POST['alt_text']) ? trim((string) $_POST['alt_text']) : null,
+                    'uploaded_by' => (int) (Auth::user()['id'] ?? 0),
+                ]);
+            };
 
         try {
             $id = \Cms\Media\Pieces::keep((int) (Auth::user()['id'] ?? 0), [
@@ -142,20 +153,29 @@ class MediaController
         // every door into the library.
         $folderId   = isset($_POST['folder_id']) && is_numeric($_POST['folder_id'])
                     ? (int) $_POST['folder_id'] : null;
-        $visibility = in_array($_POST['visibility'] ?? '', ['public', 'private'], true)
+        $visibility = in_array($_POST['visibility'] ?? '', ['public', 'private', 'members'], true)
                     ? $_POST['visibility'] : 'public';
         $altText    = isset($_POST['alt_text']) ? trim($_POST['alt_text']) : null;
 
-        // Only editor+ can upload as private
-        if ($visibility === 'private' && !Auth::hasRole('editor')) {
+        // Only editor+ can upload as private, or for members
+        if ($visibility !== 'public' && !Auth::hasRole('editor')) {
             $visibility = 'public';
+        }
+
+        // A PICTURE WITH NO ALT TEXT, while the site asks for it on every one
+        // (`Media\AltText`): refused before it is kept.
+        $missing = \Cms\Media\AltText::uploadProblem((string) $file['tmp_name'], $_POST['alt_text'] ?? null);
+        if ($missing !== null) {
+            $this->json(['success' => false, 'error' => $missing], 400);
+            return;
         }
 
         try {
             $id = Media::store((string) $file['tmp_name'], (string) $file['name'], [
-                'folder_id'  => $folderId,
-                'visibility' => $visibility,
-                'alt_text'   => $altText,
+                'folder_id'   => $folderId,
+                'visibility'  => $visibility,
+                'alt_text'    => $altText,
+                'uploaded_by' => (int) (Auth::user()['id'] ?? 0),
             ], true);
         } catch (MediaRejected $e) {
             $this->json(['success' => false, 'error' => $e->getMessage()], 400);
@@ -186,6 +206,15 @@ class MediaController
         }
 
         $data = [];
+
+        // A PICTURE'S ALT TEXT SAVED BLANK, while the site asks for it on
+        // every one (`Media\AltText`): refused before anything is saved.
+        if (array_key_exists('alt_text', $_POST) && \Cms\Media\AltText::required()
+            && str_starts_with((string) ($attachment['mime_type'] ?? ''), 'image/')
+            && (!is_string($_POST['alt_text']) || trim($_POST['alt_text']) === '')) {
+            $this->json(['success' => false, 'error' => \Cms\Media\AltText::NEEDED], 400);
+            return;
+        }
 
         // ── THE FILE'S NAME (editor+ only): the file renamed, and every
         // address the site keeps for it (`Media::rename()`). Done first, and a
@@ -255,10 +284,10 @@ class MediaController
                 return;
             }
             $newVisibility = $_POST['visibility'];
-            if (in_array($newVisibility, ['public', 'private'], true)) {
+            if (in_array($newVisibility, ['public', 'private', 'members'], true)) {
                 // A file the site already had is public at its own address
                 // (`Media::register()`): refused before anything is saved.
-                if ($newVisibility === 'private' && Media::isSiteFile($attachment)) {
+                if ($newVisibility !== 'public' && Media::isSiteFile($attachment)) {
                     $this->json(['success' => false, 'error' => 'This is the site\'s own file, public at its own address: it cannot be made private.'], 400);
                     return;
                 }
@@ -364,7 +393,7 @@ class MediaController
         $storedFilename = (string) $attachment['filename'];
 
         $visibility = $attachment['visibility'] ?? 'public';
-        $uploadsDir = $visibility === 'private'
+        $uploadsDir = $visibility !== 'public'
             ? PUBLIC_PATH . '/uploads/private'
             : PUBLIC_PATH . '/uploads';
         $destPath   = $uploadsDir . '/' . $storedFilename;
@@ -462,8 +491,52 @@ class MediaController
             return;
         }
 
+        // AN AUTHOR DELETES ONLY WHAT THEY UPLOADED (`Media::mayDelete()`).
+        if (!Media::mayDelete($attachment)) {
+            $this->json(['success' => false, 'error' => Media::NOT_YOURS], 403);
+            return;
+        }
+
+        // WHERE IT IS USED IS SAID BEFORE IT GOES (`Media\Usage`): a file in
+        // use is deleted only once the request says it was told (`used=1`, as
+        // the library's Delete sends after its question names the places).
+        // A file the site already had is only forgotten, and its places keep it.
+        $places = Media::isSiteFile($attachment) ? [] : \Cms\Media\Usage::of($id);
+        if ($places !== [] && (string) ($_POST['used'] ?? '') !== '1') {
+            $this->json(['success' => false, 'error' => \Cms\Media\Usage::losing($places) . ' if it is deleted.',
+                         'places' => $places], 409);
+            return;
+        }
+
         Media::delete($id);
         $this->json(['success' => true, 'data' => null]);
+    }
+
+    // ----------------------------------------------------------------
+    // GET /api/v1/media/{id}/usage
+    // ----------------------------------------------------------------
+
+    /**
+     * WHERE A FILE IS USED (`Media\Usage`), for the library's details: each
+     * place, named and linked where the account may open it, the sentence
+     * the Delete question says, and whether this account may delete it.
+     */
+    public function usage(array $vars = []): void
+    {
+        Auth::requireAuth();
+
+        $attachment = Media::find((int) ($vars['id'] ?? 0));
+        if ($attachment === null) {
+            $this->json(['success' => false, 'error' => 'Attachment not found.'], 404);
+            return;
+        }
+        $places = \Cms\Media\Usage::of((int) $attachment['id']);
+        $this->json(['success' => true, 'data' => [
+            'places'     => $places,
+            'said'       => \Cms\Media\Usage::said($places),
+            'losing'     => \Cms\Media\Usage::losing($places),
+            'can_delete' => Media::mayDelete($attachment),
+        ]]);
     }
 
     // ----------------------------------------------------------------
@@ -550,6 +623,10 @@ class MediaController
             'is_image'      => $this->isImage($attachment['mime_type']),
             'created_at'    => $attachment['created_at'],
             'taken_at'      => $attachment['taken_at'] ?? null,
+            // WHO SENT IT (migration 162), '' for no one recorded, and whether
+            // this account may delete it (`Media::mayDelete()`).
+            'uploaded_by'   => Media::uploaderName($attachment),
+            'can_delete'    => Media::mayDelete($attachment),
         ];
     }
 

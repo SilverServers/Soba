@@ -91,12 +91,23 @@ if ($_otherLanguage !== null): ?>
        header of a plumber's brochure site is a control that leads nowhere.
        NOR IN A STATIC COPY (`Export\StaticCopy`): its products are a
        catalogue, with no basket or orders to lead to. */
+    /* A SITE WITH MEMBERS names the account in the header, signed in or not
+       (`Members\Member::inUse()`), whether or not it sells anything; nor in a
+       static copy, which has no accounts. */
+    $_members = !defined('CMS_EXPORT') && \Cms\Members\Member::inUse();
+    if ($_members):
+    ?>
+        <a href="<?= htmlspecialchars(BASE_URL . '/account') ?>" class="site-header__account" data-member-header><?= \Cms\Members\Member::current() !== null ? 'Your account' : 'Sign in' ?></a><?php /* audit-ok: the name of the page it opens, which the system draws */ ?>
+    <?php endif;
     if (\Cms\ContentType\Registry::withArchetype('product') !== [] && !defined('CMS_EXPORT')):
         $_cartCount = \Cms\Commerce\Cart::count();
     ?>
         <?php /* A CUSTOMER'S ORDERS, beside the basket: their way back to
-                 an order without the email it came in. */ ?>
-        <a href="<?= htmlspecialchars(BASE_URL . '/account') ?>" class="site-header__account">Your orders</a><?php /* audit-ok: the name of the page it opens, which the system draws */ ?>
+                 an order without the email it came in, where the account is
+                 not already named. */ ?>
+        <?php if (!$_members): ?>
+            <a href="<?= htmlspecialchars(BASE_URL . '/account') ?>" class="site-header__account">Your orders</a><?php /* audit-ok: the name of the page it opens, which the system draws */ ?>
+        <?php endif; ?>
         <a href="<?= htmlspecialchars(BASE_URL . '/cart') ?>" class="site-header__cart">
             <?= htmlspecialchars(\Cms\Commerce\Words::of('basket')) ?>
             <?php /* No zero badge: a permanent "0" is furniture that says

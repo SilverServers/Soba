@@ -105,6 +105,18 @@ $id    = $isNew ? 0 : (int) $post['id'];
 // at all, and an undefined variable in a template is a warning in the log on
 // every save. Default them HERE rather than making four controllers agree.
 $revisions = $revisions ?? [];
+// A COURSE AUTHOR edits; a translation, a copy or the trash is an
+// administrator's (`Auth\CourseAuthorDoor`).
+$courseAuthor = \Cms\Auth\Auth::isCourseAuthor();
+// A COURSE PUBLISHED UNFINISHED ASKS FIRST (`Content\Courses::missing()`):
+// what it lacks, while it is not on the site; entry-form.js arms the question
+// when Published is chosen, and the form is sent as its Save sends it.
+$publishMissing = !$isNew && isset($post['id']) && \Cms\Content\Courses::isCourseType((string) $contentType['key'])
+    && (string) ($post['status'] ?? '') !== 'published' ? \Cms\Content\Courses::missing($post) : [];
+$publishAsk = $publishMissing === [] ? '' : ' data-confirm-request'
+    . ' data-publish-ask="' . h('Publish “' . (string) ($post['title'] ?? '') . '” with ' . (count($publishMissing) > 1
+        ? implode(', ', array_slice($publishMissing, 0, -1)) . ' and ' . end($publishMissing) : $publishMissing[0]) . '?') . '"'
+    . ' data-publish-ask-detail="' . h('It goes on the site as it is now: visitors can find it straight away.') . '"';
 $saved     = $saved     ?? false;
 $authors   = $authors   ?? null;   // ContentTypeController::authorChoices(); null for an author
 $errors    = $errors    ?? [];
@@ -175,7 +187,7 @@ ob_start();
       // has to come from the page down; a class further in cannot invent one. ?>
 <div class="page page--editor">
 
-    <form method="post" action="<?= h($action) ?>" class="editor-form"<?= \Cms\Ui\KeepWriting::attributes($adminSlug . ':' . ($isNew ? 'new' : $id), $saved, $errors !== [], $isNew ? null : 'post:' . $id) ?>>
+    <form method="post" action="<?= h($action) ?>" class="editor-form"<?= \Cms\Ui\KeepWriting::attributes($adminSlug . ':' . ($isNew ? 'new' : $id), $saved, $errors !== [], $isNew ? null : 'post:' . $id) ?><?= $publishAsk ?>>
         <?= Csrf::field() ?>
 
         <?php // THE BACK LINK AND THE SAVE BUTTON SHARE ONE ROW, at the top —
@@ -309,6 +321,16 @@ ob_start();
                     $shownFields = $sellsOriginal
                         ? array_filter($fields, static fn (array $f): bool => ($f['_archetype_key'] ?? '') !== 'product' && !str_starts_with((string) ($f['key'] ?? ''), 'product_'))
                         : $fields;
+                    // A COURSE AUTHOR DOES NOT SET WHAT A COURSE SELLS FOR: its
+                    // price and sale are an administrator's (`Product::PRICE_KEYS`),
+                    // not drawn here, kept as stored on a save, and said instead.
+                    $priceSaid = null;
+                    if ($courseAuthor && in_array('product', $archetypes, true)) {
+                        $shownFields = array_filter($shownFields, static fn (array $f): bool => !in_array((string) ($f['key'] ?? ''), \Cms\Commerce\Product::PRICE_KEYS, true));
+                        $priceCents  = \Cms\Commerce\Money::parse((string) ($meta[\Cms\Commerce\Product::PRICE] ?? ''));
+                        $priceSaid   = ($priceCents === null ? 'This course has no price' : 'This course sells for ' . \Cms\Commerce\Money::format($priceCents))
+                            . '. Its price, its sale and its options are set by an administrator.';
+                    }
                     foreach ($shownFields as $field) {
                         $heading = (string) ($field['_group_title'] ?? ($labelSingle . ' details'));
                         $sections[$heading][] = $field;
@@ -321,6 +343,20 @@ ob_start();
                             $sectionAt[$heading] = in_array($at, ['high', 'normal', 'side'], true) ? $at : $typeAt;
                         }
                     }
+                    // WHAT A COURSE SELLS FOR, said in its product section, where
+                    // its price would be; in a section of its own only when that
+                    // section has no field left to draw.
+                    $sectionNote = [];
+                    if ($priceSaid !== null) {
+                        foreach ($sections as $heading => $sectionFields) {
+                            foreach ($sectionFields as $field) {
+                                if (($field['_archetype_key'] ?? '') === 'product') {
+                                    $sectionNote[$heading] = $priceSaid;
+                                    break 2;
+                                }
+                            }
+                        }
+                    }
                     // EACH SECTION AT ONE PLACE, rendered by the one renderer that
                     // also sanitizes and validates its fields.
                     //
@@ -329,14 +365,18 @@ ob_start();
                     // twelve. A width written to the database and consumed by
                     // nothing would be help text making a claim about behaviour
                     // that is not true. A failed submit re-renders with $_POST.
-                    $drawFields = static function (string $where) use ($sections, $sectionIcon, $sectionAt, $meta): void {
+                    $drawFields = static function (string $where) use ($sections, $sectionIcon, $sectionAt, $sectionNote, $meta): void {
                         foreach ($sections as $heading => $sectionFields) {
                             if ($sectionAt[$heading] !== $where) {
                                 continue;
                             }
                             echo '<div class="form-card__section" data-fields-at="' . h($where) . '">'
-                               . '<h2 class="form-card__title">' . icon($sectionIcon[$heading], 'icon icon--sm') . h((string) $heading) . '</h2>'
-                               . '<div class="form-grid form-grid--12">';
+                               . '<h2 class="form-card__title">' . icon($sectionIcon[$heading], 'icon icon--sm') . h((string) $heading) . '</h2>';
+                            // IN THE PLACE OF THE FIELDS IT STANDS FOR, the first of the section's.
+                            if (isset($sectionNote[$heading])) {
+                                echo '<p class="form-help form-help--lead" data-price-said>' . h($sectionNote[$heading]) . '</p>';
+                            }
+                            echo '<div class="form-grid form-grid--12">';
                             foreach ($sectionFields as $field) {
                                 $postKey = 'field_' . $field['key'];
                                 echo FieldRenderer::renderField($field, array_key_exists($postKey, $_POST) ? $_POST[$postKey] : ($meta[$field['key']] ?? null));
@@ -486,7 +526,15 @@ ob_start();
                             <p class="form-help">Sells <a class="link" href="<?= h(Url::admin($adminSlug . '/' . (int) $soldAs['id'] . '/edit')) ?>"><?= h((string) $soldAs['title']) ?></a>, with its price, code, stock and options.</p>
                         </div>
                     <?php endif; ?>
-                    <?php if (in_array('product', $archetypes, true) && !$sellsOriginal): ?>
+                    <?php if ($priceSaid !== null && $sectionNote === []): ?>
+                        <?php // WHAT IT SELLS FOR, said to a Course author, who sets none of
+                              // it: here only when its product section has nothing left. ?>
+                        <div class="form-card__section">
+                            <h2 class="form-card__title"><?= icon(ArchetypeDefaults::getIcon('product'), 'icon icon--sm') ?>Price</h2>
+                            <p class="form-help" data-price-said><?= h($priceSaid) ?></p>
+                        </div>
+                    <?php endif; ?>
+                    <?php if (in_array('product', $archetypes, true) && !$sellsOriginal && !$courseAuthor): ?>
                         <?php // AFTER A REFUSED SAVE, THE ROWS AS TYPED — see
                               // `Variation::fromPost()`. Otherwise the stored ones. ?>
                         <?php $variants = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['variations_panel'])
@@ -668,7 +716,10 @@ ob_start();
                                 Published is reachable by anyone. Private makes the address
                                 404 for everyone except a signed-in account, so you can
                                 read it back before it goes out. Password asks any visitor
-                                for the password below. Sample shows as Published only on a
+                                for the password below. Members opens it to members signed
+                                in, or to one course's members, and tells anyone else how to
+                                get in; like Password, it is left out of lists, search, feeds
+                                and the sitemap. Sample shows as Published only on a
                                 copy of the site that is not in production, to fill a layout
                                 before the real content exists; in production it is never
                                 shown, and System health lists it.
@@ -688,6 +739,21 @@ ob_start();
                                          // box is not pre-filled with a hash and not
                                          // pre-filled with the password either. ?>
                                    placeholder="<?= h(!$isNew && !empty($post['password_hash']) ? 'Unchanged' : '') ?>">
+                        </div>
+
+                        <?php // FOR MEMBERS: any member signed in, or one course's
+                              // (`Members\Access::mayRead()`). Revealed by
+                              // entry-form.js for that status alone, and disabled
+                              // while hidden, as the password box is. ?>
+                        <?php $membersCourse = (int) $val('members_course', (string) ($post['members_course_id'] ?? '')); ?>
+                        <div class="field" data-members-field<?= $status === 'members' ? '' : ' hidden' ?>>
+                            <label class="label" for="f-members-course">For</label>
+                            <select class="select" id="f-members-course" name="members_course"<?= $status === 'members' ? '' : ' disabled' ?>>
+                                <option value="">Any member signed in</option>
+                                <?php foreach (\Cms\Content\Courses::all() as $membersFor): ?>
+                                    <option value="<?= (int) $membersFor['id'] ?>"<?= $membersCourse === $membersFor['id'] ? ' selected' : '' ?>>Members of <?= h($membersFor['title']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
                         </div>
 
                         <?php // ── WHEN IT GOES OUT ─────────────────────────────
@@ -760,7 +826,7 @@ ob_start();
                         <?php require ROOT_PATH . '/admin/templates/partials/share-draft.php'; ?>
                     <?php endif; ?>
 
-                    <?php if (!$isNew): ?>
+                    <?php if (!$isNew && !$courseAuthor): ?>
                         <?php [$trPart, $trTable, $trRow, $trAdmin] = ['panel', 'posts', $post, $adminSlug]; ?>
                         <?php require ROOT_PATH . '/admin/templates/partials/translation.php'; ?>
                     <?php endif; ?>
@@ -786,6 +852,58 @@ ob_start();
                                 </select>
                                 <p class="form-help">The byline shows the name set on their user profile.</p>
                             </div>
+                        </div>
+                    <?php endif; ?>
+
+                    <?php // ── WHO IS CREDITED ON THIS COURSE (`Content\Credits`) ──
+                          // An administrator's alone, so no one sets their own:
+                          // each person's share of the course's sales, to two
+                          // places, with Remove; one more credited at a time.
+                          // A refused save keeps what was typed. The marker says
+                          // the panel was there (`handleUpdate()`). ?>
+                    <?php if (!$isNew && \Cms\Auth\Auth::hasRole('admin') && \Cms\Content\Courses::isCourseType((string) $contentType['key'])): ?>
+                        <?php
+                        $credited    = \Cms\Content\Credits::forCourse((int) $id);
+                        $creditables = array_diff_key(\Cms\Content\Credits::people(), array_flip(array_column($credited, 'user_id')));
+                        // WHAT WAS TYPED, only when the save was refused; once saved, the credits as they are.
+                        $typed       = !empty($errors) ? $_POST : [];
+                        $typedShares = is_array($typed['credit'] ?? null) ? $typed['credit'] : [];
+                        $typedRemove = is_array($typed['credit_remove'] ?? null) ? $typed['credit_remove'] : [];
+                        ?>
+                        <div class="form-card__section" data-credits>
+                            <?= panel_title('Credited', 'credits') ?>
+                            <input type="hidden" name="credits_panel" value="1">
+                            <?php foreach ($credited as $credit): ?>
+                                <?php $who = (int) $credit['user_id']; ?>
+                                <div class="field" data-credit-row="<?= $who ?>">
+                                    <label class="label" for="f-credit-<?= $who ?>"><?= h($credit['name']) ?>, share %</label>
+                                    <div class="input-row input-row--fit">
+                                        <input class="input" type="text" inputmode="decimal" id="f-credit-<?= $who ?>" name="credit[<?= $who ?>]" maxlength="6" size="6"
+                                               value="<?= h(is_string($typedShares[$who] ?? null) ? $typedShares[$who] : \Cms\Content\Credits::percent($credit['share_bp'])) ?>">
+                                        <label class="check-list__row" for="f-credit-remove-<?= $who ?>">
+                                            <input type="checkbox" id="f-credit-remove-<?= $who ?>" name="credit_remove[<?= $who ?>]" value="1"<?= isset($typedRemove[$who]) ? ' checked' : '' ?>>
+                                            <span>Remove</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                            <?php if ($creditables !== []): ?>
+                                <div class="field">
+                                    <label class="label" for="f-credit-add">Credit someone</label>
+                                    <select class="select" id="f-credit-add" name="credit_add_user">
+                                        <option value="">No one</option>
+                                        <?php foreach ($creditables as $personId => $personName): ?>
+                                            <option value="<?= (int) $personId ?>"<?= (int) ($typed['credit_add_user'] ?? 0) === (int) $personId ? ' selected' : '' ?>><?= h($personName) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div class="field">
+                                    <label class="label" for="f-credit-add-share">Their share, %</label>
+                                    <input class="input" type="text" inputmode="decimal" id="f-credit-add-share" name="credit_add_share" maxlength="6" size="6"
+                                           value="<?= h(is_string($typed['credit_add_share'] ?? null) ? $typed['credit_add_share'] : '') ?>">
+                                </div>
+                            <?php endif; ?>
+                            <p class="form-help">A share of this course's sales, paid less refunded and rounded down to the cent, as Sales by person reports it; shares need not add to 100. A Course author credited here edits this course, its modules and lessons.</p>
                         </div>
                     <?php endif; ?>
 
@@ -994,7 +1112,7 @@ ob_start();
 
                         <div class="field">
                             <span class="label">Social image</span>
-                            <?= FieldRenderer::renderImage('og_image_id', $ogImageId) ?>
+                            <?= FieldRenderer::renderImage('og_image_id', $ogImageId, false) ?>
                             <?php // The order PostController uses: this, then the
                                   // featured image, then the site's own image from
                                   // Settings → SEO (SEO\Head). ?>
@@ -1044,7 +1162,7 @@ ob_start();
                     <?php endif; ?>
 
 
-                    <?php if (!$isNew): ?>
+                    <?php if (!$isNew && !$courseAuthor): ?>
                         <?php // A PLAIN TEXT LINK at the foot of the panel, not a
                               // red-bordered card with an outline button. A
                               // destructive TRIGGER does not shout — the confirm
@@ -1081,8 +1199,10 @@ ob_start();
               action="<?= h(Url::admin($adminSlug . '/' . $id . '/trash')) ?>" hidden>
             <?= Csrf::field() ?>
         </form>
-        <?php $trPart = 'forms'; ?>
-        <?php require ROOT_PATH . '/admin/templates/partials/translation.php'; ?>
+        <?php if (!$courseAuthor): ?>
+            <?php $trPart = 'forms'; ?>
+            <?php require ROOT_PATH . '/admin/templates/partials/translation.php'; ?>
+        <?php endif; ?>
         <?php if (!empty($shareable)): ?>
             <?php $sharePart = 'forms'; ?>
             <?php require ROOT_PATH . '/admin/templates/partials/share-draft.php'; ?>
@@ -1140,10 +1260,6 @@ ob_start();
       // documented degraded state, not a fault. Linked on the screens that
       // have a `[data-editor]` box and nowhere else. ?>
 <?= \Cms\Ui\Editor::iconTemplate() ?>
-<?php // BEFORE editor.js, which calls `Prompt.ask()`. Both are deferred, so
-      // they execute in document order and the global exists by the time the
-      // editor binds. ?>
-<script src="<?= h(\Cms\Helpers\Asset::admin('js/prompt.js')) ?>" defer></script>
 <script src="<?= h(\Cms\Helpers\Asset::admin('js/editor.js')) ?>" defer></script>
 <?php // AFTER editor.js, deferred too, so the editor has bound its box before
       // this reads the writing (`Ui\KeepWriting`). ?>

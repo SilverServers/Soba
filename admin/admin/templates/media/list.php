@@ -333,6 +333,10 @@ ob_start();
                     'taken'      => Dates::toInput(isset($file['taken_at']) ? (string) $file['taken_at'] : null),
                     'added_text' => Dates::short((string) $file['created_at']),
                     'taken_text' => Dates::short(isset($file['taken_at']) ? (string) $file['taken_at'] : null),
+                    // WHO SENT IT, '' for no one recorded (migration 162), and
+                    // whether this account may delete it (`Media::mayDelete()`).
+                    'uploader'   => Media::uploaderName($file),
+                    'can_delete' => Media::mayDelete($file),
                 ];
                 ?>
                 <figure class="media-card" tabindex="0" role="button"
@@ -469,6 +473,17 @@ ob_start();
                         <dd class="kv-list__val" data-md-taken-text></dd>
                     </div>
                 <?php endif; ?>
+                <?php // WHO SENT IT (migration 162), and WHERE IT IS USED
+                      // (`Media\Usage`, asked when the file is opened): each
+                      // place named, and a way in where this account may go. ?>
+                <div class="kv-list__row">
+                    <dt class="kv-list__key">Uploaded by</dt>
+                    <dd class="kv-list__val" data-md-uploader></dd>
+                </div>
+                <div class="kv-list__row">
+                    <dt class="kv-list__key">Used on</dt>
+                    <dd class="kv-list__val" data-md-used></dd>
+                </div>
             </dl>
 
             <?php // ── THREE HEADED SECTIONS, NOT ONE RUN OF SIX CONTROLS ────
@@ -494,14 +509,23 @@ ob_start();
                 <div class="field" data-md-alt-field>
                     <label class="label" for="md-alt">Alt text</label>
                     <input class="input" type="text" id="md-alt" data-md-alt
-                           placeholder="What is in this image?">
+                           placeholder="What is in this image?"<?= \Cms\Media\AltText::required() ? ' required' : '' ?>>
                     <?php // A CLAIM ABOUT BEHAVIOUR, AND IT HOLDS: the
                           // gallery shortcode renders `alt_text` and falls back
                           // to `original_name`, and the library tile renders it
-                          // or an empty string. ?>
+                          // or an empty string. While the site asks for it on
+                          // every picture, Save refuses it empty, and every
+                          // place that shows a picture refuses one without it
+                          // (`Media\AltText`). ?>
                     <p class="form-help">
+                        <?php if (\Cms\Media\AltText::required()): ?>
+                        Read out by screen readers, and used by the gallery
+                        shortcode. The site asks for it on every picture, and
+                        refuses one without it wherever it is placed.
+                        <?php else: ?>
                         Read out by screen readers, and used by the gallery
                         shortcode. Leave empty for a decorative image.
+                        <?php endif; ?>
                     </p>
                 </div>
 
@@ -542,11 +566,15 @@ ob_start();
                     <label class="label" for="md-visibility">Visibility</label>
                     <select class="select" id="md-visibility" data-md-visibility>
                         <option value="public">Public</option>
+                        <option value="members">Members</option>
                         <option value="private">Private</option>
                     </select>
                     <p class="form-help">
                         A private file is served through <code>/files/{id}</code>
-                        and only to someone signed in.
+                        and only to someone signed in to the admin. A members' file
+                        is served the same way to them and to members signed in:
+                        when a course lists it in its Files or a lesson's, only to
+                        members that course is open to.
                     </p>
                 </div>
 
@@ -611,10 +639,15 @@ ob_start();
 
             <?php // DESTRUCTIVE ACTION IS A PLAIN TEXT LINK, not a panel with a
                   // button in it — as everywhere else in this admin. ?>
+            <?php // THE QUESTION NAMES WHERE IT IS USED once the panel knows
+                  // (`media-detail.js`), and Delete then says it was told. ?>
             <button type="button" class="link link--xs" data-md-delete="file"
                     data-confirm="Delete this file permanently?"
                     data-confirm-detail="It is removed from disk. Anything embedding it will break. This cannot be undone."
                     data-confirm-verb="Delete">Delete file</button>
+            <?php // AN AUTHOR DELETES ONLY WHAT THEY UPLOADED: no Delete for
+                  // anything else, and this says who may (`Media::mayDelete()`). ?>
+            <p class="form-help" data-md-no-delete hidden><?= h(\Cms\Models\Media::NOT_YOURS) ?></p>
             <?php // A FILE THE SITE ALREADY HAD is only forgotten
                   // (`Media::register()`): the same action, its own words. ?>
             <button type="button" class="link link--xs" data-md-delete="site" hidden

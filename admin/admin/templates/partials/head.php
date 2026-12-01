@@ -91,6 +91,14 @@ $fontUrl = static fn (string $file): string => Url::admin('assets/fonts/' . $fil
 <meta name="content-classes" content="<?= h((string) json_encode($_contentClasses, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) ?>">
 <?php endif; ?>
 <meta name="upload-limits" content="<?= (int) \Cms\Models\Media::maxFileSize() ?> <?= (int) \Cms\Media\Pieces::size() ?>">
+    <?php // EVERY PICTURE NEEDS ALT TEXT (`Media\AltText`), for the editor, the
+          // media picker and every upload, which ask for it first: there only
+          // while the setting is on, and only for someone signed in. The set-up
+          // page has no database to read it from, nor the sign-in pages a
+          // picture to ask about. ?>
+<?php if ($user !== null && \Cms\Media\AltText::required()): ?>
+<meta name="alt-required" content="1">
+<?php endif; ?>
     <?php // The ACTIVE theme's nav colour, not a constant. A <meta> cannot take
           // var(), so pinning this to one hex makes mobile browser chrome clash
           // with every theme but one. Same registry, one source. ?>
@@ -147,4 +155,7 @@ if (($_themeCss = Theme::stylesheet($theme)) !== null): ?>
     <script src="<?= h(Asset::admin('js/admin.js')) ?>"></script>
     <?php // CMS.upload(), for every screen that puts a file in the library. ?>
     <script src="<?= h(Asset::admin('js/upload.js')) ?>"></script>
+    <?php // Prompt.ask(), the dialog that asks for words: the editor's, and the
+          // alt text every upload and the media picker ask for (`CMS.describe()`). ?>
+    <script src="<?= h(Asset::admin('js/prompt.js')) ?>"></script>
 </head>

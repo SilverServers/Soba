@@ -164,7 +164,7 @@ ob_start();
                 <div class="field">
                     <label class="label" for="no-method">How they are paying</label>
                     <select class="select" id="no-method" name="payment_method">
-                        <?php foreach (array_keys(PaymentMethods::METHODS) as $methodId): ?>
+                        <?php foreach (array_filter(array_keys(PaymentMethods::METHODS), [PaymentMethods::class, 'isOffline']) as $methodId): ?>
                             <option value="<?= h($methodId) ?>"<?= $val('payment_method') === $methodId ? ' selected' : '' ?>>
                                 <?= h(PaymentMethods::describe($methodId)['title']) ?>
                             </option>

@@ -50,6 +50,14 @@ final class Cart
     private const COUPON_KEY = 'commerce_cart_coupon';
 
     /**
+     * A BOOKING LINE'S ANSWERS AND AGREEMENTS, beside the basket: line key =>
+     * the party's answers to the offering's questions and the versions of the
+     * terms and the waiver agreed to, with when (`Bookings\Terms`). Words a
+     * customer gave, never a price, so the rule above still holds.
+     */
+    private const BOOKINGS_KEY = 'commerce_cart_bookings';
+
+    /**
      * A ceiling per line, so a typo or a curious stranger cannot ask for
      * 2,000,000,000 of something and overflow the arithmetic that prices it.
      */
@@ -68,19 +76,30 @@ final class Cart
      * field name has to carry it — `quantity[14:3]` is a name; a nested array
      * is three more places to get the nesting wrong.
      */
-    public static function key(int $postId, int $variationId = 0): string
+    public static function key(int $postId, int $variationId = 0, int $timeId = 0): string
     {
+        // A BOOKING IS ITS TIME'S: `14@57`, the offering at time 57, its
+        // quantity the party (`Bookings\Book`).
+        if ($timeId > 0) {
+            return $postId . '@' . $timeId;
+        }
+
         return $variationId > 0 ? $postId . ':' . $variationId : (string) $postId;
     }
 
-    /** `14:3` back into `[14, 3]`. A malformed key reads as `[0, 0]`. */
+    /** `14:3` back into `[14, 3, 0]`, `14@57` into `[14, 0, 57]`. A malformed key reads as `[0, 0, 0]`. */
     public static function parseKey(string $key): array
     {
+        if (str_contains($key, '@')) {
+            [$post, $time] = explode('@', $key, 2);
+
+            return [max(0, (int) $post), 0, max(0, (int) $time)];
+        }
         $parts = explode(':', $key, 2);
         $post  = (int) ($parts[0] ?? 0);
         $var   = isset($parts[1]) ? (int) $parts[1] : 0;
 
-        return [max(0, $post), max(0, $var)];
+        return [max(0, $post), max(0, $var), 0];
     }
 
     /** The raw session map, line key => quantity. Internal. */
@@ -105,11 +124,33 @@ final class Cart
      * Returns false when the product cannot be bought, which is the same test
      * checkout applies. The caller says why; this says whether.
      */
-    public static function add(int $postId, int $quantity = 1, int $variationId = 0): bool
+    public static function add(int $postId, int $quantity = 1, int $variationId = 0, int $timeId = 0): bool
     {
         $product = Product::find($postId);
         if ($product === null || !$product['purchasable']) {
             return false;
+        }
+
+        // ── A BOOKABLE OFFERING IS BOOKED AT ONE OF ITS TIMES ──────────────
+        // Never added without its time, and never more people than the time
+        // has places left (`Bookings\Book::left()`): the line is refused, and
+        // the Book form says why.
+        if (\Cms\Bookings\Offering::isType((string) $product['post_type']) || $timeId > 0) {
+            $time = $timeId > 0 ? \Cms\Bookings\Book::time($timeId) : null;
+            if ($time === null || $variationId > 0 || $time['offering_id'] !== (int) $product['id']
+                || !\Cms\Bookings\Offering::isType((string) $product['post_type'])) {
+                return false;
+            }
+            $cart = self::raw();
+            $key  = self::key((int) $product['id'], 0, $timeId);
+            $want = self::clamp((int) ($cart[$key] ?? 0) + $quantity);
+            if ($want <= 0 || $want > \Cms\Bookings\Book::left($time)) {
+                return false;
+            }
+            $cart[$key] = $want;
+            self::put($cart);
+
+            return true;
         }
 
         // ── A PRODUCT WITH VARIANTS CANNOT BE BOUGHT WITHOUT ONE ────────────
@@ -148,7 +189,7 @@ final class Cart
         $key  = self::key((int) $product['id'], $variationId);
         $have = (int) ($cart[$key] ?? 0);
 
-        $want = self::clamp($have + $quantity);
+        $want = min(self::most($product), self::clamp($have + $quantity));
         if ($want <= 0) {
             unset($cart[$key]);
         } else {
@@ -175,6 +216,16 @@ final class Cart
         }
 
         $quantity = self::clamp($quantity);
+        [$postId, , $timeId] = self::parseKey($key);
+        $product  = Product::find($postId);
+        if ($product !== null) {
+            $quantity = min(self::most($product), $quantity);
+        }
+        // A PARTY NEVER MORE THAN ITS TIME HAS PLACES FOR.
+        if ($timeId > 0) {
+            $time     = \Cms\Bookings\Book::time($timeId);
+            $quantity = $time !== null ? min($quantity, \Cms\Bookings\Book::left($time)) : 0;
+        }
         if ($quantity <= 0) {
             unset($cart[$key]);
         } else {
@@ -196,6 +247,7 @@ final class Cart
         $cart = self::raw();
         unset($cart[$key]);
         self::put($cart);
+        unset($_SESSION[self::BOOKINGS_KEY][$key]);
     }
 
     public static function clear(): void
@@ -205,6 +257,38 @@ final class Cart
         // visitor places in the same session silently carries a discount they
         // did not ask for a second time.
         unset($_SESSION[self::COUPON_KEY]);
+        unset($_SESSION[self::BOOKINGS_KEY]);
+    }
+
+    /**
+     * A booking line's answers and agreements (`BOOKINGS_KEY`), or null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function bookingDetails(string $key): ?array
+    {
+        $details = $_SESSION[self::BOOKINGS_KEY][$key] ?? null;
+
+        return is_array($details) ? $details : null;
+    }
+
+    /** @param array<string, mixed> $details */
+    public static function setBookingDetails(string $key, array $details): void
+    {
+        \Cms\Security\Session::ensure();
+        $_SESSION[self::BOOKINGS_KEY][$key] = $details;
+    }
+
+    /** Whether the basket holds a booking, which the checkout asks a telephone for. */
+    public static function hasBooking(): bool
+    {
+        foreach (self::items() as $line) {
+            if ($line['time'] !== null) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** The code this basket is carrying, upper-cased, or ''. */
@@ -239,7 +323,7 @@ final class Cart
      * the session, so the visitor is not shown a total that quietly changes on
      * the next page load.
      *
-     * @return list<array{key: string, product: array, variation: array|null,
+     * @return list<array{key: string, product: array, variation: array|null, time: array|null,
      *                     unit_price: int, quantity: int, line_total: int}>
      */
     public static function items(): array
@@ -251,7 +335,7 @@ final class Cart
 
         foreach ($cart as $lineKey => $quantity) {
             $lineKey  = (string) $lineKey;
-            [$postId, $variationId] = self::parseKey($lineKey);
+            [$postId, $variationId, $timeId] = self::parseKey($lineKey);
             $quantity = self::clamp((int) $quantity);
             $product  = $postId > 0 ? Product::find($postId) : null;
 
@@ -297,6 +381,37 @@ final class Cart
                 continue;
             }
 
+            // ── A BOOKING'S TIME IS RE-READ WITH IT ─────────────────────────
+            // As a variant is: a time closed, gone or filled since the basket
+            // was filled is noticed here, and a party bigger than the places
+            // left is made smaller, with a sentence saying so.
+            $time = null;
+            if ($timeId > 0) {
+                $time = \Cms\Bookings\Book::time($timeId);
+                $left = $time !== null && $time['offering_id'] === (int) $product['id'] ? \Cms\Bookings\Book::left($time) : 0;
+                if ($left <= 0) {
+                    $notices[] = $product['title'] . ($time !== null ? ' at ' . \Cms\Bookings\Book::when($time) : '')
+                        . ' can no longer be booked, so it was taken out of your basket.';
+                    unset($cart[$lineKey], $_SESSION[self::BOOKINGS_KEY][$lineKey]);
+                    $pruned = true;
+                    continue;
+                }
+                if ($quantity > $left) {
+                    $notices[] = 'Only ' . $left . ($left === 1 ? ' place is' : ' places are') . ' left for ' . $product['title']
+                        . ' at ' . \Cms\Bookings\Book::when($time) . ', so your basket was updated.';
+                    $quantity       = $left;
+                    $cart[$lineKey] = $quantity;
+                    $pruned         = true;
+                }
+            }
+
+            // ONE OF EACH COURSE: a course is opened to the member who buys it.
+            if ($quantity > self::most($product)) {
+                $quantity       = self::most($product);
+                $cart[$lineKey] = $quantity;
+                $pruned         = true;
+            }
+
             // ── NEVER MORE THAN THERE ARE ──────────────────────────────────
             // A basket left open for a week can hold ten of something the shop
             // now has two of. Clamping HERE rather than only at checkout means
@@ -340,6 +455,8 @@ final class Cart
                 'key'        => $lineKey,
                 'product'    => $product,
                 'variation'  => $variation,
+                // THE TIME A BOOKING LINE IS OF, or null for anything else.
+                'time'       => $time,
                 'unit_price' => $unit,
                 'quantity'   => $quantity,
                 // Integer multiplication of minor units. Exact, always.
@@ -440,5 +557,16 @@ final class Cart
     private static function clamp(int $quantity): int
     {
         return max(0, min(self::MAX_QTY, $quantity));
+    }
+
+    /**
+     * The most of one product a line holds: one of a course, which opens to
+     * the member who buys it (`Members\Access`); otherwise the ceiling.
+     *
+     * @param array<string, mixed> $product
+     */
+    private static function most(array $product): int
+    {
+        return \Cms\Content\Courses::isCourseType((string) ($product['post_type'] ?? '')) ? 1 : self::MAX_QTY;
     }
 }

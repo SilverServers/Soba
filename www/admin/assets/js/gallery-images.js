@@ -156,9 +156,19 @@
             }
             if (!files.length) { return; }
 
+            // ALT TEXT FIRST, while the site asks for it on every picture: each
+            // picture's is asked for before anything is sent (`CMS.describe()`),
+            // and a cancel sends nothing. The form waits from here.
+            sending++;
+            CMS.describe(files).then(function (alts) {
+                if (alts === null) { sending--; return; }
+                send(files, alts);
+            });
+        }
+
+        function send(files, alts) {
             var total = files.length;
             var n     = 0;
-            sending++;
 
             // ONE AT A TIME: a pool on shared hosting takes a sequence, where
             // thirty at once would take it down.
@@ -170,9 +180,10 @@
                     return;
                 }
                 var file = files.shift();
+                var alt  = alts.shift();
                 var says = total > 1 ? 'Uploading ' + (++n) + ' of ' + total + ': ' + file.name : 'Uploading ' + file.name;
                 shown(says, 0);
-                CMS.upload(file, {}, function (share) { shown(says, share); })
+                CMS.upload(file, alt ? { alt_text: alt } : {}, function (share) { shown(says, share); })
                     .then(function (data) { addTile(data); changed(); next(); })
                     .catch(function (err) {
                         // NAMED, because "Upload failed" on an eight-file drop does

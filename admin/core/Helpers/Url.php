@@ -109,6 +109,10 @@ final class Url
     /** @param array<string, mixed> $post */
     public static function entryPath(array $post, ?string $publicSlug = null): string
     {
+        // A LESSON'S ADDRESS IS ITS COURSE'S, then its own (`Content\Courses`).
+        if ($publicSlug === null && \Cms\Content\Courses::isLessonType((string) ($post['post_type'] ?? ''))) {
+            return \Cms\Content\Courses::path($post);
+        }
         $prefix = $publicSlug ?? (string) \Cms\ContentType\Registry::publicSlug((string) ($post['post_type'] ?? ''));
         return self::inLanguage(trim($prefix, '/') . '/' . (string) ($post['slug'] ?? ''), (string) ($post['lang'] ?? ''));
     }

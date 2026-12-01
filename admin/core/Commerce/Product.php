@@ -50,6 +50,14 @@ final class Product
     /** The days a sale runs, both ends included, in the site's zone. Either may be blank. */
     public const SALE_FROM   = 'product_sale_from';
     public const SALE_TO     = 'product_sale_to';
+
+    /**
+     * WHAT A PRODUCT SELLS FOR: its price and its sale, with its options'
+     * prices beside them. An administrator's to set on a course, never a
+     * Course author's (`Auth::isCourseAuthor()`): not drawn for one, and kept
+     * as stored when one saves (`ContentTypeController`).
+     */
+    public const PRICE_KEYS = [self::PRICE, self::SALE_PRICE, self::SALE_FROM, self::SALE_TO];
     /** More photos than the featured one: a repeater of `image` rows (migration 095). */
     public const GALLERY     = 'product_gallery';
     public const SKU         = 'product_sku';
@@ -253,8 +261,14 @@ final class Product
             // Out of stock is not. AND a counted product with none left is not
             // either, whatever the status word says: `Stock::syncStatus()`
             // keeps the two in step, and this is the belt to that braces.
+            // A COURSE BY ARRANGEMENT is shown and never sold: staff give each
+            // member access (`Content\Courses::byArrangement()`). Not
+            // purchasable, so the basket refuses it whatever a page offers.
+            'arranged'      => ($meta['course_by_arrangement'] ?? '') === '1'
+                               && \Cms\Content\Courses::isCourseType($type),
             'purchasable'   => $stock !== self::OUT_OF_STOCK
-                               && ($left === null || $left > 0 || $stock === self::ON_BACKORDER),
+                               && ($left === null || $left > 0 || $stock === self::ON_BACKORDER)
+                               && !(($meta['course_by_arrangement'] ?? '') === '1' && \Cms\Content\Courses::isCourseType($type)),
         ];
     }
 

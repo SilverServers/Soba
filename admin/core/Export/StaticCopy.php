@@ -77,6 +77,7 @@ final class StaticCopy
         '/cart'     => 'the basket',
         '/checkout' => 'the checkout',
         '/order'    => 'an order',
+        '/booking'  => 'a booking',
         '/account'  => "a customer's account",
         '/shop'     => 'the shop',
         '/feed'     => 'the product feed',
@@ -591,6 +592,13 @@ final class StaticCopy
         // to a signed-out visitor, so nothing of it reaches the copy.
         if (str_contains($body, 'name="content_password"')) {
             $this->problem(self::NOTE, $key, 'is behind a password, and a copy cannot keep a page private; left out');
+            return;
+        }
+        // A PAGE FOR MEMBERS IS LEFT OUT, and so is a lesson for a course's
+        // members: a copy has no members, and the gate (`Members\Gate`) is all
+        // a signed-out visitor is drawn.
+        if (str_contains($body, 'data-members-gate')) {
+            $this->problem(self::NOTE, $key, 'is for members, and a copy cannot keep a page private; left out');
             return;
         }
 

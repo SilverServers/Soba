@@ -7,7 +7,9 @@ use Cms\ContentType\TermFields;
 use Cms\Helpers\Asset;
 use Cms\Helpers\Url;
 use Cms\Models\Term;
+use Cms\SEO\Head;
 use Cms\Security\Csrf;
+use Cms\Ui\VariableEditor;
 
 /**
  * THE TERM FORM — one screen, create and edit, every taxonomy.
@@ -80,6 +82,15 @@ $usage = $isNew ? [] : Term::usageCounts((string) $taxonomy['key']);
 $termSections = TermFields::sections((string) $taxonomy['key']);
 $termMeta     = $isNew ? [] : Term::meta($id);
 $used  = (int) ($usage[$id] ?? 0);
+
+// SEARCH ENGINES, for a taxonomy whose terms have pages: its own title, as
+// kept (`Term::SEO_TITLE`) or as typed on a failed save, the box starting from
+// the Term archives pattern when it has none.
+$hasPage  = trim((string) ($taxonomy['public_slug'] ?? '')) !== '';
+$ownTitle = trim(is_string($formData['seo_title'] ?? null) ? $formData['seo_title'] : (string) ($termMeta[Term::SEO_TITLE] ?? ''));
+$second   = \Cms\Site\Language::second();
+$inSecond = $second !== '' && \Cms\Content\Translation::taxonomyTranslates((string) $taxonomy['key'])
+    ? \Cms\Site\Language::nameOf($second) : '';
 
 $action = $isNew
     ? Url::admin($base . '/new')
@@ -261,6 +272,30 @@ $action = $isNew
                         </div>
                     </div>
 
+                    <?php if ($hasPage): ?>
+                        <?php // SEARCH ENGINES, as on an entry: its own title in
+                              // pills (`variable-editor.js`), the same editor as
+                              // Settings → SEO's patterns, starting from the Term
+                              // archives pattern; saved still saying exactly that,
+                              // it is kept as none. Not drawn for a taxonomy with
+                              // no public address, whose terms have no page. ?>
+                        <div class="form-card__section">
+                            <?= panel_title('Search engines', 'seo') ?>
+                            <div class="field" <?= VariableEditor::attrs('term') ?>>
+                                <label class="label" for="f-seo-title">Title</label>
+                                <input class="input" type="text" id="f-seo-title" name="seo_title"
+                                       value="<?= h($ownTitle !== '' ? $ownTitle : Head::titlePattern('term')) ?>">
+                                <p class="form-help">
+                                    The browser tab and search result heading on this
+                                    <?= h(strtolower($labelSingle)) ?>'s first page. Starts as the Term archives
+                                    pattern (Settings → SEO); change it and this <?= h(strtolower($labelSingle)) ?>
+                                    keeps its own. Later pages keep the pattern<?= $inSecond !== '' ? ', and so does its page in ' . h($inSecond) : '' ?>.
+                                    Around 50–60 characters.
+                                </p>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+
                     <?php if (!$isNew): ?>
                         <div class="form-card__section">
                             <?= panel_title('Used by', 'used-by') ?>
@@ -341,4 +376,14 @@ $action = $isNew
         if (form && window.Logic) { Logic.bind(form, {prefix: 'field_'}); }
     }());
     </script>
+<?php endif; ?>
+<?php if ($hasPage): ?>
+    <?php // The Search engines section's pills, as on an entry: the template
+          // once, reorder.js for the drag's mirror and line (already loaded
+          // above when the term has fields), then the editor. ?>
+    <?= VariableEditor::template() ?>
+    <?php if ($termSections === []): ?>
+        <script src="<?= h(Asset::admin('js/reorder.js')) ?>"></script>
+    <?php endif; ?>
+    <script src="<?= h(Asset::admin('js/variable-editor.js')) ?>" defer></script>
 <?php endif; ?>

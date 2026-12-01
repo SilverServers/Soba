@@ -20,18 +20,16 @@ use Cms\Models\Option;
  * scope, and that is a compliance regime, not a feature — it is not something
  * that can be satisfied by writing careful PHP.
  *
- * So this ships OFFLINE METHODS: bank transfer, cheque, cash on delivery. The
+ * So the OFFLINE METHODS are bank transfer, cheque and cash on delivery: the
  * order is taken, the customer is told how to pay, the owner marks it paid.
- * That is a complete and honest shop for the businesses this software is for.
  *
- * ── THE DOOR THAT STAYS OPEN ────────────────────────────────────────────────
+ * ── AND CARDS, ON STRIPE'S OWN PAGE ─────────────────────────────────────────
  * A REDIRECT gateway runs no third-party script here and stays out of PCI
  * scope: the customer leaves for the processor's own hosted page, types their
- * card THERE, and comes back. No third-party script on our page, no card
- * number through our server.
- * `Method::isOffline()` is the seam — an implementation that returns false
- * would carry a `redirectUrl()` and the checkout controller would send them to
- * it instead of straight to the order-received page. Nothing else would change.
+ * card THERE, and comes back. `Commerce\Stripe` is that gateway: offered
+ * once config.php names its keys, the one method that is not offline
+ * (`isOffline()`), so the checkout sends the customer to Stripe's page in
+ * place of the order-received page, and Stripe's webhook marks it paid.
  *
  * ── AND THE TITLE IS COPIED ONTO THE ORDER ──────────────────────────────────
  * `orders.payment_method_title` stores what the method was CALLED at the time.
@@ -63,6 +61,12 @@ final class PaymentMethods
             'title'        => 'Cash on delivery',
             'description'  => 'Pay in cash when your order arrives.',
             'instructions' => 'Please have the exact amount ready for the driver.',
+        ],
+        // ON STRIPE'S PAGE (`Commerce\Stripe`), offered once config.php names its keys.
+        'stripe' => [
+            'title'        => 'Card',
+            'description'  => 'Pay by card on Stripe\'s own secure page.',
+            'instructions' => 'Your order is paid once Stripe confirms the card payment.',
         ],
     ];
 
@@ -100,7 +104,8 @@ final class PaymentMethods
 
         $out = [];
         foreach (self::METHODS as $id => $default) {
-            if (in_array($id, $ids, true)) {
+            // A CARD ONLY WITH STRIPE'S KEYS: ticked without them, it is not offered.
+            if (in_array($id, $ids, true) && ($id !== Stripe::ID || Stripe::ready())) {
                 $out[$id] = self::describe($id);
             }
         }
@@ -134,17 +139,12 @@ final class PaymentMethods
     }
 
     /**
-     * Every method is offline in this version.
-     *
-     * A real function rather than a constant `true` so the seam described in
-     * the class header is a call site that already exists: adding a redirect
-     * gateway changes what this returns, and the checkout controller — which
-     * already branches on it — starts sending people to the processor without
-     * being edited.
+     * Whether a method is paid away from the site, the owner marking it paid:
+     * every one but a card, which is paid on Stripe's page (`Commerce\Stripe`).
      */
     public static function isOffline(string $id): bool
     {
-        return isset(self::METHODS[$id]);
+        return isset(self::METHODS[$id]) && $id !== Stripe::ID;
     }
 
     /** Store the enabled set. Ids not in METHODS are dropped, not stored. */

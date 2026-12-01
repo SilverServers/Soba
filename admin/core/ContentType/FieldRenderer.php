@@ -431,15 +431,20 @@ class FieldRenderer
      * `entry-form.js` opens a `<dialog class="modal">` over `/api/v1/media`.
      * With JavaScript off the control degrades to "shows you what is currently
      * attached", which is more than the old numeric input managed with it on.
+     *
+     * `$ownWords` is false for a picture the site shows with other words, or
+     * not on a page at all: a logo, read as the Site title, or a sharing
+     * image. The picker asks no alt text for it while the site asks for alt
+     * text on every picture (`data-media-alt="0"`, `Media\AltText`).
      */
-    public static function renderImage(string $name, mixed $value): string
+    public static function renderImage(string $name, mixed $value, bool $ownWords = true): string
     {
         $attachmentId = (int) ($value ?? 0);
         $url          = $attachmentId > 0 ? \Cms\Models\Media::getUrl($attachmentId) : '';
         $chooseId     = self::id($name) . '-choose';
 
         // The glyph comes back when the picture is removed (`entry-form.js`).
-        $html  = '<div class="media-picker" data-media-picker'
+        $html  = '<div class="media-picker" data-media-picker' . ($ownWords ? '' : ' data-media-alt="0"')
                . ' data-empty-glyph="' . View::escape(Icons::render('image', 'media-picker__glyph', '', 22)) . '">';
         $html .= '<input type="hidden" name="' . View::escape($name) . '"'
                . ' value="' . $attachmentId . '" data-media-value>';
@@ -1483,6 +1488,23 @@ class FieldRenderer
         // AN EMAIL ADDRESS, checked as a form's email field is (`Forms\Answers`).
         if (($field['type'] ?? 'text') === 'email' && $typed !== '' && filter_var($typed, FILTER_VALIDATE_EMAIL) === false) {
             return "{$label} must be a valid email address.";
+        }
+
+        // A PICTURE WITH NO ALT TEXT, while the site asks for it on every one
+        // (`Media\AltText`): a picture field's, each of a gallery field's, and
+        // each in a rich-text field's text, wherever a field group puts one.
+        if (in_array($field['type'] ?? 'text', ['image', 'gallery', 'rich_text'], true) && \Cms\Media\AltText::required()) {
+            $problem = match ($field['type']) {
+                'image'   => is_scalar($value) ? \Cms\Media\AltText::pictureProblem((int) $value, (string) $label) : null,
+                'gallery' => \Cms\Media\AltText::picturesProblem(array_map(
+                    static fn (mixed $row): int => is_array($row) ? (int) ($row['id'] ?? 0) : 0,
+                    (array) json_decode(is_string($value) ? $value : '', true)
+                ), (string) $label),
+                default   => implode(' ', \Cms\Media\AltText::htmlProblems(is_string($value) ? $value : '', (string) $label)) ?: null,
+            };
+            if ($problem !== null) {
+                return $problem;
+            }
         }
 
         // A REPEATER'S ROWS: each column checked as a field of its type is,

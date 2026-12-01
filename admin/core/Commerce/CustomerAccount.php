@@ -88,17 +88,24 @@ final class CustomerAccount
         );
         $stmt->execute([':e' => $email, ':h' => hash('sha256', $token), ':ip' => $ip]);
 
-        $site = \Cms\SEO\Head::globalTokens()['site_name'];
-        Mailer::send(
-            [$email],
-            $site . ' — your link to sign in',
-            'Follow this link to see your orders with ' . $site . ':' . "\n\n"
-                . Url::page('account/enter/' . $token) . "\n\n"
-                . 'It works once, for ' . self::MINUTES . ' minutes. If you did not ask for it, you can ignore this email:'
-                . ' nobody can sign in without it.' . "\n\n"
-                . (Business::lines() !== [] ? implode("\n", Business::lines()) : $site) . "\n",
-            ['reply_to' => Mailer::adminAddress()]
-        );
+        $mail = self::compose(Url::page('account/enter/' . $token));
+        Mailer::send([$email], $mail['subject'], $mail['text'], ['reply_to' => Mailer::adminAddress(), 'heading' => $mail['heading']]);
+    }
+
+    /**
+     * The email with the link, worded as Settings → Email → Emails has it
+     * (`Mail\Emails`), with how long the link works.
+     *
+     * @return array{subject: string, heading: string, text: string}
+     */
+    public static function compose(string $link): array
+    {
+        $site   = (string) \Cms\SEO\Head::globalTokens()['site_name'];
+        $filled = \Cms\Mail\Emails::fill('customer-link', ['site' => $site]);
+
+        return ['subject' => $filled['subject'], 'heading' => $filled['heading'],
+            'text' => \Cms\Mail\Emails::text($filled, $link . "\n\n" . 'It works once, for ' . self::MINUTES . ' minutes.',
+                Business::lines() !== [] ? implode("\n", Business::lines()) : $site)];
     }
 
     /** Whether a link is still good, without spending it: for the page its button is on. */

@@ -183,6 +183,21 @@ $linkText = static function (string $url): string {
         <?php endif; ?>
     <?php endif; ?>
 
+    <?php
+    // ── A COURSE: OPEN TO THIS MEMBER, FREE TO TAKE, BY ARRANGEMENT, OR TO BUY
+    // (`Content\Courses`, `Members\Access`). The basket's form is drawn only
+    // for one to buy; the others say what to do below it. Worked out for the
+    // member, so staff see the page a visitor sees.
+    $courseState   = null;
+    $courseOutline = null;
+    if (\Cms\Content\Courses::isCourseType((string) $post['post_type'])) {
+        $courseOutline = \Cms\Content\Courses::outline($post);
+        $courseState   = \Cms\Members\Access::has((int) \Cms\Members\Member::currentId(), \Cms\Content\Courses::accessId($post)) ? 'open'
+            : (\Cms\Content\Courses::isFree($post) ? 'free'
+            : (\Cms\Content\Courses::byArrangement((int) $post['id']) ? 'arranged' : 'buy'));
+    }
+    ?>
+
     <?php if (in_array('product', $archetypes, true)): ?>
         <?php
         /* Availability, declared by the `product` archetype. Left unrendered,
@@ -251,7 +266,10 @@ $linkText = static function (string $url): string {
         ?>
         <?php if ($price !== null || isset($states[$stock]) || $val('product_sku') !== ''): ?>
             <div class="entry-meta entry-meta--product">
-                <?php if ($price !== null): ?>
+                <?php if ($price !== null && $courseState !== null && (int) $product['price'] === 0): ?>
+                    <?php // A COURSE PRICED AT NOTHING IS FREE (`Content\Courses::isFree()`). ?>
+                    <p class="product-price" data-product-price>Free</p><?php /* audit-ok: the system naming a price of nothing */ ?>
+                <?php elseif ($price !== null): ?>
                     <p class="product-price" data-product-price>
                         <?php if ($price['was'] !== null): ?>
                             <del><?= htmlspecialchars($price['was']) ?></del>
@@ -298,6 +316,15 @@ $linkText = static function (string $url): string {
                     <p class="shop-add__unavailable u-text-muted">
                         Every option is out of stock at the moment.<?php /* audit-ok: the SYSTEM describing its own state: stock decided this, and an editable version could contradict it */ ?>
                     </p>
+                <?php elseif ($product !== null && $product['purchasable'] && in_array('bookable', $archetypes, true) && !defined('CMS_EXPORT')): ?>
+                    <?php // A BOOKABLE OFFERING IS BOOKED AT ONE OF ITS TIMES: its Book
+                          // form where a product's basket form would be (`Bookings\Book`).
+                          // Not in a static copy, which has no basket. ?>
+                    <?php require \Cms\Helpers\Template::locate('partials/book-form.php'); ?>
+                <?php elseif (($courseState === 'open' || $courseState === 'free') && !defined('CMS_EXPORT')): ?>
+                    <?php // A COURSE OPEN TO THEM, OR FREE: its door, where the basket's form would be. ?>
+                    <?php $hasProductBox = true; $doorDrawn = true; ?>
+                    <?php require \Cms\Helpers\Template::locate('partials/course-door.php'); ?>
                 <?php elseif ($product !== null && $product['purchasable'] && !defined('CMS_EXPORT')): ?>
                     <?php /* NOT IN A STATIC COPY (`Export\StaticCopy`), which
                              has no basket: there its products are a catalogue.
@@ -391,6 +418,10 @@ $linkText = static function (string $url): string {
                             <?php endif; ?>
                         <?php endif; ?>
 
+                        <?php if ($courseState === 'buy'): ?>
+                            <?php // ONE OF EACH COURSE (`Commerce\Cart`): it opens to the member who buys it. ?>
+                            <input type="hidden" name="quantity" value="1">
+                        <?php else: ?>
                         <label class="u-visually-hidden" for="add-qty">Quantity</label><?php /* audit-ok: the number field's label */ ?>
                         <?php // THE CEILING IS WHAT IS ACTUALLY THERE. Still
                               // only a courtesy — `Stock::take()` is what
@@ -402,9 +433,18 @@ $linkText = static function (string $url): string {
                                name="quantity" value="1" min="1"
                                max="<?= $left !== null ? (int) $left : \Cms\Commerce\Cart::MAX_QTY ?>"
                                step="1">
+                        <?php endif; ?>
                         <button type="submit" class="shop-btn"><?= htmlspecialchars(\Cms\Commerce\Words::of('add')) ?></button>
                     </form>
-                <?php elseif ($product !== null): ?>
+                <?php elseif ($product !== null && !empty($product['arranged'])): ?>
+                    <?php // A COURSE BY ARRANGEMENT is shown and never sold
+                          // (`Content\Courses::byArrangement()`). ?>
+                    <p class="shop-add__unavailable u-text-muted" data-course-arranged>
+                        Access to this course is arranged with us, not sold here: please get in touch.<?php /* audit-ok: the SYSTEM describing its own state: the course's own tick decided this */ ?>
+                    </p>
+                <?php elseif ($product !== null && !$product['purchasable']): ?>
+                    <?php // ONLY WHAT CANNOT BE BOUGHT: in a static copy, which has
+                          // no basket, a product for sale is its price alone. ?>
                     <?php // audit-ok: the SYSTEM describing its own state, not
                           // the shop's copy. Stock decides this sentence, and a
                           // field here would let an owner word it into a
@@ -461,6 +501,13 @@ $linkText = static function (string $url): string {
         <?php endif; ?>
     <?php endif; ?>
 
+    <?php // A COURSE WITH NO PRICE BOX (its type is not a Product, or nothing
+          // to show in it): its door here instead. ?>
+    <?php if ($courseState !== null && empty($doorDrawn) && !defined('CMS_EXPORT')): ?>
+        <?php $hasProductBox = in_array('product', $archetypes, true) && isset($price) && $price !== null; ?>
+        <?php require \Cms\Helpers\Template::locate('partials/course-door.php'); ?>
+    <?php endif; ?>
+
     <?php
     /* THE OWNER'S OWN FIELDS. The blocks above print the fields an archetype
        brings, by name; a group an owner builds in Field Groups would otherwise
@@ -496,6 +543,12 @@ $linkText = static function (string $url): string {
     <?php endforeach; ?>
 
     <div class="post-content"><?= \Cms\Models\Post::renderedContent($post) ?></div>
+
+    <?php // A COURSE'S OUTLINE, after its description (`Content\Courses::outline()`). ?>
+    <?php if (\Cms\Content\Courses::isCourseType((string) $post['post_type'])): ?>
+        <?php $outline = $courseOutline ?? \Cms\Content\Courses::outline($post); $current = null; ?>
+        <?php require \Cms\Helpers\Template::locate('partials/course-outline.php'); ?>
+    <?php endif; ?>
 
     <?php
     /* ── ITS NEIGHBOURS, AND ENTRIES LIKE IT ──────────────────────────────────

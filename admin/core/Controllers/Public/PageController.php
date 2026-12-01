@@ -79,6 +79,18 @@ class PageController
             }
         }
 
+        // ── FOR MEMBERS (`Members\Access::mayRead()`) ──────────────────────
+        // Anyone it is not open to is told how to get in (`Members\Gate`); for
+        // those it is, it is never indexed and never kept by a cache.
+        $forMembers = $page['status'] === 'members';
+        if ($forMembers && !\Cms\Members\Access::mayRead($page)) {
+            \Cms\Members\Gate::draw($page, \Cms\Helpers\Url::pageOf($page));
+            return;
+        }
+        if ($forMembers) {
+            \Cms\Http\Cache::noStore(true);
+        }
+
         $navPages  = [];
         $pageTitle = $page['title'];
 
@@ -131,7 +143,7 @@ class PageController
             'og_image'    => $ogImage,
             'og_type'     => 'website',
             'schema_json' => Schema::encode($graph),
-        ]);
+        ] + ($forMembers ? ['robots' => 'noindex, nofollow'] : []));
 
         ob_start();
         require Template::locate('page.php');

@@ -29,7 +29,7 @@
         return null;
     }
 
-    /* ═══ 1. STATUS → PASSWORD ════════════════════════════════════════════
+    /* ═══ 1. STATUS → PASSWORD, AND MEMBERS ═══════════════════════════════
        A password box that is always on screen asks every author to think about
        a setting that applies to one status in five. It appears when it is the
        thing you are configuring and is gone otherwise.
@@ -38,15 +38,20 @@
        input still POSTs, so switching away from Password and saving would keep
        re-hashing a password nobody can see. */
     function bindStatus(select) {
-        var wrap = doc.querySelector('[data-password-field]');
-        if (!wrap) { return; }
+        // THE PASSWORD BOX FOR PASSWORD, AND WHO IT IS FOR, FOR MEMBERS: each
+        // shown and sent for its own status alone.
+        var boxes = [['[data-password-field]', 'password'], ['[data-members-field]', 'members']];
 
         function sync() {
-            var on    = select.value === 'password';
-            var input = wrap.querySelector('input');
+            for (var i = 0; i < boxes.length; i++) {
+                var wrap = doc.querySelector(boxes[i][0]);
+                if (!wrap) { continue; }
+                var on      = select.value === boxes[i][1];
+                var control = wrap.querySelector('input, select');
 
-            wrap.hidden = !on;
-            if (input) { input.disabled = !on; }
+                wrap.hidden = !on;
+                if (control) { control.disabled = !on; }
+            }
         }
 
         select.addEventListener('change', sync);
@@ -79,6 +84,7 @@
     var mediaMany   = false;  // choosing several (`CmsMedia.pickMany()`)
     var mediaPicked = [];     // the files chosen so far, in the order chosen
     var mediaTaken  = {};     // id → true, for what the caller already has
+    var mediaAsks   = false;  // ask a picture's alt text before it is placed (`mediaDescribed()`)
 
     /** Build the dialog once and reuse it — one node, one listener set. */
     function mediaDialogEl() {
@@ -210,29 +216,80 @@
         // contenteditable surface — there is no `[data-media-picker]` for it to
         // write into. Rather than build a SECOND dialog (two markup sources,
         // two upload paths, two things to keep in step), it borrows this one
-        // through `CmsMedia.pick()` below, and is given `{id, url}`.
+        // through `CmsMedia.pick()` below, and is given `{id, url, alt}`.
         if (typeof mediaTarget === 'function') {
             var fn = mediaTarget;
             mediaTarget = null;
             mediaDialog.close();
-            fn({ id: String(file.id), url: file.url });
+            fn({ id: String(file.id), url: file.url, alt: String(file.alt_text || '') });
             return;
         }
 
-        mediaSet(mediaTarget, String(file.id), file.is_image === false ? null : file.url, file);
-        mediaDialog.close();
+        var picker = mediaTarget;
+        mediaDescribed([file]).then(function (described) {
+            if (described === null || mediaTarget !== picker) { return; }
+            mediaSet(picker, String(file.id), file.is_image === false ? null : file.url, file);
+            mediaDialog.close();
+        });
     }
 
     function mediaApply() {
         if (mediaMany) {
             var fn = mediaTarget;
             if (!mediaPicked.length || typeof fn !== 'function') { return; }
-            mediaTarget = null;
-            mediaDialog.close();
-            fn(mediaPicked.slice());
+            mediaDescribed(mediaPicked.slice()).then(function (files) {
+                if (files === null || mediaTarget !== fn) { return; }
+                mediaTarget = null;
+                mediaDialog.close();
+                fn(files);
+            });
             return;
         }
         if (mediaChosen) { mediaGive(mediaChosen); }
+    }
+
+    /**
+     * ALT TEXT FOR WHAT IS PLACED, while the site asks for it on every picture
+     * (`CMS.altRequired()`): each picture chosen with none in the library is
+     * asked for it, over the picture itself, before it is placed, and the
+     * words are kept in the library (the media API's update, one picture at a
+     * time), where every place that shows it reads them. Nothing is asked by a
+     * picker for a picture shown with other words (`data-media-alt="0"`: a
+     * logo, read as the Site title, or a sharing image, which is not on the
+     * page), nor for a caller that writes its own (`CmsMedia.pick()`: the
+     * editor's). Resolves to the files, their words in them, or to null when
+     * the person cancels, or a save is refused, and then nothing is placed.
+     */
+    function mediaDescribed(files) {
+        var lacking = files.filter(function (f) {
+            return f && f.is_image !== false && String(f.alt_text || '').trim() === '';
+        });
+        if (!mediaAsks || !CMS.altRequired() || !lacking.length || !window.Prompt) { return Promise.resolve(files); }
+
+        return window.Prompt.ask({
+            title: lacking.length === 1 ? 'Describe this picture' : 'Describe these ' + lacking.length + ' pictures',
+            body: (lacking.length === 1 ? 'It has' : 'They have') + ' no alt text yet. Alt text is what a screen reader reads aloud '
+                + 'in place of a picture: the site asks for it on every one, and keeps it in the library.',
+            verb: mediaMany ? 'Add' : 'Choose',
+            fields: lacking.map(function (f, i) {
+                return { name: 'alt' + i, label: f.original_name || f.filename || ('File ' + f.id), picture: f.url, required: CMS.ALT_NEEDED };
+            })
+        }).then(function (got) {
+            if (got === null) { return null; }
+            var saving = Promise.resolve();
+            lacking.forEach(function (f, i) {
+                saving = saving.then(function () {
+                    var alt = String(got['alt' + i] || '').trim();
+                    return CMS.post('/api/v1/media/' + f.id + '/update', { alt_text: alt }).then(function (saved) {
+                        f.alt_text = saved && typeof saved.alt_text === 'string' ? saved.alt_text : alt;
+                    });
+                });
+            });
+            return saving.then(function () { return files; }, function (err) {
+                CMS.flash(err.message, 'error');
+                return null;
+            });
+        });
     }
 
     /**
@@ -296,6 +353,7 @@
         mediaTaken  = {};
         (opts.taken || []).forEach(function (id) { mediaTaken[String(id)] = true; });
         mediaKind   = typeof picker !== 'function' && picker.getAttribute('data-media-kind') === 'file' ? 'file' : 'image';
+        mediaAsks   = mediaMany || (typeof picker !== 'function' && mediaKind === 'image' && picker.getAttribute('data-media-alt') !== '0');
         mediaAccept = mediaKind === 'file' ? (picker.getAttribute('data-media-accept') || '') : '';
         mediaGlyph  = mediaKind === 'file' ? picker.querySelector('[data-media-preview]').innerHTML : '';
 
@@ -470,12 +528,30 @@
      * lands is chosen as it always was; several land in the library and the
      * list opens on them, newest first, to choose from. A file refused is
      * named with the server's reason, and the rest go on.
+     *
+     * ALT TEXT FIRST, while the site asks for it on every picture: each
+     * picture's is asked for before anything is sent (`CMS.describe()`), and a
+     * cancel sends nothing.
      */
     function mediaUpload(e) {
         var input = e.target;
         var files = input.files ? Array.prototype.slice.call(input.files) : [];
         if (!files.length) { return; }
 
+        mediaBusy = true;
+        input.disabled = true;
+        CMS.describe(files).then(function (alts) {
+            if (alts === null) {
+                mediaBusy = false;
+                input.disabled = false;
+                input.value = '';
+                return;
+            }
+            mediaSend(input, files, alts);
+        });
+    }
+
+    function mediaSend(input, files, alts) {
         var landed = [];
         var total  = files.length;
         var label  = mediaDialog.querySelector('[data-media-upload-label]');
@@ -519,11 +595,15 @@
         function next() {
             if (!files.length) { finish(); return; }
             var file = files.shift();
+            var alt  = alts.shift();
             var n    = total - files.length;
             var says = total > 1 ? 'Uploading ' + n + ' of ' + total + ': ' + file.name : 'Uploading ' + file.name;
+            var beside = {};
+            if (into) { beside.folder_id = into; }
+            if (alt) { beside.alt_text = alt; }
 
             mediaProgress(says, 0);
-            CMS.upload(file, into ? { folder_id: into } : {}, function (share) { mediaProgress(says, share); })
+            CMS.upload(file, beside, function (share) { mediaProgress(says, share); })
                 .then(function (data) { landed.push(data); next(); })
                 .catch(function (err) {
                     // NAMED, because "Upload failed" on a ten-file drop does not
@@ -1261,10 +1341,11 @@
        to write into, so it passes a callback instead of a picker element.
 
        Deliberately the smallest possible surface: one function, one argument,
-       called with `{id, url}` or not at all if the author cancels. Anything
-       more would be an API to maintain rather than a door to walk through. */
+       called with `{id, url, alt}` (`alt` the library's alt text, '' for
+       none) or not at all if the author cancels. Anything more would be an
+       API to maintain rather than a door to walk through. */
     window.CmsMedia = {
-        /** One file: `onChosen({id, url})`. `opts.title` names the dialog. */
+        /** One file: `onChosen({id, url, alt})`. `opts.title` names the dialog. */
         pick: function (onChosen, opts) {
             if (typeof onChosen !== 'function') { return; }
             mediaOpen(onChosen, { title: opts && opts.title });
@@ -1337,4 +1418,26 @@
             e.target.setCustomValidity('');
         }
     });
+
+    // A COURSE PUBLISHED UNFINISHED ASKS FIRST (`Content\Courses::missing()`):
+    // the form names what it lacks while it is not on the site, and Published
+    // chosen arms the question confirm.js asks; any other status disarms it.
+    (function () {
+        var form   = doc.querySelector('form[data-publish-ask]');
+        var status = form ? form.querySelector('#f-status') : null;
+        if (!form || !status) { return; }
+        function arm() {
+            if (status.value === 'published') {
+                form.setAttribute('data-confirm', form.getAttribute('data-publish-ask'));
+                form.setAttribute('data-confirm-detail', form.getAttribute('data-publish-ask-detail') || '');
+                form.setAttribute('data-confirm-verb', 'Publish anyway');
+            } else {
+                form.removeAttribute('data-confirm');
+                form.removeAttribute('data-confirm-detail');
+                form.removeAttribute('data-confirm-verb');
+            }
+        }
+        status.addEventListener('change', arm);
+        arm();
+    }());
 }());

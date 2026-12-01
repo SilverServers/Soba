@@ -35,6 +35,12 @@ use PHPMailer\PHPMailer\PHPMailer;
  * included, is written to admin/logs/mail.log (`Mail\MailLog`), for a staging
  * copy or a development install. The SMTP settings do not apply there either.
  *
+ * ── EVERY MESSAGE IS LOGGED, AND CAN BE HELD ────────────────────────────────
+ * What came of each message handed to it with an address goes in the email
+ * log (`Sent`, Tools → Email log); and while Settings → Email's Do not send is
+ * ticked, nothing leaves: each message is held and logged as held, a test
+ * email excepted.
+ *
  * ── AND IT NEVER THROWS ─────────────────────────────────────────────────────
  * `send()` returns false and logs. A mail server that is down must not take the
  * order with it: the money and the customer's address are already committed by
@@ -146,15 +152,84 @@ final class Mailer
         return ['at' => $row['at'], 'via' => (string) ($row['via'] ?? ''), 'sent' => ($row['sent'] ?? false) === true, 'error' => (string) ($row['error'] ?? '')];
     }
 
+    /** Settings → Email's Do not send: while it is ticked, every message is held. */
+    public const PAUSE_KEY = 'mail_paused';
+
+    /** What `lastError()` says of a message held while sending is paused. */
+    public const HELD = 'sending is paused: Settings → Email, Do not send';
+
+    /** Whether sending is paused (Settings → Email, Do not send). */
+    public static function paused(): bool
+    {
+        return (string) Option::get(self::PAUSE_KEY, '') === '1';
+    }
+
     /**
-     * Send one message.
+     * Send one message, and write in the email log what came of it (`Sent`).
+     *
+     * WHILE SENDING IS PAUSED nothing leaves: the message is held, the log says
+     * so, and the caller hears it was not sent (`HELD`). Only a test email
+     * (`test`) still goes, so the settings can be tried with the pause on.
      *
      * @param list<string>         $to      addresses; invalid ones are skipped
-     * @param array{reply_to?: string, reply_to_name?: string, from_email?: string, from_name?: string, to_names?: array<string, string>} $opts
-     *        `to_names`: a recipient's name, by its address
+     * @param array{reply_to?: string, reply_to_name?: string, from_email?: string, from_name?: string, to_names?: array<string, string>, test?: bool, log_subject?: string} $opts
+     *        `to_names`: a recipient's name, by its address; `test`: Settings →
+     *        Email's test, which the pause lets through; `log_subject`: the
+     *        subject the log writes, for one that carries a sign-in code
      * @return bool false when nothing was sent, for any reason
      */
     public static function send(array $to, string $subject, string $body, array $opts = []): bool
+    {
+        $logged = (string) ($opts['log_subject'] ?? $subject);
+        if (self::paused() && empty($opts['test'])) {
+            return self::hold($to, $logged);
+        }
+        $sent = self::transmit($to, $subject, $body, $opts);
+        self::logged($to, $logged, $sent);
+
+        return $sent;
+    }
+
+    /** A message held while sending is paused, said in the log. @param list<string> $to */
+    private static function hold(array $to, string $subject): bool
+    {
+        $recipients = self::valid($to);
+        self::$lastError = $recipients === [] ? 'there is no address to send it to' : self::HELD;
+        self::went('', false);
+        if ($recipients !== []) {
+            Sent::record($recipients, $subject, 'held', '', self::HELD);
+        }
+
+        return false;
+    }
+
+    /**
+     * What came of a message, in the log: one with no address to send to
+     * was never tried, and is not written.
+     *
+     * @param list<string> $to
+     */
+    private static function logged(array $to, string $subject, bool $sent): void
+    {
+        $recipients = self::valid($to);
+        if ($recipients === []) {
+            return;
+        }
+        Sent::record($recipients, $subject, $sent ? (self::$lastVia === 'log' ? 'kept' : 'sent') : 'failed', self::$lastVia, $sent ? '' : self::$lastError);
+    }
+
+    /** @param list<string> $to @return list<string> the addresses a message can go to */
+    private static function valid(array $to): array
+    {
+        return array_values(array_filter(array_map(static fn ($a): string => trim((string) $a), $to),
+            static fn (string $a): bool => $a !== '' && filter_var($a, FILTER_VALIDATE_EMAIL) !== false));
+    }
+
+    /**
+     * @param list<string>         $to
+     * @param array<string, mixed> $opts
+     */
+    private static function transmit(array $to, string $subject, string $body, array $opts = []): bool
     {
         self::$lastError = '';
         self::went('', false);
@@ -232,14 +307,15 @@ final class Mailer
             }
 
             $mail->Subject = $subject;
-            $mail->Body    = $body;
-            // PLAIN TEXT, DELIBERATELY. An HTML email is a second rendering of
-            // every message in this system, with its own escaping to get wrong
-            // and its own inlined CSS to maintain against a dozen clients that
-            // each support a different subset. Nothing here needs it, and a
-            // receipt that is a legible plain-text table is not a worse receipt.
-            $mail->isHTML(false);
+            // AS HTML IN THE SITE'S LAYOUT, THE TEXT BESIDE IT (`Layout`): a
+            // mail program shows the part it can, and the plain-text part is
+            // the message exactly as its sender wrote it, under its heading
+            // when it has one (`Mail\Emails`).
+            $heading = (string) ($opts['heading'] ?? '');
+            $mail->isHTML(true);
             $mail->CharSet = 'UTF-8';
+            $mail->Body    = Layout::html($subject, $body, $heading);
+            $mail->AltBody = Layout::text($body, $heading);
 
             $mail->send();
 
@@ -281,7 +357,8 @@ final class Mailer
             ? ['email' => $replyTo, 'name' => trim((string) ($opts['reply_to_name'] ?? ''))]
             : null;
 
-        $sent = $brevo->send(['email' => $fromEmail, 'name' => $fromName], $to, $reply, $subject, $body);
+        $heading = (string) ($opts['heading'] ?? '');
+        $sent    = $brevo->send(['email' => $fromEmail, 'name' => $fromName], $to, $reply, $subject, Layout::text($body, $heading), Layout::html($subject, $body, $heading));
         self::$lastError = $sent ? '' : $brevo->error();
 
         return self::went('brevo', $sent, $brevo->messageId());
@@ -311,9 +388,15 @@ final class Mailer
         }
         $headers[] = 'Subject: ' . trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $subject));
         $headers[] = 'MIME-Version: 1.0';
-        $headers[] = 'Content-Type: text/plain; charset=UTF-8';
+        // BOTH PARTS, as a mail program is sent them: the text, then its HTML (`Layout`).
+        $boundary  = 'part-' . bin2hex(random_bytes(8));
+        $heading   = (string) ($opts['heading'] ?? '');
+        $headers[] = 'Content-Type: multipart/alternative; boundary="' . $boundary . '"';
+        $mime = '--' . $boundary . "\n" . 'Content-Type: text/plain; charset=UTF-8' . "\n" . 'Content-Transfer-Encoding: 8bit' . "\n\n" . Layout::text($body, $heading) . "\n"
+              . '--' . $boundary . "\n" . 'Content-Type: text/html; charset=UTF-8' . "\n" . 'Content-Transfer-Encoding: 8bit' . "\n\n" . Layout::html($subject, $body, $heading) . "\n"
+              . '--' . $boundary . '--' . "\n";
 
-        $kept = $log->write($fromEmail, $headers, $body);
+        $kept = $log->write($fromEmail, $headers, $mime);
         self::$lastError = $kept ? '' : $log->error();
 
         return self::went('log', $kept);
@@ -385,9 +468,26 @@ final class Mailer
      * refused if it holds a line break that is not header folding (CRLF and a
      * space or tab): that is what a header injection looks like.
      *
+     * Held while sending is paused, and written in the email log, as `send()`'s are.
+     *
      * @param list<string> $to  addresses; invalid ones are skipped
      */
     public static function sendRaw(array $to, string $subject, string $headers, string $body, string $envelopeFrom = ''): bool
+    {
+        $logged = (string) preg_replace('/\r\n[ \t]+/', ' ', $subject);
+        if (self::paused()) {
+            return self::hold($to, $logged);
+        }
+        $sent = self::transmitRaw($to, $subject, $headers, $body, $envelopeFrom);
+        if (self::$lastError !== 'the site\'s composed subject has a line break in it') {
+            self::logged($to, $logged, $sent);
+        }
+
+        return $sent;
+    }
+
+    /** @param list<string> $to */
+    private static function transmitRaw(array $to, string $subject, string $headers, string $body, string $envelopeFrom): bool
     {
         self::$lastError = '';
         self::went('', false);

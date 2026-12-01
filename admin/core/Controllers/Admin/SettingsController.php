@@ -48,7 +48,7 @@ class SettingsController
             ['label' => 'Permalinks', 'icon' => 'permalinks', 'url' => ADMIN_URL . '/settings/permalinks',
              'text'  => 'The shape of your page and article web addresses.'],
             ['label' => 'Email', 'icon' => 'email',      'url' => ADMIN_URL . '/settings/email',
-             'text'  => 'Where mail from your site is sent from, and how.'],
+             'text'  => 'Where mail from your site is sent from and how, and what each email says.'],
             ['label' => 'Users', 'icon' => 'users',      'url' => ADMIN_URL . '/users',
              'text'  => 'Who can sign in, and what each of them is allowed to do.'],
         ];
@@ -100,6 +100,12 @@ class SettingsController
         // "Entries per page", on Settings → General. Every public list reads
         // it through `Helpers\Paging`.
         'posts_per_page' => '10',
+        // "Anyone can make an account", Settings → General → Membership
+        // (`Members\Member::open()`). Off until the owner ticks it.
+        \Cms\Members\Member::OPEN_KEY => '0',
+        // "Every picture needs alt text", Settings → General → Media
+        // (`Media\AltText`). Off until the owner ticks it.
+        \Cms\Media\AltText::KEY => '0',
         \Cms\Assistant\Budget::OPTION_LIMIT => '25',
         // SPAM PROTECTION IS SITE-WIDE, not per form. A key pasted once should
         // cover every form on the site, and the built-in challenge needs no
@@ -196,6 +202,8 @@ class SettingsController
                 'date_format'  => trim($_POST['date_format'] ?? 'M j, Y'),
                 'time_format'  => trim($_POST['time_format'] ?? 'g:i A'),
                 'posts_per_page' => $perPage,
+                \Cms\Members\Member::OPEN_KEY => !empty($_POST[\Cms\Members\Member::OPEN_KEY]) ? '1' : '0',
+                \Cms\Media\AltText::KEY => !empty($_POST[\Cms\Media\AltText::KEY]) ? '1' : '0',
                 \Cms\Assistant\Budget::OPTION_LIMIT => $assistantLimit,
                 \Cms\Forms\Captcha::PROVIDER_KEY =>
                     (string) ($_POST[\Cms\Forms\Captcha::PROVIDER_KEY] ?? 'builtin'),
@@ -230,6 +238,9 @@ class SettingsController
             'date_format'  => trim($_POST['date_format'] ?? 'M j, Y'),
             'time_format'  => trim($_POST['time_format'] ?? 'g:i A'),
             'posts_per_page' => (string) (int) $perPage,
+            // A TICK BOX: unticked is posted as nothing, and nothing is off.
+            \Cms\Members\Member::OPEN_KEY => !empty($_POST[\Cms\Members\Member::OPEN_KEY]) ? '1' : '0',
+            \Cms\Media\AltText::KEY => !empty($_POST[\Cms\Media\AltText::KEY]) ? '1' : '0',
             \Cms\Assistant\Budget::OPTION_LIMIT => strtolower($assistantLimit) === 'unlimited' ? 'unlimited' : (string) (float) $assistantLimit,
             // A PROVIDER THIS INSTALL DOES NOT KNOW BECOMES THE BUILT-IN ONE.
             // The select offers three; a hand-made POST offers whatever it
@@ -449,6 +460,8 @@ class SettingsController
         // (`Forms\Notify::testInbox()`).
         'forms_test_address' => '',
         'forms_test_inbox'   => '',
+        // DO NOT SEND: every message held and logged as held (`Mailer::paused()`).
+        \Cms\Mail\Mailer::PAUSE_KEY => '',
     ];
 
     // ----------------------------------------------------------------
@@ -1029,6 +1042,7 @@ class SettingsController
                 'smtp_encryption' => $encryption,
                 'smtp_from_email' => $fromEmail,
                 'smtp_from_name'  => trim($_POST['smtp_from_name'] ?? ''),
+                \Cms\Mail\Mailer::PAUSE_KEY => !empty($_POST['mail_paused']) ? '1' : '',
             ] + $test;
             $saved = false;
 
@@ -1053,6 +1067,7 @@ class SettingsController
         ]) + [
             'smtp_from_email' => $fromEmail,
             'smtp_from_name'  => trim($_POST['smtp_from_name'] ?? ''),
+            \Cms\Mail\Mailer::PAUSE_KEY => !empty($_POST['mail_paused']) ? '1' : '',
         ] + $test;
 
         if ($passwordValue !== '' && !$noServer) {
@@ -1096,7 +1111,8 @@ class SettingsController
             $body = "This is a test email from {$site}, sent from Settings → Email by {$who} at "
                 . \Cms\Helpers\Dates::stamp($now) . ' ' . \Cms\Helpers\Dates::format($now, 'T') . ".\n\n"
                 . "It went through {$how}. If it arrived, the site's mail works: form notifications and order emails go out the same way.\n";
-            $ok = \Cms\Mail\Mailer::send([$to], 'Test email from ' . $site, $body);
+            // A TEST GOES EVEN WHILE SENDING IS PAUSED, so the settings can be tried first.
+            $ok = \Cms\Mail\Mailer::send([$to], 'Test email from ' . $site, $body, ['test' => true]);
             $_SESSION['email_test'] = ['ok' => $ok, 'to' => $to, 'how' => $how, 'why' => $ok ? '' : \Cms\Mail\Mailer::lastError()];
         }
         header('Location: ' . ADMIN_URL . '/settings/email', true, 303);
@@ -1173,6 +1189,9 @@ class SettingsController
             case 'titles':
                 $this->saveSeoTitles();
                 break;
+            case 'archives':
+                $errors = $this->saveSeoArchives();
+                break;
             case 'schema':
                 $errors = $this->saveSeoSchema();
                 break;
@@ -1201,6 +1220,40 @@ class SettingsController
         require ROOT_PATH . '/admin/templates/settings/seo.php';
         $pageContent = ob_get_clean();
         require ROOT_PATH . '/admin/templates/layout.php';
+    }
+
+    /**
+     * EACH TYPE'S ARCHIVE IN SEARCH RESULTS (`SEO\Archives`): its title, its
+     * description and its sharing image, a picture from the library or an
+     * address a registration gave. A picture that is not one, public, is
+     * refused by the type's name, and nothing is saved.
+     *
+     * @return list<string> what was refused
+     */
+    private function saveSeoArchives(): array
+    {
+        $posted = is_array($_POST['archive'] ?? null) ? $_POST['archive'] : [];
+        $save   = [];
+        $errors = [];
+        foreach (\Cms\SEO\Archives::types() as $type => $about) {
+            $row = is_array($posted[$type] ?? null) ? $posted[$type] : null;
+            if ($row === null) {
+                continue;
+            }
+            $picture = max(0, (int) ($row['image'] ?? 0));
+            $image   = $picture > 0 ? (string) $picture : trim((string) ($row['image_url'] ?? ''));
+            if ($picture > 0 && \Cms\SEO\Head::siteImage($image) === '') {
+                $errors[] = $about['label'] . ': the sharing image must be a picture from the library, public.';
+            }
+            $save[$type] = ['title' => (string) ($row['title'] ?? ''), 'description' => (string) ($row['description'] ?? ''), 'image' => $image];
+        }
+        if ($errors === []) {
+            foreach ($save as $type => $values) {
+                \Cms\SEO\Archives::save($type, $values);
+            }
+        }
+
+        return $errors;
     }
 
     /** @return list<string> what was refused */

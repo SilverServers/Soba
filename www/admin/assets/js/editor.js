@@ -333,6 +333,11 @@
     { tbl: 'remove',   icon: 'remove', label: 'Delete', title: 'Delete the table' }
   ];
 
+  /** Does the site ask for alt text on every picture (`Media\AltText`, upload.js's `CMS.altRequired()`)? */
+  function altNeeded() {
+    return !!(window.CMS && typeof window.CMS.altRequired === 'function' && window.CMS.altRequired());
+  }
+
   /** The <template> of SVGs `Ui\Editor::iconTemplate()` put on the page. */
   function iconNode(key) {
     var tpl = document.querySelector('template[data-editor-icons]');
@@ -2152,12 +2157,19 @@
           // AN EMPTY ANSWER AND A CANCEL ARE DIFFERENT. A decorative image
           // should have `alt=""`, so "" is a real answer; `null` means the
           // author changed their mind and no image is inserted at all.
+          //
+          // WHILE THE SITE ASKS FOR ALT TEXT ON EVERY PICTURE (`altNeeded()`),
+          // "" is not an answer: the box must be filled, and starts from the
+          // library's own words for the picture, shown above it.
           window.Prompt.ask({
             title: 'Describe this image',
             body: 'For people who cannot see it, and for search results. '
-                + 'Leave it blank if the image is decorative.',
+                + (altNeeded() ? 'The site asks for it on every picture.' : 'Leave it blank if the image is decorative.'),
             label: 'Description',
             placeholder: 'Two members at the front desk',
+            value: altNeeded() ? (chosen.alt || '') : '',
+            picture: altNeeded() ? chosen.url : '',
+            required: altNeeded() ? CMS.ALT_NEEDED : false,
             verb: 'Insert image'
           }).then(function (alt) {
             if (alt === null) { return; }
@@ -2527,7 +2539,8 @@
             value: img.getAttribute('alt') || '',
             placeholder: 'Two members at the front desk',
             help: 'For people who cannot see it, and for search results. '
-                + 'Leave it blank if the image is decorative.'
+                + (altNeeded() ? 'The site asks for it on every picture.' : 'Leave it blank if the image is decorative.'),
+            required: altNeeded() ? CMS.ALT_NEEDED : false
           },
           {
             name: 'caption',
@@ -2651,10 +2664,28 @@
         // THE ALT TEXT IS NOT CARRIED OVER. It described the OLD picture, and a
         // description that belongs to a different image is worse than none —
         // it is confidently wrong to the one reader who depends on it.
-        img.src = chosen.url;
-        img.alt = '';
-        setSelectedImage(img);
-        done();
+        var put = function (alt) {
+          img.src = chosen.url;
+          img.alt = alt;
+          setSelectedImage(img);
+          done();
+        };
+        if (!altNeeded()) { put(''); return; }
+        // WHILE THE SITE ASKS FOR ALT TEXT ON EVERY PICTURE, the new one's is
+        // asked for before it goes in, as Insert asks; a cancel keeps the old.
+        window.Prompt.ask({
+          title: 'Describe this image',
+          body: 'For people who cannot see it, and for search results. The site asks for it on every picture.',
+          label: 'Description',
+          placeholder: 'Two members at the front desk',
+          value: chosen.alt || '',
+          picture: chosen.url,
+          required: CMS.ALT_NEEDED,
+          verb: 'Replace image'
+        }).then(function (alt) {
+          if (alt === null) { return; }
+          put(alt.trim());
+        });
       });
       return;
     }

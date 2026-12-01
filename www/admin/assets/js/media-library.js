@@ -17,6 +17,10 @@
  * `file`, and firing N parallel requests at a PHP-FPM pool on shared hosting is
  * how you turn "I dragged in 30 photos" into a pool exhaustion. Sequential is
  * slower and finishes.
+ *
+ * ALT TEXT FIRST, while the site asks for it on every picture: each picture's
+ * is asked for before anything is sent (`CMS.describe()`), and a cancel sends
+ * nothing.
  */
 (function () {
     'use strict';
@@ -27,6 +31,18 @@
         var files = input.files ? Array.prototype.slice.call(input.files) : [];
         if (files.length === 0) { return; }
 
+        input.disabled = true;
+        CMS.describe(files).then(function (alts) {
+            if (alts === null) {
+                input.disabled = false;
+                input.value = '';
+                return;
+            }
+            send(input, files, alts);
+        });
+    }
+
+    function send(input, files, alts) {
         var done = 0;
         var failed = 0;
         var total = files.length;
@@ -60,10 +76,11 @@
             }
 
             var file = files.shift();
+            var alt  = alts.shift();
             var n = total - files.length;
 
             say(n, 0);
-            CMS.upload(file, {}, function (share) { say(n, share); })
+            CMS.upload(file, alt ? { alt_text: alt } : {}, function (share) { say(n, share); })
                 .then(function () { done++; next(); })
                 .catch(function (err) {
                     failed++;

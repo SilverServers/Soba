@@ -20,8 +20,12 @@ final class YouTube implements EmbedFrame
     /** The attributes YouTube's embed code writes on its <iframe>. Nothing else is kept. */
     public const ATTRIBUTES = ['width', 'height', 'src', 'title', 'frameborder', 'allow', 'referrerpolicy', 'allowfullscreen'];
 
-    /** Where an earlier release's `[video]` is drawn from: YouTube's own embed address. */
-    private const EMBED = 'https://www.youtube.com/embed/';
+    /**
+     * Where an earlier release's `[video]` is drawn from: YouTube's
+     * privacy-enhanced embed address, which sets no cookie until the video is
+     * played, on its page and in a static copy alike.
+     */
+    private const EMBED = 'https://www.youtube-nocookie.com/embed/';
 
     /** YouTube's two embed hosts: the standard one and the privacy-enhanced one. */
     private const HOSTS = ['www.youtube.com', 'www.youtube-nocookie.com'];

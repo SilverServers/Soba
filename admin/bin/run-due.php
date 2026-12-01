@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 /**
  * THE SITE'S DUE WORK, FROM A REAL CRON: the shop's unpaid orders, the
- * backups (Tools → Backups), and the site's own scheduled tasks
+ * bookings not paid for in time, the backups (Tools → Backups), and the
+ * site's own scheduled tasks
  * (`admin/config/tasks.php`, `Site\Tasks`).
  *
  *   php admin/bin/run-due.php
@@ -63,6 +64,28 @@ if ($days <= 0) {
     echo 'Cancelled ' . $done['cancelled'] . ' unpaid order' . ($done['cancelled'] === 1 ? '' : 's')
         . ' older than ' . $days . ' day' . ($days === 1 ? '' : 's') . ".\n";
 }
+
+// BOOKINGS NOT PAID FOR WHILE THEIR PLACES WERE HELD, let go (`Bookings\Lifecycle`).
+$let = \Cms\Bookings\Lifecycle::sweep();
+echo 'Let go ' . $let . ' booking' . ($let === 1 ? '' : 's') . " not paid for while its place was held.\n";
+// AND THE EMAILS BOOKINGS SEND ON THEIR OWN: reminders before, thank-yous after (`Bookings\Reminders`).
+$reminded = \Cms\Bookings\Reminders::remind();
+$thanked  = \Cms\Bookings\Reminders::thank();
+echo 'Sent ' . $reminded . ' booking reminder' . ($reminded === 1 ? '' : 's') . ' and ' . $thanked . ' thank-you' . ($thanked === 1 ? '' : 's') . ".\n";
+
+// SHOP WEBHOOKS THAT FAILED, sent again when their next try is due, and the
+// settled ones kept their days (`Commerce\Webhooks`).
+$retried = 0;
+while (($sent = \Cms\Commerce\Webhooks::retryDue()) > 0) {
+    $retried += $sent;
+}
+$forgot = \Cms\Commerce\Webhooks::prune();
+echo 'Sent ' . $retried . ' webhook' . ($retried === 1 ? '' : 's') . ' again, and cleared ' . $forgot . ' delivery record' . ($forgot === 1 ? '' : 's')
+    . ' older than ' . \Cms\Commerce\Webhooks::KEEP_DAYS . " days.\n";
+
+// THE EMAIL LOG, kept its days (`Mail\Sent`).
+$pruned = \Cms\Mail\Sent::prune();
+echo 'Cleared ' . $pruned . ' email log row' . ($pruned === 1 ? '' : 's') . ' older than ' . \Cms\Mail\Sent::KEEP_DAYS . " days.\n";
 
 // BACKUPS ON THEIR TIMETABLE (Tools → Backups): one due is made whole here,
 // and one a visit left half made is finished.

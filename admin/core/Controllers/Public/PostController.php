@@ -110,6 +110,18 @@ class PostController
             }
         }
 
+        // ── FOR MEMBERS (`Members\Access::mayRead()`) ──────────────────────
+        // Anyone it is not open to is told how to get in (`Members\Gate`); for
+        // those it is, it is never indexed and never kept by a cache.
+        $forMembers = $post['status'] === 'members';
+        if ($forMembers && !\Cms\Members\Access::mayRead($post)) {
+            \Cms\Members\Gate::draw($post, \Cms\Helpers\Url::entry($post, (string) Registry::publicSlug($this->postTypeKey)), $this->postTypeKey);
+            return;
+        }
+        if ($forMembers) {
+            \Cms\Http\Cache::noStore(true);
+        }
+
         $navPages  = [];
         $pageTitle = $post['title'];
 
@@ -172,7 +184,7 @@ class PostController
             // The entry and its translation, both on the site (`Content\Translation`).
             'alternates'  => \Cms\Content\Translation::versions('posts', $post,
                 static fn (array $row): string => \Cms\Helpers\Url::entry($row, (string) $publicSlug)),
-            'robots'      => $seo['robots'],
+            'robots'      => $forMembers ? 'noindex, nofollow' : $seo['robots'],
             'og_type'     => 'article',
             'og_image'    => $seo['image'],
             'schema_json' => Schema::encode($graph),
@@ -192,7 +204,7 @@ class PostController
                 'title'          => $seo['title'],
                 'description'    => $seoDesc,
                 'canonical'      => $canonical,
-                'robots'         => $seo['robots'],
+                'robots'         => $forMembers ? 'noindex, nofollow' : $seo['robots'],
                 'ogImage'        => $seo['image'],
                 'schemaGraph'    => $graph,
                 'breadcrumbs'    => $breadcrumbItems,

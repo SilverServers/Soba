@@ -291,7 +291,10 @@ ob_start();
                                 Published is reachable by anyone. Private makes the address
                                 404 for everyone except a signed-in account, so you can
                                 read it back before it goes out. Password asks any visitor
-                                for the password below.
+                                for the password below. Members opens it to members signed
+                                in, or to one course's members, and tells anyone else how to
+                                get in; like Password, it is left out of lists, search and
+                                the sitemap.
                             </p>
                         </div>
 
@@ -300,6 +303,21 @@ ob_start();
                             <input class="input" type="text" id="f-post-password" name="post_password"
                                    autocomplete="off"<?= $status === 'password' ? '' : ' disabled' ?>
                                    placeholder="<?= h(!$isNew && !empty($page['password_hash']) ? 'Unchanged' : '') ?>">
+                        </div>
+
+                        <?php // FOR MEMBERS: any member signed in, or one course's
+                              // (`Members\Access::mayRead()`). Revealed by
+                              // entry-form.js for that status alone, and disabled
+                              // while hidden, as the password box is. ?>
+                        <?php $membersCourse = (int) $val('members_course', (string) ($page['members_course_id'] ?? '')); ?>
+                        <div class="field" data-members-field<?= $status === 'members' ? '' : ' hidden' ?>>
+                            <label class="label" for="f-members-course">For</label>
+                            <select class="select" id="f-members-course" name="members_course"<?= $status === 'members' ? '' : ' disabled' ?>>
+                                <option value="">Any member signed in</option>
+                                <?php foreach (\Cms\Content\Courses::all() as $membersFor): ?>
+                                    <option value="<?= (int) $membersFor['id'] ?>"<?= $membersCourse === $membersFor['id'] ? ' selected' : '' ?>>Members of <?= h($membersFor['title']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
                         </div>
 
                         <?php // ── WHEN IT COMES OFF ────────────────────────────
@@ -506,10 +524,6 @@ ob_start();
       // documented degraded state, not a fault. Linked on the screens that
       // have a `[data-editor]` box and nowhere else. ?>
 <?= \Cms\Ui\Editor::iconTemplate() ?>
-<?php // BEFORE editor.js, which calls `Prompt.ask()`. Both are deferred, so
-      // they execute in document order and the global exists by the time the
-      // editor binds. ?>
-<script src="<?= h(\Cms\Helpers\Asset::admin('js/prompt.js')) ?>" defer></script>
 <script src="<?= h(\Cms\Helpers\Asset::admin('js/editor.js')) ?>" defer></script>
 <?php // AFTER editor.js, deferred too, so the editor has bound its box before
       // this reads the writing (`Ui\KeepWriting`). ?>

@@ -175,15 +175,15 @@ final class Calendar
         return $lines;
     }
 
-    /** Text as iCalendar keeps it: a backslash, a comma, a semicolon and a line break escaped. */
-    private static function text(string $s): string
+    /** Text as iCalendar keeps it: a backslash, a comma, a semicolon and a line break escaped. A booking's file too (`Bookings\Ics`). */
+    public static function text(string $s): string
     {
         $s = str_replace(["\r\n", "\r"], "\n", $s);
         return str_replace(['\\', ';', ',', "\n"], ['\\\\', '\\;', '\\,', '\\n'], $s);
     }
 
-    /** A line of more than 75 bytes folded, as RFC 5545 asks, never inside a character. */
-    private static function fold(string $line): string
+    /** A line of more than 75 bytes folded, as RFC 5545 asks, never inside a character. A booking's file too. */
+    public static function fold(string $line): string
     {
         if (strlen($line) <= 75) {
             return $line;

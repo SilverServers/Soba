@@ -804,6 +804,9 @@ body {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* A LINK THAT IS A BUTTON keeps the button's own colours in the panel: a
+   course's way in, where Add to basket stands (`partials/course-door.php`). */
+.entry-meta a.shop-btn { color: var(--ink-on-strong); text-decoration: none; }
 
 /* ── An owner's own fields ──────────────────────────────────────────────────
    The same fact panel, as a definition list: label and value side by side,
@@ -1992,6 +1995,90 @@ body {
 }
 .shop-add__unavailable { margin-top: var(--sp-4); }
 
+/* ── The Book form, on a bookable offering's page (`partials/book-form.php`) ─
+   ITS DAYS ARE LINKS, each a small tile of weekday and date in a row that
+   scrolls sideways on a phone rather than wrapping into a wall; the day shown
+   wears the accent's edge. ITS TIMES ARE THE FORM'S CHOICE, a tile each with
+   the places left, a full one shown faint and not offered. */
+.book { margin-top: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); }
+.book__days {
+  display: flex;
+  gap: var(--sp-2);
+  overflow-x: auto;
+  padding-bottom: var(--sp-1);
+}
+/* `.book` FIRST, over `.post-content a` (0,1,1), whose underline a tile is not. */
+.book .book__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+  min-width: 56px;
+  padding: var(--sp-2) var(--sp-3);
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+}
+.book .book__day:hover { color: var(--ink); background: var(--hover); }
+.book .book__day:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.book .book__day.is-current { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.book__weekday { font-size: var(--fs-xs); color: var(--ink-3); }
+.book__date { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.book__form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.book__times {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.book__times > legend { margin-bottom: var(--sp-2); padding: 0; }
+.book__time {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.book__time input { position: absolute; opacity: 0; pointer-events: none; }
+.book__time:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.book__time:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.book__time.is-full { cursor: default; opacity: 0.55; }
+.book__time-at { font-weight: var(--fw-medium); }
+.book__time-left { font-size: var(--fs-xs); color: var(--ink-3); }
+.book__party { max-width: 120px; }
+.book__help { margin: 0; font-size: var(--fs-sm); color: var(--ink-3); }
+.book__terms > summary { cursor: pointer; font-weight: var(--fw-medium); }
+.book__terms-text {
+  margin-top: var(--sp-2);
+  padding: var(--sp-3);
+  max-height: 240px;
+  overflow-y: auto;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+}
+.book__waiver { margin: 0; }
+
+/* ── A booking's own page (`booking.php`): its facts as label and value ───── */
+.booking__facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--sp-2) var(--sp-4);
+  margin: 0 0 var(--sp-4);
+}
+.booking__facts dt { font-size: var(--fs-sm); color: var(--ink-3); }
+.booking__facts dd { margin: 0; }
+.booking__calendar { margin: var(--sp-3) 0 0; }
+
 /* "Email me" under a sold-out size: the same row of controls as the basket
    form above it, led by the line that says what the address is for. The quiet
    button, because the basket's is the page's action. The address box is sized
@@ -2221,6 +2308,55 @@ textarea.shop-field__input { min-height: 0; padding: var(--sp-3); line-height: v
 .shop-account__note { color: var(--ink-2); font-size: var(--fs-sm); }
 .shop-account__places { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
 .shop-account__place-title { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); color: var(--ink-2); }
+
+/* ── A member's account: its menu ────────────────────────────────────────── */
+/* The account's own pages in one row, and the way out at its end. The page
+   being read is the one in ink and weight, not a colour of its own; on a
+   phone the row wraps, the sign-out after the links. */
+.account-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-5);
+  padding: 0 0 var(--sp-3);
+  border-bottom: 1px solid var(--border);
+}
+.account-nav__list { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.account-nav__link { color: var(--ink-2); text-decoration: none; }
+.account-nav__link:hover { color: var(--ink); text-decoration: underline; }
+.account-nav__link.is-current { color: var(--ink); font-weight: var(--fw-semi); }
+.account-nav__out { margin: 0; }
+/* The account's forms: one field to a row and the button after them, spaced
+   as the checkout's fields are, the button its own width. */
+.account-form { display: grid; gap: var(--sp-4); }
+.account-form > .shop-btn { justify-self: start; }
+.account-form > .shop-panel__title,
+.account-form > .shop-account__note { margin: 0; }
+/* A line between the account's panels, such as "New here?", kept off the
+   panel below it. */
+.shop-account > .shop-account__note { margin: 0 0 var(--sp-5); }
+
+/* ── A course's outline, and a lesson ────────────────────────────────────── */
+/* Modules as headings, lessons as a numbered list; a lesson this visitor may
+   not open is its title in the second ink, never a link; the one being read
+   is in weight. */
+.course-outline { margin: var(--sp-6) 0; }
+.course-outline__totals { color: var(--ink-2); font-size: var(--fs-sm); margin: 0 0 var(--sp-4); }
+.course-outline__module { margin: 0 0 var(--sp-5); }
+.course-outline__module-title { margin: 0 0 var(--sp-2); font-size: var(--fs-lg); }
+.course-outline__summary { margin: 0 0 var(--sp-2); color: var(--ink-2); }
+.course-outline__lessons { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-2); }
+.course-outline__lesson.is-locked { color: var(--ink-2); }
+.course-outline__lesson.is-current { font-weight: var(--fw-semi); }
+.course-outline__tag { margin-left: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }
+.course-outline__minutes { margin-left: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }
+.lesson__video { margin: 0 0 var(--sp-5); }
+.lesson__video iframe { max-width: 100%; }
+.lesson__files { margin: var(--sp-5) 0; }
+.lesson__steps { display: flex; justify-content: space-between; gap: var(--sp-4); margin: var(--sp-6) 0; }
+.lesson__next { margin-left: auto; }
 .site-header__cart {
   display: inline-flex;
   align-items: center;

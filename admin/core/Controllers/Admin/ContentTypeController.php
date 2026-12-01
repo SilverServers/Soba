@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Controllers\Admin;
 
 use Cms\Auth\Auth;
+use Cms\Content\Courses;
 use Cms\ContentType\ArchetypeDefaults;
 use Cms\ContentType\Children;
 use Cms\ContentType\CopyRules;
@@ -86,6 +87,13 @@ class ContentTypeController
         Auth::requireAuth();
         $user        = Auth::user();
         $contentType = $this->contentType;
+
+        // A COURSE AUTHOR'S LIST is the courses they are credited on, and only
+        // those (`Content\Credits`): no filters, months or counts of the rest.
+        if (Auth::isCourseAuthor()) {
+            $this->creditedList();
+            return;
+        }
 
         // Authors see only their own posts; editors and admins see all.
         $authorFilter = Auth::hasRole('editor') ? null : (int) $user['id'];
@@ -307,17 +315,21 @@ class ContentTypeController
         $rawSlug = self::sanitizeSlugInput($_POST['slug'] ?? '');
         $made    = ($_POST['slug_auto'] ?? '') === '1';
         $title   = $this->titleFrom($_POST);
+        // A LESSON'S ADDRESS IS UNIQUE WITHIN ITS COURSE (`Content\Courses`).
+        $scope   = Courses::scopeFor((string) $contentType['key'], is_scalar($_POST['parent_id'] ?? null) ? (int) $_POST['parent_id'] : null);
         $slug    = $rawSlug !== '' && !$made ? $rawSlug
-            : Post::generateSlug($this->slugMade($meta, $_POST, null, $title) ?? ($rawSlug !== '' ? $rawSlug : $title));
+            : Post::generateSlug($this->slugMade($meta, $_POST, null, $title) ?? ($rawSlug !== '' ? $rawSlug : $title), null, '', $scope);
 
         $id = Post::create([
             'post_type'         => $contentType['key'],
             'title'             => $title,
             'slug'              => $slug,
+            'slug_scope'        => $scope,
             'content'           => in_array('content', $contentType['supports'], true)
                                      ? ($_POST['content'] ?? '') : '',
             'status'            => $status,
             'password_hash'     => $passwordHash,
+            'members_course_id' => \Cms\Members\Access::formCourse($_POST, $status),
             'featured_image_id' => !empty($_POST['featured_image_id']) ? (int) $_POST['featured_image_id'] : null,
             'published_at'      => $publishedAt,
             'unpublish_at'      => self::unpublishAtFrom(null),
@@ -338,6 +350,7 @@ class ContentTypeController
         $this->numberInPatterns($id, trim((string) ($_POST['title'] ?? '')) === '', !($rawSlug !== '' && !$made), $meta, $_POST, $title, '');
 
         self::saveParent($id, $contentType);
+        Courses::rescope($id);
         self::saveAuthor($id, (string) $this->contentType['key']);
 
         Meta::saveFields($id, $contentType['fields'], $_POST);
@@ -446,6 +459,15 @@ class ContentTypeController
 
         [$errors, $sanitizedMeta] = $this->validateAndSanitize($_POST, (int) $vars['id'], (string) $post['lang']);
 
+        // WHO IS CREDITED ON A COURSE, an administrator's alone, where the
+        // panel was drawn (`Content\Credits`): checked with the rest, so a
+        // refused share saves nothing and keeps what was typed.
+        $credits = Auth::hasRole('admin') && !empty($_POST['credits_panel']) && Courses::isCourseType((string) $contentType['key'])
+            ? \Cms\Content\Credits::fromPost($_POST, (int) $vars['id']) : null;
+        if ($credits !== null) {
+            $errors = [...$errors, ...$credits['problems']];
+        }
+
         if (!empty($errors)) {
             $meta            = Meta::getAll((int) $vars['id']);
             $cptTaxonomies   = $this->taxonomies;
@@ -471,9 +493,10 @@ class ContentTypeController
         // has one, else from the title; a title left blank is its pattern's.
         $rawSlug = self::sanitizeSlugInput($_POST['slug'] ?? '');
         $title   = $this->titleFrom($_POST);
+        $scope   = Courses::scopeFor((string) $contentType['key'], is_scalar($_POST['parent_id'] ?? null) ? (int) $_POST['parent_id'] : (int) ($post['parent_id'] ?? 0));
         $slug    = $rawSlug !== ''
             ? $rawSlug
-            : Post::generateSlug($this->slugMade($sanitizedMeta, $_POST, (int) $vars['id'], $title) ?? $title, (int) $vars['id'], (string) $post['lang']);
+            : Post::generateSlug($this->slugMade($sanitizedMeta, $_POST, (int) $vars['id'], $title) ?? $title, (int) $vars['id'], (string) $post['lang'], $scope);
 
         // Capture what is about to be overwritten, so the edit is reversible.
         // Pruned once the save is known to have changed something (below).
@@ -483,10 +506,12 @@ class ContentTypeController
         Post::update((int) $vars['id'], [
             'title'             => $title,
             'slug'              => $slug,
+            'slug_scope'        => $scope,
             'content'           => in_array('content', $contentType['supports'], true)
                                      ? ($_POST['content'] ?? '') : '',
             'status'            => $status,
             'password_hash'     => $passwordHash,
+            'members_course_id' => \Cms\Members\Access::formCourse($_POST, $status),
             'featured_image_id' => !empty($_POST['featured_image_id']) ? (int) $_POST['featured_image_id'] : null,
             'published_at'      => $publishedAt,
             'unpublish_at'      => self::unpublishAtFrom($post),
@@ -508,7 +533,7 @@ class ContentTypeController
         // whose type has no pages (`Registry::hasPages()`): it had no address.
         $publicSlug = (string) Registry::publicSlug((string) $this->contentType['key']);
         if ($publicSlug !== '' && $slug !== (string) $post['slug']
-            && in_array((string) $post['status'], ['published', 'password'], true)
+            && in_array((string) $post['status'], ['published', 'password', 'members'], true)
             && !Post::isScheduled($post)) {
             // Under its language's prefix, for a translation (/fr/news/…).
             $in = (string) $post['lang'] !== '' ? '/' . $post['lang'] : '';
@@ -516,7 +541,11 @@ class ContentTypeController
         }
 
         self::saveParent((int) $vars['id'], $contentType);
+        Courses::rescope((int) $vars['id']);
         self::saveAuthor((int) $vars['id'], (string) $this->contentType['key']);
+        if ($credits !== null) {
+            \Cms\Content\Credits::set((int) $vars['id'], $credits['rows']);
+        }
 
         // COUNTS TYPED OVER ON THE PRODUCT are lines in its stock history:
         // read before the save and after it, and each that moved is one.
@@ -525,7 +554,7 @@ class ContentTypeController
         $sellsOriginal = \Cms\Content\Translation::sellsOriginal($post);
         $isProduct     = in_array('product', (array) ($contentType['archetypes'] ?? []), true) && !$sellsOriginal;
         $countsBefore  = $isProduct ? \Cms\Commerce\Stock::countsOf((int) $vars['id']) : [];
-        Meta::saveFields((int) $vars['id'], $sellsOriginal ? self::withoutProductFields($contentType['fields']) : $contentType['fields'], $_POST);
+        Meta::saveFields((int) $vars['id'], self::withoutPriceForCourseAuthor($sellsOriginal ? self::withoutProductFields($contentType['fields']) : $contentType['fields']), $_POST);
 
         // ── AND THE OPTIONS THIS PRODUCT IS SOLD IN ────────────────────────
         // THE MARKER, NOT THE ROWS, IS WHAT SAYS THE PANEL WAS THERE. A form
@@ -537,7 +566,9 @@ class ContentTypeController
         // owner deleted every one of them, on a save that reported success.
         // Keying on the marker, an empty list means empty and a missing panel
         // means leave it alone.
-        if (!empty($_POST['variations_panel']) && $isProduct) {
+        // A COURSE AUTHOR'S SAVE LEAVES THE OPTIONS AS THEY ARE: their prices
+        // are an administrator's, and the panel is not drawn for one.
+        if (!empty($_POST['variations_panel']) && $isProduct && !Auth::isCourseAuthor()) {
             $rows = $_POST['variations'] ?? [];
             \Cms\Commerce\Variation::sync(
                 (int) $vars['id'],
@@ -613,8 +644,12 @@ class ContentTypeController
     public function handleTrash(array $vars = []): void
     {
         Auth::requireAuth();
-        if ($this->entryFor($vars) === null) {
+        if (($post = $this->entryFor($vars)) === null) {
             return;
+        }
+        // A COURSE THAT HAS BEEN SOLD is archived, not trashed (`Courses::removalRefused()`).
+        if (($why = Courses::removalRefused($post) ?? \Cms\Bookings\Offering::removalRefused($post)) !== null) {
+            $this->refuseRemoval($post, 'trash', $why, '/' . $this->contentType['admin_slug']);
         }
         Post::trash((int) $vars['id']);
         header('Location: ' . ADMIN_URL . '/' . $this->contentType['admin_slug']);
@@ -645,6 +680,13 @@ class ContentTypeController
             || (string) $parent['post_type'] !== (string) $parentType['key'] || (string) $parent['status'] === 'trash') {
             self::rowAnswer(404, ['error' => 'There is no such ' . mb_strtolower((string) ($parentType['label_single'] ?? 'entry')) . ' for this to belong to.']);
         }
+        // ONLY UNDER AN ENTRY ITS WRITER MAY CHANGE (`Auth::canChange()`), as
+        // every other write asks: an author's lesson under someone else's
+        // module, or a Course author's under a course they are not credited on,
+        // is not theirs to add.
+        if (!Auth::canChange($parent)) {
+            self::rowAnswer(403, ['error' => 'Only someone who can change this ' . mb_strtolower((string) ($parentType['label_single'] ?? 'entry')) . ' can add to it.']);
+        }
 
         $_POST = Words::lineFeeds($_POST);
         $kept  = [];
@@ -663,7 +705,8 @@ class ContentTypeController
         $id    = Post::create([
             'post_type'  => $key,
             'title'      => $title,
-            'slug'       => Post::generateSlug($this->slugMade($sanitized, $data, null, $title) ?? $title, null, (string) $parent['lang']),
+            'slug'       => Post::generateSlug($this->slugMade($sanitized, $data, null, $title) ?? $title, null, (string) $parent['lang'], Courses::scopeFor($key, $parentId)),
+            'slug_scope' => Courses::scopeFor($key, $parentId),
             'lang'       => (string) $parent['lang'],
             'content'    => '',
             'status'     => Registry::defaultStatus($key),
@@ -678,7 +721,14 @@ class ContentTypeController
             }
         }
 
-        self::rowAnswer(200, ['data' => $this->rowFacts($id)]);
+        // ITS OWN PANELS, now that it has an id to hold them (a module's
+        // lessons): child-rows.js puts them in the row it added.
+        $panels = '';
+        $made   = Post::find($id);
+        foreach ($made !== null ? Children::forType($key) : [] as $grand) {
+            $panels .= \Cms\Ui\ChildRows::panel($made, $grand, (string) $this->contentType['label_single']);
+        }
+        self::rowAnswer(200, ['data' => $this->rowFacts($id) + ($panels !== '' ? ['children' => $panels] : [])]);
     }
 
     /**
@@ -745,6 +795,52 @@ class ContentTypeController
     }
 
     /** POST /admin/{type}/{id}/row/trash — a row's Trash: to the trash, as the list's own Trash does. */
+    /**
+     * POST /admin/{type}/{id}/move — a lesson moved to another module of its
+     * own course, from its row on the course's curriculum (`Content\Courses`):
+     * last there, its address kept unique within the course. Only a lesson,
+     * and only within its course.
+     */
+    public function handleMove(array $vars = []): void
+    {
+        Auth::requireAuth();
+        $post       = $this->rowEntry($vars);
+        $key        = (string) $this->contentType['key'];
+        $to         = is_scalar($_POST['parent_id'] ?? null) ? (int) $_POST['parent_id'] : 0;
+        $target     = $to > 0 ? Post::find($to) : null;
+        $moduleType = Registry::parentOf($key);
+        $course     = Courses::courseOf($post);
+        if (!Courses::isLessonType($key) || $moduleType === null || $target === null || $course === null
+            || (string) $target['post_type'] !== (string) $moduleType['key'] || (string) $target['status'] === 'trash'
+            || (int) ($target['parent_id'] ?? 0) !== (int) $course['id']) {
+            self::rowAnswer(409, ['error' => 'A lesson moves only to another module of its own course.']);
+        }
+        if ((int) ($post['parent_id'] ?? 0) !== $to) {
+            Post::setParent((int) $post['id'], $to);
+            Post::update((int) $post['id'], ['menu_order' => Post::nextPositionUnder($key, $to)]);
+            Courses::rescope((int) $post['id']);
+        }
+        self::rowAnswer(200, ['data' => $this->rowFacts((int) $post['id'])]);
+    }
+
+    /**
+     * The refusal said on the type's list, or its trash, as a bulk action's
+     * is (`entry_bulk_report`), and back there.
+     *
+     * @param array<string, mixed> $post
+     */
+    private function refuseRemoval(array $post, string $action, string $why, string $back): never
+    {
+        $_SESSION['entry_bulk_report'] = [
+            'type'    => (string) $this->contentType['key'],
+            'action'  => $action,
+            'done'    => 0,
+            'skipped' => [['title' => (string) $post['title'], 'reason' => $why]],
+        ];
+        header('Location: ' . ADMIN_URL . $back);
+        exit;
+    }
+
     public function handleRowTrash(array $vars = []): void
     {
         Auth::requireAuth();
@@ -865,7 +961,8 @@ class ContentTypeController
             $data['title'] = Patterns::fill(Patterns::titlePattern($key), $key, $values, $this->postedTerms($postData), $id) ?: $title;
         }
         if ($slugMade && Patterns::needsId(Patterns::slugPattern($key))) {
-            $data['slug'] = Post::generateSlug($this->slugMade($values, $postData, $id, $data['title'] ?? $title) ?? ($data['title'] ?? $title), $id, $lang);
+            $data['slug'] = Post::generateSlug($this->slugMade($values, $postData, $id, $data['title'] ?? $title) ?? ($data['title'] ?? $title), $id, $lang,
+                Courses::scopeFor($key, (int) (Post::find($id)['parent_id'] ?? 0)));
         }
         if ($data !== []) {
             Post::update($id, $data);
@@ -1001,12 +1098,14 @@ class ContentTypeController
         $newId = Post::create([
             'post_type'         => (string) $post['post_type'],
             'title'             => $title,
-            'slug'              => Post::generateSlug($title, null, $lang),
+            'slug'              => Post::generateSlug($title, null, $lang, (int) ($post['slug_scope'] ?? 0)),
+            'slug_scope'        => (int) ($post['slug_scope'] ?? 0),
             'lang'              => $lang,
             'content'           => (string) ($post['content'] ?? ''),
             'excerpt'           => $post['excerpt'] ?? null,
             'status'            => $same ? (string) $post['status'] : 'private',
             'password_hash'     => $same && (string) $post['status'] === 'password' ? ($post['password_hash'] ?? null) : null,
+            'members_course_id' => $same && (string) $post['status'] === 'members' ? ($post['members_course_id'] ?? null) : null,
             'featured_image_id' => $post['featured_image_id'] ?? null,
             'menu_order'        => (int) ($post['menu_order'] ?? 0),
             'author_id'         => (int) $user['id'],
@@ -1043,6 +1142,11 @@ class ContentTypeController
                 static fn (array $t): int => (int) $t['id'],
                 Term::forPosts([$id], [(string) $taxKey])[$id][(string) $taxKey] ?? []
             ));
+        }
+        // A COURSE COPIED TAKES ITS CURRICULUM: each module and lesson, in its
+        // order, the copy Private as its rules say (`Content\Courses`).
+        if (Courses::isCourseType((string) $post['post_type'])) {
+            Courses::copyCurriculum($post, $newId, (int) $user['id']);
         }
 
         header('Location: ' . ADMIN_URL . '/' . $this->contentType['admin_slug'] . '/' . $newId . '/edit', true, 303);
@@ -1081,6 +1185,21 @@ class ContentTypeController
      * @param list<array<string, mixed>> $fields
      * @return list<array<string, mixed>>
      */
+    /**
+     * WHAT A COURSE SELLS FOR IS NOT A COURSE AUTHOR'S (`Product::PRICE_KEYS`):
+     * their save writes every field but the price and the sale, which keep
+     * what is stored. Anyone else's writes them all.
+     *
+     * @param list<array<string, mixed>> $fields
+     * @return list<array<string, mixed>>
+     */
+    private static function withoutPriceForCourseAuthor(array $fields): array
+    {
+        return Auth::isCourseAuthor()
+            ? array_values(array_filter($fields, static fn (array $f): bool => !in_array((string) ($f['key'] ?? ''), \Cms\Commerce\Product::PRICE_KEYS, true)))
+            : $fields;
+    }
+
     private static function withoutProductFields(array $fields): array
     {
         return array_values(array_filter($fields, static fn (array $f): bool =>
@@ -1163,8 +1282,11 @@ class ContentTypeController
     public function handleDelete(array $vars = []): void
     {
         Auth::requireAuth();
-        if ($this->entryFor($vars) === null) {
+        if (($post = $this->entryFor($vars)) === null) {
             return;
+        }
+        if (($why = Courses::removalRefused($post) ?? \Cms\Bookings\Offering::removalRefused($post)) !== null) {
+            $this->refuseRemoval($post, 'delete', $why, '/' . $this->contentType['admin_slug'] . '/trash');
         }
         // revisions has no FK to posts (it spans posts and pages), so nothing
         // cascades for us — drop the history explicitly.
@@ -1268,6 +1390,9 @@ class ContentTypeController
                     $skipped[] = ['title' => (string) $post['title'], 'reason' => $reason];
                     continue;
                 }
+            } elseif (in_array($action, ['trash', 'delete'], true) && ($why = Courses::removalRefused($post) ?? \Cms\Bookings\Offering::removalRefused($post)) !== null) {
+                $skipped[] = ['title' => (string) $post['title'], 'reason' => $why];
+                continue;
             } elseif ($action === 'trash') {
                 Post::trash($id);
             } elseif ($action === 'restore') {
@@ -1331,7 +1456,7 @@ class ContentTypeController
             $terms[(string) $taxKey] = ['on' => $ints($in['on'] ?? []), 'keep' => $ints($in['keep'] ?? [])];
         }
 
-        $status = in_array($_POST['bulk_status'] ?? '', ['published', 'private', Post::SAMPLE], true)
+        $status = in_array($_POST['bulk_status'] ?? '', ['published', 'members', 'private', Post::SAMPLE], true)
             ? (string) $_POST['bulk_status'] : '';
 
         // Whoever the entry form shows its Author panel to chooses an author
@@ -1418,7 +1543,8 @@ class ContentTypeController
         if ($restatus) {
             // Leaving `password` drops the password, as the entry form does
             // (resolveStatusAndPassword() stores one only for that status).
-            Post::update($id, ['status' => $request['status']]
+            // Members, here, is any member: a course is chosen on the entry.
+            Post::update($id, ['status' => $request['status'], 'members_course_id' => null]
                 + ((string) $post['status'] === 'password' ? ['password_hash' => null] : []));
         }
 
@@ -1522,6 +1648,36 @@ class ContentTypeController
      *               when: string, filtering: bool,
      *               url: \Closure(array<string, mixed>=): string}
      */
+    /**
+     * A Course author's list of this type: the courses they are credited on,
+     * by title, each with its state, their share of its sales, and Edit; no
+     * filters, months, counts or bulk actions over courses that are not
+     * theirs, and no Add, Copy or Trash (`Auth\CourseAuthorDoor`).
+     */
+    private function creditedList(): void
+    {
+        $contentType = $this->contentType;
+        $userId      = (int) Auth::user()['id'];
+        $shares      = [];
+        $courses     = [];
+        foreach (\Cms\Content\Credits::coursesOf($userId) as $courseId) {
+            $course = Post::find($courseId);
+            if ($course !== null && (string) $course['post_type'] === (string) $contentType['key'] && (string) $course['status'] !== 'trash') {
+                $courses[] = $course;
+                foreach (\Cms\Content\Credits::forCourse($courseId) as $credit) {
+                    if ($credit['user_id'] === $userId) {
+                        $shares[$courseId] = $credit['share_bp'];
+                    }
+                }
+            }
+        }
+        usort($courses, static fn (array $a, array $b): int => strcasecmp((string) $a['title'], (string) $b['title']));
+
+        $pageTitle   = (string) $contentType['label'];
+        $currentPage = 'ct-' . $contentType['key'];
+        require ROOT_PATH . '/admin/templates/content-type/credited.php';
+    }
+
     private function listView(?int $authorOnly): array
     {
         $get = static fn (string $k): string => is_string($_GET[$k] ?? null) ? trim((string) $_GET[$k]) : '';
@@ -1703,7 +1859,7 @@ class ContentTypeController
      */
     private function resolveStatusAndPassword(array $postData, ?array $existing): array
     {
-        $allowed = ['published', 'password', 'private', Post::SAMPLE];
+        $allowed = ['published', 'password', 'members', 'private', Post::SAMPLE];
         $status  = in_array($postData['status'] ?? '', $allowed, true)
             ? $postData['status']
             : 'private';   // unrecognised fails towards NOT public — see PageController
@@ -2091,7 +2247,9 @@ class ContentTypeController
         // an existing entry's never moves, whatever is posted.
         $typed = self::sanitizeSlugInput((string) ($postData['slug'] ?? ''));
         $made  = $excludeId === null && ($postData['slug_auto'] ?? '') === '1';
-        if ($typed !== '' && !$made && ($owner = Post::slugOwner($typed, $excludeId, $lang)) !== null) {
+        $scope = Courses::scopeFor((string) $this->contentType['key'], is_scalar($postData['parent_id'] ?? null) ? (int) $postData['parent_id']
+            : ($excludeId !== null ? (int) (Post::find($excludeId)['parent_id'] ?? 0) : null));
+        if ($typed !== '' && !$made && ($owner = Post::slugOwner($typed, $excludeId, $lang, $scope)) !== null) {
             $ownerType = Registry::get((string) $owner['post_type']);
             $what      = $ownerType !== null ? strtolower((string) ($ownerType['label_single'] ?? $owner['post_type'])) : (string) $owner['post_type'];
             $errors[]  = (string) $owner['status'] === 'trash'
@@ -2137,11 +2295,16 @@ class ContentTypeController
         // A ROW ON ITS PARENT'S EDITOR posts its own columns alone, and every
         // other field is checked as it is kept (`$kept`, by key), so the row is
         // held to all that this type's own editor holds the entry to.
+        // WHAT A COURSE SELLS FOR IS NOT A COURSE AUTHOR'S (`Product::PRICE_KEYS`):
+        // its price and sale keep what is stored, whatever one posts.
+        $priceKept = Auth::isCourseAuthor() && $excludeId !== null ? \Cms\Commerce\Product::PRICE_KEYS : [];
         $sanitized = [];
         foreach ($this->contentType['fields'] as $field) {
-            $sanitized[$field['key']] = $kept !== null && array_key_exists((string) $field['key'], $kept)
-                ? $kept[$field['key']]
-                : FieldRenderer::sanitizeField($field, $postData);
+            $sanitized[$field['key']] = in_array((string) $field['key'], $priceKept, true)
+                ? Meta::get($excludeId, (string) $field['key'])
+                : ($kept !== null && array_key_exists((string) $field['key'], $kept)
+                    ? $kept[$field['key']]
+                    : FieldRenderer::sanitizeField($field, $postData));
         }
         $shown = self::logicValues($this->contentType['fields'], $sanitized, $this->taxonomies, $postData);
 
@@ -2159,6 +2322,17 @@ class ContentTypeController
             if ($error !== null) {
                 $errors[] = $error;
             }
+        }
+
+        // A PICTURE WITH NO ALT TEXT, while the site asks for it on every one
+        // (`Media\AltText`): in the text and as the featured image, as posted;
+        // a field's above, and an option's with its SKU below.
+        if (in_array('content', (array) $this->contentType['supports'], true) && is_string($postData['content'] ?? null)) {
+            array_push($errors, ...\Cms\Media\AltText::htmlProblems($postData['content'], 'the text'));
+        }
+        if (is_scalar($postData['featured_image_id'] ?? null)
+            && ($problem = \Cms\Media\AltText::pictureProblem((int) $postData['featured_image_id'], 'The featured image')) !== null) {
+            $errors[] = $problem;
         }
 
         $this->madeTitle = '';
@@ -2183,6 +2357,12 @@ class ContentTypeController
                 (string) ($sanitized[\Cms\Commerce\Product::SKU] ?? ''), $rows, $excludeId
             ) as $problem) {
                 $errors[] = $problem;
+            }
+            foreach ($rows as $row) {
+                $option = is_array($row) ? trim((string) ($row['label'] ?? '')) : '';
+                if ($option !== '' && ($problem = \Cms\Media\AltText::pictureProblem((int) ($row['image_id'] ?? 0), 'The picture of the option “' . $option . '”')) !== null) {
+                    $errors[] = $problem;
+                }
             }
         }
 

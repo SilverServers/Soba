@@ -182,12 +182,23 @@ class TermController
         if ($page > 1) {
             $tokens['page_num'] = \Cms\Site\Words::of('page_n', ['n' => $page]);
         }
+        $title = Head::buildTitle(Head::titlePattern('term'), $tokens);
+
+        // ITS OWN SEARCH TITLE ON ITS FIRST PAGE (`Term::SEO_TITLE`), a pattern
+        // of its own typed on the term's screen, in the site's own language,
+        // and so in its sharing tags. A later page keeps the pattern, which
+        // says its page, and so does its page in the second language.
+        $own = $page === 1 && \Cms\Site\Language::current() === \Cms\Site\Language::own()
+            ? trim((string) (Term::meta((int) $term['id'])[Term::SEO_TITLE] ?? '')) : '';
+        if ($own !== '') {
+            $title = Head::buildTitle($own, $tokens);
+        }
 
         // Edit this term, for a signed-in editor (`Site\EditBar`).
         \Cms\Site\EditBar::forTerm($term + ['taxonomy_key' => $this->taxonomyKey]);
 
         Head::set([
-            'title'       => Head::buildTitle(Head::titlePattern('term'), $tokens),
+            'title'       => $title,
             'description' => (string) ($term['description'] ?? ''),
             'canonical'   => $paged['canonical'],
             // A translated taxonomy's term page is in both languages, when it
@@ -199,8 +210,10 @@ class TermController
             'og_type'     => 'website',
             // AN EMPTY ARCHIVE IS NOT WORTH INDEXING. A term nobody has used
             // yet is a page with a heading and nothing under it, and a site
-            // that ships fifty of those is fifty thin pages in an index.
-            'robots'      => $total === 0 ? 'noindex, follow' : '',
+            // that ships fifty of those is fifty thin pages in an index. One
+            // with entries asks for nothing of its own, and says what every
+            // page does.
+            'robots'      => $total === 0 ? 'noindex, follow' : null,
             'schema_json' => Schema::encode($graph),
             'feeds'       => array_values((array) ($taxonomy['content_types'] ?? [])),
         ]);
@@ -226,7 +239,7 @@ class TermController
                 'perPage'     => $perPage,
                 'total'       => $total,
                 'totalPages'  => $totalPages,
-                'title'       => Head::buildTitle(Head::titlePattern('term'), $tokens),
+                'title'       => $title,
                 'description' => (string) ($term['description'] ?? ''),
                 'canonical'   => $paged['canonical'],
                 'prev'        => $paged['prev'],

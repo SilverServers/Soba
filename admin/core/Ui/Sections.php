@@ -117,16 +117,37 @@ final class Sections
             // HOW MANY A PUBLIC LIST SHOWS. Rows of a list; no other
             // section wears it.
             'reading'         => 'table-list',
+            // WHO MAY MAKE AN ACCOUNT on the public site (`Members\Member::open()`).
+            'membership'      => 'user-plus',
+            // WHAT A PICTURE NEEDS before it is kept or placed (`Media\AltText`).
+            'media-settings'  => 'image',
             'assistant'       => 'comment',
             'sender'          => 'user',
             'sending-server'  => 'tower-broadcast',
             // A test sent through a form, to see it arrive.
             'test-submissions' => 'paper-plane',
             'test-email'       => 'paper-plane',
+            // WHAT EACH EMAIL SAYS (`Mail\Emails`): its group's mark on
+            // Settings → Email, and its own screen's four sections.
+            'emails-shop'      => 'box-open',
+            'emails-members'   => 'user-solid',
+            'emails-courses'   => 'layer-group',
+            'emails-bookings'  => 'calendar-plus',
+            'email-wording'    => 'pen',
+            'email-words'      => 'tags',
+            'email-preview'    => 'window-restore',
+            'email-test'       => 'paper-plane',
+            // WHO IS CREDITED ON A COURSE (`Content\Credits`), and their share on Sales by person.
+            'credits'          => 'user-group',
+            'sales-share'      => 'user-group',
+            // SENDING, AND ITS PAUSE (Do not send).
+            'mail-sending'     => 'pause',
             'homepage'        => 'window-maximize',
             'sharing-image'   => 'image',
             // A pattern is a template for a line of text.
             'title-patterns'  => 'quote-left',
+            // EACH TYPE'S ARCHIVE in search results (`SEO\Archives`): a list's first page.
+            'archives'        => 'table-list',
             'organisation'    => 'user-group',
             'robots'          => 'shield-halved',
             // Settings → Business details.
@@ -299,6 +320,44 @@ final class Sections
             // marks for one thing.
             'order-items'     => 'box-open',
             'customer'        => 'user',
+            // A MEMBER'S COURSES (`Members\Access`), marked as the Course
+            // archetype is.
+            'courses'         => 'bookmark',
+            // ── Bookings → Schedule (`Bookings\Schedule`) ───────────────────
+            // A SEASON, a span of the calendar, filled; a CHANGE to its usual
+            // order, shuffled; a ONE-OFF TIME, pinned by hand. NOT `sun`,
+            // which reads as a cog at this size. On a season's form, its
+            // dates (the calendar's outline), its days and its times.
+            'seasons'          => 'calendar-solid',
+            'schedule-changes' => 'shuffle',
+            'one-off-times'    => 'thumbtack',
+            'season-dates'     => 'calendar',
+            'season-days'      => 'list-check',
+            'season-times'     => 'clock-solid',
+            // ── A booking (Bookings → Bookings) ─────────────────────────────
+            // THE BOOKING, as Bookings is marked; ITS STATUS, as an order's;
+            // MOVING IT, every way; and on New booking, the DAY (the calendar's
+            // outline) and the TIME, as a season's are.
+            'booking'          => 'calendar-plus',
+            'booking-status'   => 'sort',
+            'booking-move'     => 'up-down-left-right',
+            'booking-day'      => 'calendar',
+            'booking-time'     => 'clock-solid',
+            // ── The calendar (Bookings → Calendar) ──────────────────────────
+            // A DAY OR A TIME CLOSED, locked; WHAT WAITS ON STAFF, the bell a
+            // request's chip wears.
+            'day-closed'       => 'lock',
+            'needs-you'        => 'bell',
+            // ── Settings → Bookings ─────────────────────────────────────────
+            // HOW GROUPS FILL A TIME, people together; WHEN BOOKING CLOSES and
+            // how long a place is held, the glass running down; THE TERMS, words
+            // agreed to, quoted; THE WAIVER, its PDF.
+            'booking-groups'   => 'user-group',
+            'booking-online'   => 'hourglass',
+            'booking-terms'    => 'quote-right',
+            'booking-waiver'   => 'file-pdf',
+            // THE EMAILS BOOKINGS SEND ON THEIR OWN, marked as every section about an email is.
+            'booking-emails'   => 'envelope',
             // NOT `clock`, which is `received` — the timestamp on a form
             // submission. A history is a sequence of things that happened, and
             // `list-ol` is the ordered list that says so.
@@ -342,6 +401,8 @@ final class Sections
             'feed'            => 'share-from-square',
             // A WEBHOOK PASSES AN ORDER ON to another program as it moves.
             'webhooks'        => 'retweet',
+            // EACH ONE SENT, and each try of it (`Commerce\Webhooks::recent()`).
+            'deliveries'      => 'paper-plane',
             // A product sold in several forms. `clone` is one thing drawn
             // twice, which is exactly what a size run is — NOT `tags`, which is
             // one mark away from `tag` on Discount codes and would read as the

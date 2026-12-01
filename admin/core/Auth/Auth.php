@@ -516,8 +516,15 @@ class Auth
      * only role above that was administrator, which also hands over users,
      * security and settings. A shop manager is an editor who may also run the
      * shop; the shop's settings, users and security stay with administrators.
+     *
+     * ── A COURSE AUTHOR, BELOW THEM ALL ─────────────────────────────────────
+     * Sees and edits only the courses they are credited on, with their modules
+     * and lessons (`Content\Credits`), and reads their own share of their sales;
+     * nothing else, whatever another screen's own door would let a signed-in
+     * account do (`CourseAuthorDoor`). Below an author, so a screen any author
+     * may open is not theirs.
      */
-    public const ROLE_LEVELS = ['author' => 1, 'editor' => 2, 'shop_manager' => 3, 'admin' => 4];
+    public const ROLE_LEVELS = ['course_author' => 0, 'author' => 1, 'editor' => 2, 'shop_manager' => 3, 'admin' => 4];
 
     /**
      * Each role's mark beside its name, on the Users list and wherever a rule
@@ -530,6 +537,7 @@ class Auth
         'shop_manager' => 'box-open',
         'editor'       => 'pen-to-square',
         'author'       => 'pen',
+        'course_author' => 'layer-group',
     ];
 
     /** What each role is called, highest first — the Users screen's order. One list, read by every screen that names a role. */
@@ -538,7 +546,14 @@ class Auth
         'shop_manager' => 'Shop manager',
         'editor'       => 'Editor',
         'author'       => 'Author',
+        'course_author' => 'Course author',
     ];
+
+    /** Whether the signed-in account is a Course author (`ROLE_LEVELS`). */
+    public static function isCourseAuthor(): bool
+    {
+        return self::check() && (self::user()['role'] ?? '') === 'course_author';
+    }
 
     /**
      * THE SCREENS A SITE MAY GRANT BELOW ITS ADMINISTRATORS, by the name
@@ -574,7 +589,8 @@ class Auth
         $grants  = [];
         $refused = [];
         foreach ($listed as $role => $screens) {
-            if (!is_string($role) || !isset(self::ROLE_LEVELS[$role]) || $role === 'admin') {
+            // NOR A COURSE AUTHOR, whose door is their courses and their sales (`CourseAuthorDoor`).
+            if (!is_string($role) || !isset(self::ROLE_LEVELS[$role]) || $role === 'admin' || $role === 'course_author') {
                 $refused[] = '"' . $role . '" is not a role that can be granted a screen';
                 continue;
             }
@@ -713,6 +729,12 @@ class Auth
         }
         if (self::hasRole('editor')) {
             return true;
+        }
+        // A COURSE AUTHOR, the courses they are credited on and those
+        // courses' modules and lessons, whoever wrote them; nothing else,
+        // not even what they wrote themselves (`Content\Credits`).
+        if (self::isCourseAuthor()) {
+            return \Cms\Content\Credits::reaches($entry, (int) (self::user()['id'] ?? 0));
         }
         return (int) ($entry['author_id'] ?? 0) === (int) (self::user()['id'] ?? -1);
     }

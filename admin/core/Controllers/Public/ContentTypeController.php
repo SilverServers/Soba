@@ -195,6 +195,15 @@ class ContentTypeController
         }
         $title = Head::buildTitle(Head::titlePattern('archive'), $tokens);
 
+        // ITS OWN WORDS ON ITS FIRST PAGE (`SEO\Archives`): a title, as a
+        // pattern of its own, a description and a sharing image, in the site's
+        // own language. A later page keeps the pattern, which says its page.
+        $own = $page === 1 && \Cms\Site\Language::current() === \Cms\Site\Language::own()
+            ? \Cms\SEO\Archives::of((string) $this->contentTypeKey) : ['title' => '', 'description' => '', 'image' => ''];
+        if ($own['title'] !== '') {
+            $title = Head::buildTitle($own['title'], $tokens);
+        }
+
         // PAGE 1'S ADDRESS, and every page's from it. Each page names itself,
         // and its neighbours as `rel="prev"`/`"next"` — canonicalising page 2
         // to page 1 would tell a search engine the later pages are duplicates
@@ -226,6 +235,8 @@ class ContentTypeController
 
         Head::set([
             'title'       => $title,
+            'description' => $own['description'],
+            'og_image'    => Head::siteImage($own['image']),
             'canonical'   => $paged['canonical'],
             // A translated type's archive is in both languages; a later page, in its own.
             'alternates'  => $page === 1 && \Cms\Content\Translation::translates((string) $this->contentTypeKey)

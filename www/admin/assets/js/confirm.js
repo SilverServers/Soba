@@ -70,7 +70,14 @@
             if (!el) { return; }
             // The flag is what lets the second pass through, either way.
             el.setAttribute('data-confirmed', '');
-            if (el.tagName === 'FORM') { el.submit(); return; }
+            // A FORM WHOSE OWN SCRIPTS LISTEN FOR ITS SAVE (an editor:
+            // keep-writing.js takes a save for leaving only from its submit
+            // event) asks to be sent as a press of its button sends it,
+            // `data-confirm-request`; any other is sent as it stands.
+            if (el.tagName === 'FORM') {
+                if (el.hasAttribute('data-confirm-request') && el.requestSubmit) { el.requestSubmit(); } else { el.submit(); }
+                return;
+            }
             // A bare button: re-click it so the page's own handler runs, then
             // disarm. Leaving the flag set would make every later click on the
             // same control skip the dialog.
@@ -87,10 +94,15 @@
 
     function ask(el) {
         var d      = build();
-        var detail = el.getAttribute('data-confirm-detail') || '';
+        // {choice}: what the form's `[data-confirm-choice]` select has chosen,
+        // so a question names the course or the person picked in it.
+        var picked = el.querySelector ? el.querySelector('[data-confirm-choice]') : null;
+        var named  = picked && picked.selectedIndex >= 0 ? picked.options[picked.selectedIndex].textContent.trim() : '';
+        var fill   = function (s) { return (s || '').replace(/\{choice\}/g, named); };
+        var detail = fill(el.getAttribute('data-confirm-detail'));
         var body   = d.querySelector('[data-confirm-body]');
 
-        d.querySelector('[data-confirm-title]').textContent = el.getAttribute('data-confirm');
+        d.querySelector('[data-confirm-title]').textContent = fill(el.getAttribute('data-confirm'));
         body.textContent = detail;
         body.hidden = detail === '';
         d.querySelector('[data-confirm-go]').textContent =

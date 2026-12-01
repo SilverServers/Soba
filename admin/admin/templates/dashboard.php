@@ -43,6 +43,9 @@ use Cms\Ui\Status;
  * of everything below them.
  *
  * @var list<array<string, mixed>> $recentPosts
+ * @var list<array<string, mixed>> $coursePanel the courses most recently changed, with members and lessons; [] for none or no right to them
+ * @var list<array<string, mixed>>|null $memberPanel the newest members, or null when not shown
+ * @var list<array<string, mixed>>|null $salesPanel  the latest paid orders, or null when not shown
  * @var list<array<string, mixed>> $sitePanels  the site's panels this account sees
  * @var bool                       $ownPanels   whether the CMS's own are drawn
  * @var array<string, mixed>       $user
@@ -186,6 +189,72 @@ ob_start();
         </a>
         <?php endif; ?>
     </div>
+
+    <?php // ── COURSES, MEMBERS AND RECENT SALES ──────────────────────────────
+          // The CMS's own panels, as a site's are laid out: a third each, a
+          // half for two, the whole row for one; each row the thing itself. ?>
+    <?php $shownPanels = count(array_filter([$coursePanel !== [], $memberPanel !== null, $salesPanel !== null])); ?>
+    <?php if ($shownPanels > 0): ?>
+        <?php $panelWidth = [1 => '', 2 => ' dashboard-panel--half', 3 => ' dashboard-panel--third'][$shownPanels]; ?>
+        <div class="dashboard-panels" data-dashboard-panels>
+            <?php if ($coursePanel !== []): ?>
+                <section class="panel__section dashboard-panel<?= $panelWidth ?>" data-dashboard-courses>
+                    <div class="panel__heading"><h3>Courses</h3></div>
+                    <div class="list entry-list entry-list--read">
+                        <?php foreach ($coursePanel as $course): ?>
+                            <?php $courseType = \Cms\ContentType\Registry::get((string) $course['post_type']); ?>
+                            <div class="list__row" data-dashboard-course="<?= (int) $course['id'] ?>">
+                                <div class="entry-list__main">
+                                    <a class="list__row-link list__row-title" href="<?= h(Url::admin(trim((string) ($courseType['admin_slug'] ?? ''), '/') . '/' . (int) $course['id'] . '/edit')) ?>"><?= h((string) $course['title']) ?></a>
+                                    <div class="list__row-sub"><?= (int) $course['members'] ?> <?= (int) $course['members'] === 1 ? 'member' : 'members' ?> · <?= (int) $course['lessons'] ?> <?= (int) $course['lessons'] === 1 ? 'lesson' : 'lessons' ?></div>
+                                </div>
+                                <?= Status::render(Status::forEntry($course)) ?>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </section>
+            <?php endif; ?>
+            <?php if ($memberPanel !== null): ?>
+                <section class="panel__section dashboard-panel<?= $panelWidth ?>" data-dashboard-members>
+                    <div class="panel__heading"><h3>Newest members</h3></div>
+                    <?php if ($memberPanel === []): ?>
+                        <p class="form-help">No one has an account yet.</p>
+                    <?php else: ?>
+                        <div class="list entry-list entry-list--read">
+                            <?php foreach ($memberPanel as $member): ?>
+                                <div class="list__row" data-dashboard-member="<?= (int) $member['id'] ?>">
+                                    <div class="entry-list__main">
+                                        <a class="list__row-link list__row-title" href="<?= h(Url::admin('members/' . (int) $member['id'])) ?>"><?= h((string) $member['name'] !== '' ? (string) $member['name'] : (string) $member['email']) ?></a>
+                                        <div class="list__row-sub">Joined <?= h(Dates::short((string) $member['created_at'])) ?></div>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                </section>
+            <?php endif; ?>
+            <?php if ($salesPanel !== null): ?>
+                <section class="panel__section dashboard-panel<?= $panelWidth ?>" data-dashboard-recent-sales>
+                    <div class="panel__heading"><h3>Recent sales</h3></div>
+                    <?php if ($salesPanel === []): ?>
+                        <p class="form-help">No order has been paid yet.</p>
+                    <?php else: ?>
+                        <div class="list entry-list entry-list--read">
+                            <?php foreach ($salesPanel as $order): ?>
+                                <div class="list__row" data-dashboard-sale="<?= (int) $order['id'] ?>">
+                                    <div class="entry-list__main">
+                                        <a class="list__row-link list__row-title" href="<?= h(Url::admin('orders/' . (int) $order['id'])) ?>">#<?= (int) $order['id'] ?> · <?= h(trim((string) $order['billing_name']) !== '' ? (string) $order['billing_name'] : (string) $order['email']) ?></a>
+                                        <div class="list__row-sub"><?= h(Dates::short((string) $order['created_at'])) ?></div>
+                                    </div>
+                                    <div class="list__row-meta"><span><?= h(\Cms\Commerce\Money::format((int) $order['total'], (string) $order['currency'])) ?></span></div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                </section>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
 
     <?php // ── WHAT WAS I LAST DOING ───────────────────────────────────────── ?>
     <div class="panel__section">

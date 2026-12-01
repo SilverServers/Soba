@@ -398,10 +398,10 @@ class Media
         return \Cms\Media\Rename::to($id, $name);
     }
 
-    /** Where a file of this visibility lives. Private is never served directly. */
+    /** Where a file of this visibility lives. Private and members' files are never served directly. */
     public static function dirFor(string $visibility): string
     {
-        return PUBLIC_PATH . ($visibility === 'private' ? '/uploads/private' : '/uploads');
+        return PUBLIC_PATH . ($visibility !== 'public' ? '/uploads/private' : '/uploads');
     }
 
     /**
@@ -514,13 +514,16 @@ class Media
      * HTTP upload's temporary file, which only `move_uploaded_file()` may
      * move; anything else is copied.
      *
-     * @param array{folder_id?: ?int, visibility?: string, alt_text?: ?string,
+     * `uploaded_by` is the account that sent it (migration 162), from the media
+     * API; every other door leaves it unrecorded (`mayDelete()`).
+     *
+     * @param array{folder_id?: ?int, visibility?: string, alt_text?: ?string, uploaded_by?: ?int,
      *              created_at?: \DateTimeInterface|int|string|null, taken_at?: \DateTimeInterface|int|string|null} $opts
      */
     public static function store(string $path, string $originalName, array $opts = [], bool $uploaded = false): int
     {
         $facts      = self::admit($path);
-        $visibility = ($opts['visibility'] ?? 'public') === 'private' ? 'private' : 'public';
+        $visibility = in_array($opts['visibility'] ?? 'public', ['private', 'members'], true) ? (string) $opts['visibility'] : 'public';
         $dir        = self::dirFor($visibility);
 
         // ITS DATES, BEFORE ANYTHING IS PLACED: a date that is not one stops
@@ -567,6 +570,7 @@ class Media
                 'alt_text'      => $opts['alt_text'] ?? null,
                 'taken_at'      => $taken,
                 'created_at'    => $added,
+                'uploaded_by'   => $opts['uploaded_by'] ?? null,
             ]);
         } catch (\Throwable $e) {
             @unlink($dest);
@@ -647,12 +651,13 @@ class Media
         $stmt = $pdo->prepare(
             'INSERT INTO attachments
                 (filename, site_path, original_name, mime_type, file_size, width, height, folder_id, visibility, alt_text,
-                 taken_at, created_at, sizes)
+                 taken_at, created_at, sizes, uploaded_by)
              VALUES
                 (:filename, :site_path, :original_name, :mime_type, :file_size, :width, :height, :folder_id, :visibility, :alt_text,
-                 :taken_at, COALESCE(:created_at, CURRENT_TIMESTAMP), :sizes)'
+                 :taken_at, COALESCE(:created_at, CURRENT_TIMESTAMP), :sizes, :uploaded_by)'
         );
         $stmt->execute([
+            ':uploaded_by'   => isset($data['uploaded_by']) && (int) $data['uploaded_by'] > 0 ? (int) $data['uploaded_by'] : null,
             ':filename'      => $data['filename'],
             ':site_path'     => $data['site_path'] ?? null,
             ':sizes'         => ($data['sizes'] ?? []) !== [] ? json_encode($data['sizes'], JSON_UNESCAPED_SLASHES) : null,
@@ -736,6 +741,49 @@ class Media
             ':height'        => $newFile['height'] ?? null,
             ':id'            => $id,
         ]);
+    }
+
+    /**
+     * The name of the account that uploaded a file, as the Users list shows
+     * it, or '' when no one is recorded (`uploaded_by`, migration 162).
+     *
+     * @param array<string, mixed> $attachment
+     */
+    public static function uploaderName(array $attachment): string
+    {
+        static $names = [];
+        $id = (int) ($attachment['uploaded_by'] ?? 0);
+        if ($id <= 0) {
+            return '';
+        }
+        if (!array_key_exists($id, $names)) {
+            $user       = User::find($id);
+            $names[$id] = $user !== null ? User::displayName($user) : '';
+        }
+
+        return $names[$id];
+    }
+
+    /** What an account that may not delete a file is told (`mayDelete()`). */
+    public const NOT_YOURS = 'Only an editor, or whoever uploaded it, can delete this file.';
+
+    /**
+     * MAY THE SIGNED-IN ACCOUNT DELETE THIS FILE? An editor or above, any
+     * file; anyone else only a file they uploaded (`uploaded_by`, migration
+     * 162), so a file with no one recorded, from before it was kept or from
+     * an import, is an editor's. The media API's delete and the library's
+     * Delete ask this one rule.
+     *
+     * @param array<string, mixed> $attachment
+     */
+    public static function mayDelete(array $attachment): bool
+    {
+        if (\Cms\Auth\Auth::hasRole('editor')) {
+            return true;
+        }
+        $mine = (int) (\Cms\Auth\Auth::user()['id'] ?? 0);
+
+        return $mine > 0 && (int) ($attachment['uploaded_by'] ?? 0) === $mine;
     }
 
     /**
@@ -870,13 +918,13 @@ class Media
     }
 
     /**
-     * A row's address after the site's own: `/files/{id}` for a private file,
-     * a file the site already had at its own (`/img/blog/x.jpg`, each part
-     * encoded), else its place in uploads/.
+     * A row's address after the site's own: `/files/{id}` for a private or a
+     * members' file, a file the site already had at its own (`/img/blog/x.jpg`,
+     * each part encoded), else its place in uploads/.
      */
     public static function address(array $attachment): string
     {
-        if (($attachment['visibility'] ?? 'public') === 'private') {
+        if (($attachment['visibility'] ?? 'public') !== 'public') {
             return '/files/' . $attachment['id'];
         }
         if (self::isSiteFile($attachment)) {
@@ -990,7 +1038,7 @@ class Media
      */
     private static function getDirectory(string $visibility): string
     {
-        return $visibility === 'private'
+        return $visibility !== 'public'
             ? PUBLIC_PATH . '/uploads/private/'
             : PUBLIC_PATH . '/uploads/';
     }

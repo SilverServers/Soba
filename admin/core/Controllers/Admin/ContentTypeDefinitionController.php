@@ -84,6 +84,58 @@ class ContentTypeDefinitionController
      *
      * @param string[]|null $chosen
      */
+    /**
+     * A COURSE TYPE COMES WITH ITS MODULES AND ITS LESSONS (`Content\Courses`):
+     * two types made through the same path as any other, each the admin's to
+     * rename, change or delete on this screen, as any type is. Modules belong
+     * to the course and lessons to a module; neither has pages of its own, a
+     * lesson's address being its course's; each starts Published, a part of a
+     * course rather than a page of the site; and the course's editor shows its
+     * modules, each module's its lessons (`ContentType\Children`). A course
+     * type that already has a module type is left as it is.
+     *
+     * @param array<string, mixed> $course the validated form data
+     */
+    private function makeCurriculumTypes(int $courseId, array $course): void
+    {
+        $key = (string) $course['type_key'];
+        foreach (Registry::all() as $other) {
+            if ((string) ($other['parent_type'] ?? '') === $key && in_array('module', (array) ($other['archetypes'] ?? []), true)) {
+                return;
+            }
+        }
+        $single = trim((string) $course['singular_label']);
+        $made   = [];
+        foreach ([['module', 'module', 'modules', 'list-ol', $key], ['lesson', 'lesson', 'lessons', 'circle-play', null]] as [$archetype, $one, $many, $icon, $parent]) {
+            $typeKey = substr($key, 0, 50 - strlen($archetype) - 1) . '_' . $archetype;
+            for ($n = 2; ContentTypeDefinition::keyExists($typeKey) || Registry::get($typeKey) !== null; $n++) {
+                $typeKey = substr($key, 0, 50 - strlen($archetype) - 2 - strlen((string) $n)) . '_' . $archetype . $n;
+            }
+            $slugBase  = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($single . ' ' . $many)), '-');
+            $adminSlug = $slugBase;
+            for ($n = 2; ContentTypeDefinition::adminSlugExists($adminSlug) || in_array($adminSlug, \Cms\Ui\AdminMenu::ownSegments(), true); $n++) {
+                $adminSlug = $slugBase . '-' . $n;
+            }
+            $id = ContentTypeDefinition::create([
+                'type_key'       => $typeKey,
+                'plural_label'   => $single . ' ' . $many,
+                'singular_label' => $single . ' ' . $one,
+                'admin_slug'     => $adminSlug,
+                'public_slug'    => null,
+                'parent_type'    => $parent ?? $made['module'][1],
+                'menu_icon'      => $icon,
+                'supports'       => ArchetypeDefaults::getSupports($archetype),
+                'archetypes'     => [$archetype],
+                'is_active'      => 1,
+            ]);
+            ContentTypeDefinition::setDefaultStatus($id, 'published');
+            $this->applyArchetype($typeKey, $archetype, null);
+            $made[$archetype] = [$id, $typeKey];
+        }
+        ContentTypeDefinition::setChildren($courseId, [$made['module'][1] => ['columns' => ['title']]]);
+        ContentTypeDefinition::setChildren($made['module'][0], [$made['lesson'][1] => ['columns' => ['title', 'lesson_duration', 'lesson_free_preview']]]);
+    }
+
     private function applyArchetype(string $typeKey, string $archetype, ?array $chosen): void
     {
         $existing = FieldGroup::findArchetypeGroup($typeKey, $archetype);
@@ -206,6 +258,9 @@ class ContentTypeDefinitionController
         foreach ($data['archetypes'] ?? ['post'] as $archetype) {
             $this->applyArchetype($data['type_key'], $archetype, $chosen[$archetype] ?? null);
         }
+        if (in_array('course', $data['archetypes'] ?? [], true)) {
+            $this->makeCurriculumTypes($newId, $data);
+        }
 
         header('Location: ' . ADMIN_URL . '/content-types');
         exit;
@@ -321,6 +376,9 @@ class ContentTypeDefinitionController
         foreach ($removed as $archetype) {
             FieldGroup::forgetArchetype($typeKey, $archetype);
         }
+        if (in_array('course', $added, true)) {
+            $this->makeCurriculumTypes((int) $vars['id'], $data);
+        }
 
         $contentTypeDefinition = ContentTypeDefinition::find((int) $vars['id']);
         $formData              = [];
@@ -404,6 +462,9 @@ class ContentTypeDefinitionController
         if (empty($archetypes)) {
             $archetypes = ['post']; // default to post archetype
         }
+        // WHAT ONE BRINGS COMES WITH IT (`ArchetypeDefaults::BRINGS`): a
+        // bookable offering is sold per person, so it is a product too.
+        $archetypes = ArchetypeDefaults::withBrought($archetypes);
         // AN ANNOUNCEMENT IS ONLY THAT (`ArchetypeDefaults::ALONE`): it has no
         // page and is in no list, so a type cannot be one and a post or an
         // event as well. Refused by name rather than one of them dropped.
@@ -533,6 +594,12 @@ class ContentTypeDefinitionController
         if (!empty($typeKey) && !isset($errors['type_key'])) {
             if (ContentTypeDefinition::adminSlugExists($adminSlug, $excludeId)) {
                 $errors['admin_slug'] = 'Admin slug "' . htmlspecialchars($adminSlug) . '" is already in use.';
+            } elseif (in_array($adminSlug, \Cms\Ui\AdminMenu::ownSegments(), true)) {
+                // AN ADDRESS ONE OF THE ADMIN'S OWN SCREENS HAS, such as Members:
+                // the router keeps whichever was registered first, so the type
+                // or the screen would be lost (`Router::dispatch()`).
+                $errors['admin_slug'] = 'The admin address /admin/' . htmlspecialchars($adminSlug)
+                    . ' belongs to one of the admin\'s own screens. Choose another.';
             }
         }
 
@@ -692,9 +759,10 @@ class ContentTypeDefinitionController
             'is_active'      => $isActive,
             'per_page'         => $perPage,
             'first_page_extra' => $extra,
-            // THE STATUS A NEW ENTRY STARTS AT (migration 131): Published when
-            // chosen; anything else, a hand-made value included, Private.
-            'default_status'   => ($post['default_status'] ?? '') === 'published' ? 'published' : 'private',
+            // THE STATUS A NEW ENTRY STARTS AT (migration 131): Published or
+            // Members when chosen; anything else, a hand-made value included,
+            // Private.
+            'default_status'   => in_array($post['default_status'] ?? '', ['published', 'members'], true) ? (string) $post['default_status'] : 'private',
             'title_label'      => $titleLabel,
             'term_rules'       => $termRules,
             'copy'             => $copy,

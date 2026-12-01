@@ -446,6 +446,16 @@ class TermController
             }
         }
 
+        // ITS OWN SEARCH TITLE (`Term::SEO_TITLE`), from Search engines on the
+        // term's screen, drawn only for a taxonomy whose terms have pages: a
+        // save without it leaves what is kept as it is. Saved still saying the
+        // Term archives pattern, it is kept as none, and goes on following the
+        // pattern (`Head::ownTitle()`).
+        if (is_string($post['seo_title'] ?? null) && trim((string) ($taxonomy['public_slug'] ?? '')) !== '') {
+            $own = \Cms\SEO\Head::ownTitle($post['seo_title'], 'term');
+            $meta[Term::SEO_TITLE] = $own !== '' ? $own : null;
+        }
+
         $data = [
             'taxonomy_key' => $taxonomyKey,
             // RAW, NOT ESCAPED — every reader escapes at output. Storing escaped

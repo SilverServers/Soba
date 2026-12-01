@@ -19,6 +19,26 @@ class DashboardController
         $user = Auth::user();
         $pdo  = Database::getInstance();
 
+        // A COURSE AUTHOR'S DASHBOARD is theirs alone (`Auth\CourseAuthorDoor`):
+        // the courses they are credited on, most recently changed first, and
+        // their share of this month's sales. No other type's counts, entries,
+        // forms or panels.
+        if (Auth::isCourseAuthor()) {
+            $uid     = (int) $user['id'];
+            $courses = [];
+            foreach (\Cms\Content\Credits::coursesOf($uid) as $courseId) {
+                $course = \Cms\Models\Post::find($courseId);
+                if ($course !== null && (string) $course['status'] !== 'trash' && isset(Registry::all()[(string) $course['post_type']])) {
+                    $courses[] = $course;
+                }
+            }
+            usort($courses, static fn (array $a, array $b): int => strcmp((string) $b['updated_at'], (string) $a['updated_at']));
+            [$from, $to] = \Cms\Commerce\Reports::named('this-month');
+            $monthShare  = array_sum(array_column(\Cms\Commerce\CreditSales::rows($from, $to, $uid), 'share'));
+            require ROOT_PATH . '/admin/templates/dashboard-credited.php';
+            return;
+        }
+
         // Live entry counts per type. Trash is excluded — a card reading "12
         // News" that counts three deleted ones is a screen telling its owner
         // something untrue about their own site.
@@ -70,6 +90,34 @@ class DashboardController
              ORDER BY p.updated_at DESC
              LIMIT 8"
         )->fetchAll(PDO::FETCH_ASSOC);
+
+        // ── COURSES, MEMBERS AND RECENT SALES ───────────────────────────────
+        // The CMS's own panels, each for whoever may open what it lists: the
+        // courses most recently changed, with their members and lessons; the
+        // newest members; the latest paid orders.
+        $coursePanel = [];
+        $courseTypes = \Cms\Content\Courses::courseTypes();
+        if ($courseTypes !== [] && Auth::hasRole('editor')) {
+            $stmt = $pdo->prepare(
+                "SELECT id, title, post_type, status, slug, updated_at, published_at, unpublish_at
+                   FROM posts WHERE post_type IN (" . implode(',', array_fill(0, count($courseTypes), '?')) . ")
+                    AND status <> 'trash' AND (translation_of IS NULL OR translation_of = 0)
+               ORDER BY updated_at DESC, id DESC LIMIT 5");
+            $stmt->execute($courseTypes);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $course) {
+                $coursePanel[] = $course + [
+                    'members' => \Cms\Members\Access::countFor((int) $course['id']),
+                    'lessons' => array_sum(array_map(static fn (array $m): int => count($m['lessons']), \Cms\Content\Courses::curriculum($course))),
+                ];
+            }
+        }
+        $memberPanel = \Cms\Members\Member::inUse() && Auth::hasRole('shop_manager')
+            ? $pdo->query('SELECT id, name, email, created_at FROM members ORDER BY created_at DESC, id DESC LIMIT 5')->fetchAll(PDO::FETCH_ASSOC)
+            : null;
+        $salesPanel = \Cms\Helpers\Modules::enabled('commerce') && Registry::withArchetype('product') !== [] && Auth::hasRole('shop_manager')
+            ? $pdo->query("SELECT id, billing_name, email, total, currency, created_at FROM orders
+                            WHERE status IN ('processing', 'completed') ORDER BY created_at DESC, id DESC LIMIT 5")->fetchAll(PDO::FETCH_ASSOC)
+            : null;
 
         // A SITE'S OWN PANELS (`Site\DashboardPanels`), drawn first; and
         // whether the CMS's own are drawn after them or the site's are in

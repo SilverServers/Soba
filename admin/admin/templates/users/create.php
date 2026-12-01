@@ -66,6 +66,8 @@ $roleHints = [
     'shop_manager' => 'An editor who also runs the shop: orders and discount codes. Not the shop\'s settings.',
     'editor'       => 'Pages, all entries, files and revisions.',
     'author'       => 'Their own entries only. No pages, files or settings.',
+    // `Auth::canChange()` and `CourseAuthorDoor`: the courses `Content\Credits` names, and their own figures.
+    'course_author' => 'Only the courses an administrator credits them on, with their modules and lessons, and their own share of those courses\' sales.',
 ];
 
 $selectedRole = $old('role') !== '' ? $old('role') : 'author';

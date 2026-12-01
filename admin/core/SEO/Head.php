@@ -79,8 +79,12 @@ class Head
         }
 
         // 3. <meta name="robots">. A page shown through its share link
-        // (`Content\Share`) is not for search engines, whatever it says.
-        $robots = \Cms\Content\Share::shown() ? 'noindex, nofollow' : ($d['robots'] ?? 'index, follow');
+        // (`Content\Share`) is not for search engines, whatever it says. A
+        // page asking for none, or for an empty one, says `index, follow`: an
+        // empty tag tells a search engine nothing, and a site audit reads it
+        // as broken.
+        $asked  = trim((string) ($d['robots'] ?? ''));
+        $robots = \Cms\Content\Share::shown() ? 'noindex, nofollow' : ($asked !== '' ? $asked : 'index, follow');
         $html .= '<meta name="robots" content="' . htmlspecialchars($robots) . '">' . "\n";
 
         // 4. <link rel="canonical">

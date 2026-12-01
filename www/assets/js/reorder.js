@@ -281,6 +281,9 @@
         this._onEsc  = this._onEsc.bind(this);
         this._scrollStep = this._scrollStep.bind(this);
 
+        // A LIST WITH A REORDER ON IT says so, for `_draggableFrom()`: a list
+        // nested in one of its items is that inner list's, not this one's.
+        this.el.setAttribute('data-reorder-list', '');
         this.el.addEventListener('pointerdown', this._onDown);
         this._markHandles();
     }
@@ -312,7 +315,12 @@
      * target. With a `handle` selector, the press must have landed inside one.
      */
     Reorder.prototype._draggableFrom = function (target) {
-        if (this.handle && !target.closest(this.handle)) return null;
+        var handle = this.handle ? target.closest(this.handle) : null;
+        if (this.handle && !handle) return null;
+        // A PRESS BELONGS TO THE NEAREST LIST that has a Reorder on it: a grip
+        // of a list nested in one of this list's items (a course's lessons, in
+        // a module of its curriculum) drags that list's row, never this one's.
+        if ((handle || target).closest('[data-reorder-list]') !== this.el) return null;
         var items = this._items();
         for (var i = 0; i < items.length; i++) {
             if (items[i] === target || items[i].contains(target)) return items[i];

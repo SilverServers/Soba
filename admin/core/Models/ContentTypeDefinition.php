@@ -261,7 +261,7 @@ class ContentTypeDefinition
     {
         Database::getInstance()
             ->prepare('UPDATE content_types SET default_status = :s WHERE id = :id')
-            ->execute([':s' => $status === 'published' ? 'published' : null, ':id' => $id]);
+            ->execute([':s' => in_array($status, ['published', 'members'], true) ? $status : null, ':id' => $id]);
     }
 
     /**

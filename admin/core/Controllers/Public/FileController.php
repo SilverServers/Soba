@@ -32,12 +32,12 @@ class FileController
 
         $visibility = $attachment['visibility'] ?? 'public';
 
-        if ($visibility === 'private') {
-            if (!Auth::check()) {
-                http_response_code(403);
-                echo '403 Forbidden';
-                exit;
-            }
+        // PRIVATE: staff. FOR MEMBERS: staff, and members it is open to
+        // (`Members\Access::mayOpenFile()`).
+        if (!\Cms\Members\Access::mayOpenFile($attachment)) {
+            http_response_code(403);
+            echo '403 Forbidden';
+            exit;
         }
 
         $filePath = Media::getFilePath($attachment);
@@ -53,7 +53,7 @@ class FileController
         header('Content-Length: ' . filesize($filePath));
         header('Content-Disposition: inline; filename="' . addslashes($attachment['original_name']) . '"');
 
-        if ($visibility === 'private') {
+        if ($visibility !== 'public') {
             Cache::noStore(private: true);
         } else {
             Cache::publicFor(86400);

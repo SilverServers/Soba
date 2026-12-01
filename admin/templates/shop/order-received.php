@@ -27,10 +27,14 @@ use Cms\Models\Order;
  */
 $currency = (string) $order['currency'];
 
-/** Draw an address block, or nothing if there is not one. */
+/**
+ * Draw an address block: a delivery address only when there is one; a
+ * billing address always, with no street for a basket that was not
+ * delivered (`Checkout::asksStreet()`).
+ */
 $address = static function (array $order, string $prefix) use ($currency): void {
     $line1 = (string) $order[$prefix . '_line1'];
-    if ($line1 === '') {
+    if ($line1 === '' && $prefix === 'shipping') {
         return;
     }
     $parts = array_filter([
@@ -57,7 +61,28 @@ $address = static function (array $order, string $prefix) use ($currency): void 
         <?php endif; ?>
     </p>
 
-    <?php if (trim($instructions) !== ''): ?>
+    <?php if ((string) $order['payment_method'] === \Cms\Commerce\Stripe::ID): ?>
+        <?php // A CARD ORDER: paid once Stripe says so (`Commerce\Stripe`), and until
+              // then a way back to Stripe's page, except while Stripe is still
+              // confirming a payment made there, when it would be a second. ?>
+        <?php $cardPaid = in_array((string) $order['status'], Order::PAID, true) || (string) $order['status'] === 'refunded'; ?>
+        <section class="shop-panel shop-panel--instructions" data-card-payment="<?= $cardPaid ? 'paid' : ((string) $order['status'] === 'pending' ? 'unpaid' : 'closed') ?>">
+            <h2 class="shop-panel__title">Payment — <?= htmlspecialchars((string) $order['payment_method_title']) ?></h2><?php /* audit-ok: a label in front of the payment method's own name */ ?>
+            <?php if ($cardPaid): ?>
+                <p class="shop-instructions">Paid by card. Thank you.</p><?php /* audit-ok: the system describing the order's own state */ ?>
+            <?php elseif ((string) $order['status'] === 'pending'): ?>
+                <?php if (!empty($_GET['paid'])): ?>
+                    <p class="shop-instructions" data-card-confirming>Stripe is confirming your payment. This page shows it as paid once Stripe tells us, usually within a minute.</p><?php /* audit-ok: the system describing the order's own state */ ?>
+                <?php else: ?>
+                    <p class="shop-instructions"><?= !empty($_GET['cancelled']) ? 'The card payment was not finished, so this order is not paid yet.' : 'This order is not paid yet.' ?></p><?php /* audit-ok: the system describing the order's own state */ ?>
+                    <form class="shop-add" method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('order/' . (string) $order['order_key'] . '/pay')) ?>"><?php /* audit-ok: a route on this site */ ?>
+                        <?= \Cms\Security\Csrf::field() ?>
+                        <button type="submit" class="shop-btn" data-card-pay>Pay by card</button><?php /* audit-ok: the button naming what it does */ ?>
+                    </form>
+                <?php endif; ?>
+            <?php endif; ?>
+        </section>
+    <?php elseif (trim($instructions) !== ''): ?>
         <section class="shop-panel shop-panel--instructions">
             <h2 class="shop-panel__title">
                 How to pay — <?= htmlspecialchars((string) $order['payment_method_title']) ?><?php /* audit-ok: a label in front of the payment method's own name */ ?>
@@ -128,6 +153,26 @@ $address = static function (array $order, string $prefix) use ($currency): void 
             </div>
         </div>
     </section>
+
+    <?php // ITS BOOKINGS (`Bookings\Booking`), each where it stands and a link to
+          // its own page, where it is confirmed and added to a calendar. ?>
+    <?php $orderBookings = \Cms\Bookings\Booking::forOrder((int) $order['id']); ?>
+    <?php if ($orderBookings !== []): ?>
+        <section class="shop-panel" data-order-bookings>
+            <h2 class="shop-panel__title"><?= count($orderBookings) === 1 ? 'Your booking' : 'Your bookings' ?></h2><?php /* audit-ok: a section heading */ ?>
+            <ul class="shop-summary">
+                <?php foreach ($orderBookings as $ob): ?>
+                    <li class="shop-summary__row" data-order-booking="<?= htmlspecialchars((string) $ob['status']) ?>">
+                        <span class="shop-summary__name">
+                            <a class="shop__link" href="<?= htmlspecialchars(\Cms\Bookings\Booking::pageUrl($ob)) ?>"><?= htmlspecialchars((string) $ob['title']) ?>, <?= htmlspecialchars(\Cms\Bookings\Book::when(['day' => (string) $ob['day'], 'starts_at' => (string) $ob['starts_at']])) ?></a>
+                            <span class="u-text-muted">× <?= (int) $ob['party'] ?></span>
+                        </span>
+                        <span class="shop-summary__num"><?= htmlspecialchars(\Cms\Bookings\Booking::STATUSES[(string) $ob['status']] ?? (string) $ob['status']) ?></span>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        </section>
+    <?php endif; ?>
 
     <section class="shop-panel">
         <h2 class="shop-panel__title">Details</h2><?php /* audit-ok: a section heading */ ?>

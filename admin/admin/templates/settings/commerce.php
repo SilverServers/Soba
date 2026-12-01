@@ -604,6 +604,23 @@ $shopCountry = Countries::isValid($opt('commerce_country')) ? strtoupper($opt('c
                                 </label>
                             </div>
                             <p class="form-help"><?= h($default['description']) ?></p>
+                            <?php if ($id === \Cms\Commerce\Stripe::ID): ?>
+                                <?php // WHAT A CARD NEEDS, said where it is ticked: config.php's
+                                      // keys, and the webhook address Stripe is given. ?>
+                                <?php if (\Cms\Commerce\Stripe::ready()): ?>
+                                    <p class="form-help" data-stripe-state="ready">
+                                        Stripe, in <?= h(\Cms\Commerce\Stripe::mode()) ?> mode. In Stripe's dashboard, send the events
+                                        checkout.session.completed, checkout.session.async_payment_succeeded and charge.refunded
+                                        to <code><?= h(\Cms\Helpers\Url::page('webhooks/stripe')) ?></code>, and put that endpoint's
+                                        signing secret in config.php.
+                                    </p>
+                                <?php else: ?>
+                                    <p class="form-help" data-stripe-state="missing">
+                                        Not offered at the checkout until config.php names Stripe's keys:
+                                        <?= h(\Cms\Commerce\Stripe::problem() ?? "config.php has no stripe") ?>.
+                                    </p>
+                                <?php endif; ?>
+                            <?php endif; ?>
 
                             <?php // THE OVERRIDES ARE ALWAYS IN THE DOCUMENT,
                                   // never rendered conditionally on the tick.

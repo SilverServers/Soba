@@ -19,6 +19,14 @@ use PDO;
 class Term
 {
     /**
+     * A TERM'S OWN SEARCH TITLE, kept with its fields (`meta()`): a pattern,
+     * as an entry's `_seo_title` is, set under Search engines on the term's
+     * screen. A term with none follows Settings → SEO's Term archives pattern.
+     * No field takes the key, since a field's starts with a letter.
+     */
+    public const SEO_TITLE = '_seo_title';
+
+    /**
      * Return all terms for a taxonomy as a flat array, ordered by sort_order then name.
      * Used by list views, parent selectors, and the taxonomy field type.
      *

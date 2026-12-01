@@ -27,6 +27,9 @@ use Cms\Security\Csrf;
  * @var int                   $subtotal
  * @var array<string, array>  $methods    enabled payment methods
  * @var array<string, string> $countries
+ * @var string|null           $signInFor  a course in the basket while no member is signed in
+ * @var string                $signInAt   the sign-in page, back here after
+ * @var string|null           $joinAt     the page to make an account, when anyone may
  */
 
 /** A field's error message, or ''. */
@@ -136,10 +139,24 @@ $countryField = static function (string $key, bool $required, array $form, array
     <?php
 };
 ?>
+<?php $street = Checkout::asksStreet(); ?>
 <div class="shop">
     <h1 class="shop__title">Checkout</h1><?php /* audit-ok: the page's own name, which is also its address */ ?>
 
-    <?php if (isset($errors['cart'])): ?>
+    <?php if (($signInFor ?? null) !== null): ?>
+        <?php // A COURSE IS BOUGHT BY A MEMBER (`Members\Access`): asked
+              // before the form, so nobody types an address to be refused. ?>
+        <section class="shop-panel" data-checkout-sign-in>
+            <h2 class="shop-panel__title">Sign in to buy <?= htmlspecialchars((string) $signInFor) ?></h2><?php /* audit-ok: the system naming the step it asks for */ ?>
+            <p>A course is opened with an account, so it is bought signed in.<?= $joinAt !== null ? ' New here? Making an account takes a moment.' : '' ?></p><?php /* audit-ok: the system explaining its own rule */ ?>
+            <p class="shop-add">
+                <a class="shop-btn" href="<?= htmlspecialchars((string) $signInAt) ?>" data-checkout-sign-in-link>Sign in</a><?php /* audit-ok: a link naming the page it opens */ ?>
+                <?php if ($joinAt !== null): ?>
+                    <a class="shop__link" href="<?= htmlspecialchars((string) $joinAt) ?>" data-checkout-join-link>Make an account</a><?php /* audit-ok: a link naming the page it opens */ ?>
+                <?php endif; ?>
+            </p>
+        </section>
+    <?php elseif (isset($errors['cart'])): ?>
         <div class="<?= htmlspecialchars('cms-alert cms-alert--error') ?>"><?= htmlspecialchars($errors['cart']) ?></div>
         <p><a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/cart') ?>">Back to the basket</a></p>
     <?php elseif ($items === []): ?>
@@ -168,19 +185,23 @@ $countryField = static function (string $key, bool $required, array $form, array
                     <h2 class="shop-panel__title">Your details</h2><?php /* audit-ok: a section heading over the fields it names */ ?>
                     <div class="shop-fields">
                         <?php foreach (Checkout::FIELDS as $key => [$label, $required]): ?>
+                            <?php // NO STREET ADDRESS FOR A BASKET WITH NOTHING TO DELIVER (`Checkout::asksStreet()`). ?>
+                            <?php if (!$street && in_array($key, Checkout::STREET_FIELDS, true)) { continue; } ?>
                             <?php if ($key === 'billing_country'): ?>
                                 <?php $countryField($key, $required, $form, $errors, $countries); ?>
                             <?php elseif ($key === 'billing_region'): ?>
                                 <?php $regionField($key, true, $form, $errors); ?>
                             <?php else: ?>
-                                <?php $field($key, $label, $required, $form, $errors); ?>
+                                <?php // A TELEPHONE FOR A BOOKING (`Checkout::requires()`). ?>
+                                <?php $field($key, $label, Checkout::requires($key), $form, $errors); ?>
                             <?php endif; ?>
                         <?php endforeach; ?>
                     </div>
                 </section>
 
                 <section class="shop-panel">
-                    <h2 class="shop-panel__title">Delivery</h2><?php /* audit-ok: a section heading */ ?>
+                    <h2 class="shop-panel__title"><?= $street ? 'Delivery' : 'Notes' ?></h2><?php /* audit-ok: a section heading */ ?>
+                    <?php if ($street): ?>
                     <?php // DELIVERED OR COLLECTED, when the shop offers both and
                           // the basket has something to collect. Collected, the
                           // address below is still the customer's, for the
@@ -230,6 +251,7 @@ $countryField = static function (string $key, bool $required, array $form, array
                             <?php endif; ?>
                         <?php endforeach; ?>
                     </div>
+                    <?php endif; ?>
 
                     <div class="shop-field">
                         <label class="shop-field__label" for="co-note">Order notes</label><?php /* audit-ok: a section heading */ ?>
@@ -246,7 +268,7 @@ $countryField = static function (string $key, bool $required, array $form, array
                         <?php foreach ($items as $line): $p = $line['product']; ?>
                             <li class="shop-summary__row">
                                 <span class="shop-summary__name">
-                                    <?= htmlspecialchars($p['title']) ?>
+                                    <?= htmlspecialchars($p['title']) ?><?= ($line['time'] ?? null) !== null ? ' — ' . htmlspecialchars(\Cms\Bookings\Book::when($line['time'])) : '' ?>
                                     <span class="u-text-muted">× <?= (int) $line['quantity'] ?></span>
                                 </span>
                                 <span class="shop-summary__num"><?= htmlspecialchars(Money::format((int) $line['line_total'])) ?></span>

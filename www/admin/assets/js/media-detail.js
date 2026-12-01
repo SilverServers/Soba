@@ -158,9 +158,22 @@
         if (fileName) { fileName.value = stemOf(current.file); }
         var siteNote = q('[data-md-site]');
         if (siteNote) { siteNote.hidden = !site; }
+        // AN AUTHOR DELETES ONLY WHAT THEY UPLOADED (`Media::mayDelete()`): no
+        // Delete for anything else, and a line in its place says who may.
+        var mayDelete = current.can_delete !== false;
         Array.prototype.forEach.call(panel.querySelectorAll('[data-md-delete]'), function (b) {
-            b.hidden = (b.getAttribute('data-md-delete') === 'site') !== site;
+            b.hidden = (b.getAttribute('data-md-delete') === 'site') !== site || !mayDelete;
         });
+        var noDelete = q('[data-md-no-delete]');
+        if (noDelete) { noDelete.hidden = mayDelete; }
+
+        // WHO SENT IT, or that no one is recorded (migration 162).
+        var by = q('[data-md-uploader]');
+        if (by) {
+            by.textContent = current.uploader || 'Not recorded';
+            by.classList.toggle('kv-list__val--muted', !current.uploader);
+        }
+        usage();
         // A SECTION WITH NOTHING LEFT IN IT is not drawn: Filing, for such a
         // file in a library with no folders, would be a heading over nothing.
         var filing = q('[data-md-filing]');
@@ -170,6 +183,55 @@
 
         var msg = q('[data-md-msg]');
         if (msg) { msg.hidden = true; }
+    }
+
+    /* ── Where it is used ───────────────────────────────────────────────────
+       Asked as a file opens (`Media\Usage`, the media API's usage), the one
+       value the tile does not carry: finding it reads every page, entry and
+       setting, which is no price to pay for every tile on the page. Each place
+       is named, and a way in where this account may go; Delete's question
+       names them too, and Delete then says it was told (`used=1`), which the
+       API asks of a file in use. Until the answer comes, the question is the
+       template's own and Delete says nothing, so a file in use is refused
+       with its places named, and asked again. */
+    var askedFor = 0;     // the latest file asked about; an older answer is dropped
+    var DETAIL   = null;  // the template's own question detail
+
+    function usage() {
+        var cell = q('[data-md-used]');
+        var del  = q('[data-md-delete="file"]');
+        if (!cell || !current) { return; }
+        if (del) {
+            if (DETAIL === null) { DETAIL = del.getAttribute('data-confirm-detail') || ''; }
+            del.setAttribute('data-confirm-detail', DETAIL);
+            del.removeAttribute('data-md-told');
+        }
+        cell.textContent = 'Looking…';
+        cell.classList.add('kv-list__val--muted');
+        var id = current.id, mine = ++askedFor;
+
+        CMS.api('/api/v1/media/' + id + '/usage').then(function (data) {
+            if (mine !== askedFor || !current || current.id !== id) { return; }
+            var places = (data && data.places) || [];
+            cell.textContent = places.length ? '' : 'Nowhere';
+            cell.classList.toggle('kv-list__val--muted', places.length === 0);
+            places.forEach(function (p, i) {
+                if (i > 0) { cell.appendChild(doc.createTextNode(', ')); }
+                var name = doc.createElement(p.href ? 'a' : 'span');
+                if (p.href) { name.className = 'link'; name.href = p.href; }
+                name.textContent = p.name;
+                cell.appendChild(name);
+                cell.appendChild(doc.createTextNode(' (' + p.kind + ')'));
+            });
+            if (del) {
+                del.setAttribute('data-confirm-detail', places.length
+                    ? data.losing + '. It is removed from disk, and this cannot be undone.'
+                    : 'No page, entry, gallery, menu or setting uses it. It is removed from disk, and this cannot be undone.');
+                del.setAttribute('data-md-told', '1');
+            }
+        }).catch(function () {
+            if (mine === askedFor) { cell.textContent = 'Could not be looked up.'; }
+        });
     }
 
     /** A stored name without its extension: what the File name box holds. */
@@ -298,6 +360,14 @@
         var body = new FormData();
         body.append('title', q('[data-md-title]').value);
         var alt = q('[data-md-alt]');
+        // A PICTURE'S ALT TEXT LEFT EMPTY IS SAID HERE, before anything is
+        // sent, while the site asks for it on every picture; the server
+        // refuses it as well (`Media\AltText`).
+        if (alt && current.is_image && CMS.altRequired() && alt.value.trim() === '') {
+            say(CMS.ALT_NEEDED, true);
+            alt.focus();
+            return;
+        }
         if (alt && current.is_image) { body.append('alt_text', alt.value); }
         var folder = q('[data-md-folder]');
         if (folder) { body.append('folder_id', folder.value); }
@@ -413,10 +483,16 @@
         var btn = e.target.closest('[data-md-delete]');
         if (!btn || !current) { return; }
 
-        CMS.post('/api/v1/media/' + current.id + '/delete', new FormData())
+        // TOLD WHERE IT IS USED: the question named the places (`usage()`).
+        var body = new FormData();
+        if (btn.getAttribute('data-md-told') === '1') { body.append('used', '1'); }
+        CMS.post('/api/v1/media/' + current.id + '/delete', body)
             .then(function () { window.location.reload(); })
             .catch(function (err) {
                 say((err && err.message) ? err.message : 'Could not delete the file.', true);
+                // REFUSED FOR ITS PLACES, before they were known here: now they
+                // are, and Delete asks again naming them.
+                usage();
             });
     });
 }());

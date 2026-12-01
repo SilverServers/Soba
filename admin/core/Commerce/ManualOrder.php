@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace Cms\Commerce;
 
+use Cms\Content\Courses;
 use Cms\Database\Database;
+use Cms\Members\Access;
+use Cms\Members\Links;
+use Cms\Members\Member;
 use Cms\Models\Order;
+use Cms\Models\Post;
 use PDO;
 
 /**
@@ -124,6 +129,22 @@ final class ManualOrder
             $errors[] = 'The email address does not look like one.';
         }
 
+        // ── A COURSE IS OPENED WITH AN ACCOUNT (`Members\Access`): one of
+        // each, for the member with the order's address, or one made for it.
+        $courses = [];
+        foreach ($want as $value => $qty) {
+            $post = Post::find((int) explode(':', (string) $value)[0]);
+            if ($post !== null && Courses::isCourseType((string) $post['post_type'])) {
+                $courses[] = $choices[$value]['label'];
+                if ($qty > 1) {
+                    $errors[] = 'A course is bought once: one of ' . $choices[$value]['label'] . '.';
+                }
+            }
+        }
+        if ($courses !== [] && ($form['email'] ?? '') === '') {
+            $errors[] = 'The customer\'s email is required for ' . implode(' and ', $courses) . ': a course is opened with an account.';
+        }
+
         // ── HOW IT REACHES THEM ────────────────────────────────────────────
         // Posted to the address when anything on it is, unless collected; the
         // address is then required, and has to be one the shop delivers to.
@@ -155,7 +176,8 @@ final class ManualOrder
         // Any of the shop's ways of being paid, switched on at the checkout or
         // not: a customer on the telephone may pay as the checkout does not.
         $payment = (string) ($form['payment_method'] ?? '');
-        if (!isset(PaymentMethods::METHODS[$payment])) {
+        // NOT A CARD: it is paid on Stripe's page, by the customer (`Commerce\Stripe`).
+        if (!isset(PaymentMethods::METHODS[$payment]) || !PaymentMethods::isOffline($payment)) {
             $errors[] = 'Choose how the customer is paying.';
         }
         $status = $status === 'processing' ? 'processing' : 'pending';
@@ -204,6 +226,17 @@ final class ManualOrder
             $shipping = $rate === null ? 0 : Shipping::compute($subtotal, true, $rate['rate'], $rate['free_over']);
         }
 
+        // ── THE MEMBER A COURSE IS FOR: theirs by the address, or an account
+        // made as Members' Add a member makes one, the address theirs to prove.
+        $memberId = null;
+        $made     = false;
+        if ($courses !== []) {
+            $email  = Member::normal((string) $form['email']);
+            $member = Member::findByEmail($email);
+            $made   = $member === null;
+            $memberId = $member !== null ? (int) $member['id'] : Member::create((string) $form['billing_name'], $email, '');
+        }
+
         $fields = [
             'status'                => $status,
             'stock_reduced'         => 1,
@@ -215,6 +248,7 @@ final class ManualOrder
             'customer_note'         => (string) ($form['customer_note'] ?? ''),
             'tax_country'           => (string) ($place['country'] ?? ''),
             'tax_region'            => (string) ($place['region'] ?? ''),
+            'member_id'             => $memberId,
         ];
         foreach (Order::ADDRESS_FIELDS as $key) {
             if (str_starts_with($key, 'shipping_')) {
@@ -247,6 +281,17 @@ final class ManualOrder
             false,
             $by !== '' ? $by : 'Shop'
         );
+
+        // ITS COURSES OPENED, when it is paid already; else when it is.
+        if ($status === 'processing') {
+            Access::fromOrder($id, $by);
+        }
+        if ($made) {
+            $sent = $confirm && Links::sendFirstPassword((int) $memberId);
+            Order::addNote($id, 'A member account was made for ' . (string) $form['email']
+                . ($sent ? ', and they were emailed a link to choose a password.' : '; Members sends them a link to choose a password.'),
+                false, $by !== '' ? $by : 'Shop');
+        }
 
         // EMAILED WHEN ASKED AND THERE IS AN ADDRESS TO SEND IT TO: a customer
         // on the telephone may have none, and the order notes it only when it went.

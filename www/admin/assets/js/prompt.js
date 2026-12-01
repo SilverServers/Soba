@@ -37,6 +37,12 @@
  * takes `options` as `[[value, label], …]`, and a textarea `rows`. `help` is a
  * line under the control, for the thing the label cannot say in two words.
  *
+ * `required` as a sentence is a box that must be filled with more than spaces,
+ * and the sentence is what the browser says when it is not; `true` is the
+ * browser's own. `picture`, an address, is the picture the words are about,
+ * drawn small above its box (`CMS.describe()`'s, and the editor's alt text).
+ * The one-field shape takes both too, as `opts.required` and `opts.picture`.
+ *
  * A textarea with `file: {label, accept}` also takes a file: a button that chooses
  * one, or one dropped on the box, whose words become the box's. `wide: true` on
  * the ask is a dialog with room for a document, for that ask alone.
@@ -157,6 +163,32 @@
         resolve = null;
         if (dialog.open) { closing = true; dialog.close(); }
         if (fn) { fn(value); }
+    }
+
+    /**
+     * A BOX THAT MUST BE FILLED, in the caller's words (`required` a sentence:
+     * empty, or only spaces, is refused with it), or in the browser's (`true`).
+     * Set again on every ask, so a box the dialog keeps forgets the last one's.
+     */
+    function mustFill(el, required) {
+        el.required = !!required;
+        el.oninput = null;
+        el.setCustomValidity('');
+        if (typeof required !== 'string') { return; }
+        el.oninput = function () { el.setCustomValidity(el.value.trim() === '' ? required : ''); };
+        el.oninput();
+    }
+
+    /** The picture the words are about, small, in the library's own frame; gone if it cannot be drawn. */
+    function pictureFrame(address) {
+        var frame = document.createElement('div');
+        frame.className = 'media-picker__preview prompt-picture';
+        var img = document.createElement('img');
+        img.alt = '';
+        img.onerror = function () { if (frame.parentNode) { frame.parentNode.removeChild(frame); } };
+        img.src = address;
+        frame.appendChild(img);
+        return frame;
     }
 
     /**
@@ -287,11 +319,16 @@
         // stale control left behind from the previous ask is a value the caller
         // never asked for arriving in its result object.
         many.textContent = '';
+        Array.prototype.forEach.call(single.querySelectorAll('.prompt-picture'), function (old) {
+            single.removeChild(old);
+        });
+        mustFill(input, false);
 
         if (multi) {
             opts.fields.forEach(function (f, i) {
                 var wrap = document.createElement('div');
                 wrap.className = 'field';
+                if (f.picture) { wrap.appendChild(pictureFrame(f.picture)); }
 
                 var id = 'prompt-f-' + i;
                 var label = document.createElement('label');
@@ -329,7 +366,7 @@
                 el.id = id;
                 el.dataset.promptField = f.name;
                 el.value = f.value === undefined || f.value === null ? '' : String(f.value);
-                if (f.required) { el.required = true; }
+                mustFill(el, f.required);
                 wrap.appendChild(el);
                 if (f.file) { wrap.appendChild(fileRow(f.file, el)); }
 
@@ -345,6 +382,8 @@
             d.querySelector('[data-prompt-label]').textContent = opts.label || '';
             input.value = opts.value || '';
             input.placeholder = opts.placeholder || '';
+            if (opts.picture && !told) { single.insertBefore(pictureFrame(opts.picture), single.firstChild); }
+            mustFill(input, opts.required);
         }
 
         return new Promise(function (res) {

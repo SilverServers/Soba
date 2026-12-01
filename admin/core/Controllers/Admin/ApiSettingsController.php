@@ -28,8 +28,9 @@ class ApiSettingsController
     {
         Auth::requireRole('admin');
 
-        $keys     = ApiKeys::all();
-        $hooks    = Webhooks::all();
+        $keys       = ApiKeys::all();
+        $hooks      = Webhooks::all();
+        $deliveries = Webhooks::recent();
         $made     = $_SESSION[self::MADE] ?? null;
         $hookMade = $_SESSION[self::HOOK_MADE] ?? null;
         $problem  = $_SESSION['api_settings_problem'] ?? null;
