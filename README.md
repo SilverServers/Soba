@@ -351,4 +351,4 @@ It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; 
 
 Copyright (C) 2026 SilverServers. The third-party components above keep their own licences.
 
-The logo, with the rules for using it, is in Soba's brand kit at [sobacms.com/site/brand](https://sobacms.com/site/brand/).
+The logo, with the rules for using it, is in Soba's brand kit at [sobacms.com/brand](https://sobacms.com/brand).
