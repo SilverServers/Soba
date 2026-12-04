@@ -43,6 +43,8 @@ class ShopController
     public function cart(array $vars = []): void
     {
         $items    = Cart::items();
+        // THE BASKET'S RENTALS, as the page and a theme word them (`Rentals\Basket::summary()`), or null.
+        $rentals  = \Cms\Rentals\Basket::summary($items);
         // WHAT THE BASKET CHANGED AS IT WAS READ, said on the basket itself: a
         // time filled or closed, a size sold out, a line made smaller. Read
         // here, they were kept until a checkout emptied it, and a line that
@@ -72,19 +74,122 @@ class ShopController
         require Template::locate('base.php');
     }
 
+    /**
+     * The most lines one POST to `cart/add` puts in: each is checked against
+     * the database, so a form of a thousand lines is not a thousand reads.
+     */
+    private const MOST_LINES = 50;
+
+    /**
+     * POST /cart/add — one line, or several from one form.
+     *
+     * One line is `product_id`, `quantity` and, for a product with options,
+     * `variation_id`, as a product's page sends them. SEVERAL are
+     * `items[n][product_id]`, `items[n][quantity]` and `items[n][variation_id]`,
+     * beside those or instead of them, so a product's own form can carry its
+     * extras as tick boxes and one button adds them all. Each line is checked
+     * as one is (`line()`); a line with no product, an extra left unticked,
+     * or a quantity of 0 is skipped, not refused. One notice says what went
+     * in, and names each line that could not, and why.
+     */
     public function addToCart(array $vars = []): void
     {
         $this->requireCsrf();
 
-        $postId      = (int) ($_POST['product_id'] ?? 0);
-        $quantity    = (int) ($_POST['quantity'] ?? 1);
-        $variationId = (int) ($_POST['variation_id'] ?? 0);
+        $items = is_array($_POST['items'] ?? null) ? $_POST['items'] : null;
+        $lines = [];
+        // THE ONE LINE, AS IT ALWAYS WAS, when it is the form, or when a form
+        // with several names its product beside them.
+        if ($items === null || (int) ($_POST['product_id'] ?? 0) > 0) {
+            // A QUANTITY OF ZERO OR LESS ON AN "ADD" IS A MALFORMED REQUEST, not an
+            // instruction to remove. `Cart::add()` would treat a negative as a
+            // decrement, so a crafted POST could empty a basket from a product
+            // page; ask for at least one.
+            $lines[] = [(int) ($_POST['product_id'] ?? 0), max(1, (int) ($_POST['quantity'] ?? 1)), (int) ($_POST['variation_id'] ?? 0)];
+        }
+        $over = 0;
+        foreach ($items ?? [] as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $postId = (int) ($item['product_id'] ?? 0);
+            // NO QUANTITY IS ONE, as on the one line, so a tick box that sends
+            // the product is the whole of an extra. 0 or less is a line not
+            // chosen, never a decrement.
+            $quantity = array_key_exists('quantity', $item) ? (int) $item['quantity'] : 1;
+            if ($postId <= 0 || $quantity <= 0) {
+                continue;
+            }
+            if (count($lines) >= self::MOST_LINES) {
+                $over++;
+                continue;
+            }
+            $lines[] = [$postId, $quantity, (int) ($item['variation_id'] ?? 0)];
+        }
 
-        // A QUANTITY OF ZERO OR LESS ON AN "ADD" IS A MALFORMED REQUEST, not an
-        // instruction to remove. `Cart::add()` would treat a negative as a
-        // decrement, so a crafted POST could empty a basket from a product
-        // page; ask for at least one.
-        $quantity = max(1, $quantity);
+        // ONE LINE POSTED AS ONE: today's sentences, word for word.
+        if ($items === null) {
+            [$postId, $quantity, $variationId] = $lines[0];
+            $said = $this->line($postId, $quantity, $variationId, false);
+            $this->notice($said['text'], $said['tone']);
+            $this->back(BASE_URL . '/cart');
+        }
+
+        if ($lines === []) {
+            $this->notice('Choose something to add to your basket.', 'error');
+            $this->back(BASE_URL . '/cart');
+        }
+
+        // ── ONE NOTICE FOR THE LOT ────────────────────────────────────────
+        // What went in, by the first line's name and a count of the rest, and
+        // then each line that did not, by its name and why, in the form's
+        // order. A product the visitor cannot see is never named: it is
+        // counted, as private as it was on its own.
+        $added   = [];
+        $reasons = [];
+        $gone    = 0;
+        // EVERY LINE NOT ADDED ONE THEY CAN OPEN ALREADY, which is said as good news.
+        $allOpen = true;
+        foreach ($lines as [$postId, $quantity, $variationId]) {
+            $said = $this->line($postId, $quantity, $variationId, true);
+            if ($said['added'] !== '') {
+                $added[] = $said['added'];
+                continue;
+            }
+            $allOpen = $allOpen && $said['tone'] === 'success';
+            if ($said['gone']) {
+                $gone++;
+                $reasons['gone'] = '';
+                continue;
+            }
+            $reasons[$said['text']] = $said['text'];
+        }
+        if ($gone > 0) {
+            $reasons['gone'] = $gone === 1 ? 'One of the items chosen is no longer available.'
+                : $gone . ' of the items chosen are no longer available.';
+        }
+        if ($over > 0) {
+            $reasons['over'] = 'At most ' . self::MOST_LINES . ' items are added at once, so the rest were not.';
+        }
+        $first = $added === [] ? [] : [count($added) === 1
+            ? $added[0] . ' was added to your basket.'
+            : $added[0] . ' and ' . (count($added) - 1) . ' more were added to your basket.'];
+        $this->notice(implode(' ', array_merge($first, array_values($reasons))), $added !== [] || $allOpen ? 'success' : 'error');
+        $this->back(BASE_URL . '/cart');
+    }
+
+    /**
+     * One line into the basket, checked as every line is: what went in, by
+     * its name and option, or why it did not. `$named` says each refusal by
+     * the product's name, as a form of several lines needs; without it the
+     * sentences are the one line's, as a product's page has always had them.
+     *
+     * @return array{added: string, text: string, tone: string, gone: bool}
+     */
+    private function line(int $postId, int $quantity, int $variationId, bool $named): array
+    {
+        $no = static fn (string $text, string $tone = 'error'): array
+            => ['added' => '', 'text' => $text, 'tone' => $tone, 'gone' => false];
 
         $product = Product::find($postId);
         // ONLY WHAT A VISITOR CAN SEE IS SOLD. A product that is private, has
@@ -97,40 +202,53 @@ class ShopController
         }
 
         if ($product === null) {
-            $this->notice('That product is no longer available.', 'error');
-        } elseif ($row !== null && \Cms\Bookings\Offering::isType((string) $row['post_type'])) {
+            return ['added' => '', 'text' => 'That product is no longer available.', 'tone' => 'error', 'gone' => true];
+        }
+        $title = (string) $product['title'];
+        if ($row !== null && \Cms\Bookings\Offering::isType((string) $row['post_type'])) {
             // A BOOKABLE OFFERING IS BOOKED AT A TIME, on its page's Book form (`book()`).
-            $this->notice($product['title'] . ' is booked at one of its times: choose one on its page.', 'error');
-        } elseif (!empty($product['arranged'])) {
-            $this->notice($product['title'] . ' is not sold here: access to it is arranged with us.', 'error');
-        } elseif ($row !== null && \Cms\Content\Courses::isCourseType((string) $row['post_type']) && \Cms\Content\Courses::isFree($row)) {
+            return $no($title . ' is booked at one of its times: choose one on its page.');
+        }
+        if (!empty($product['arranged'])) {
+            return $no($title . ' is not sold here: access to it is arranged with us.');
+        }
+        if ($row !== null && \Cms\Content\Courses::isCourseType((string) $row['post_type']) && \Cms\Content\Courses::isFree($row)) {
             // A FREE COURSE IS TAKEN, NOT BOUGHT: one click on its page.
-            $this->notice($product['title'] . ' is free: start it from its page.', 'error');
-        } elseif ($row !== null && \Cms\Members\Access::has((int) \Cms\Members\Member::currentId(), \Cms\Content\Courses::accessId($row))) {
-            $this->notice('You can open ' . $product['title'] . ' already.', 'success');
-        } elseif (!$product['purchasable']) {
-            $this->notice($product['title'] . ' is out of stock.', 'error');
-        } elseif ($product['variations'] !== [] && $variationId <= 0) {
-            // ── A CHOICE THAT WAS NOT MADE IS NOT A DEFAULT ────────────────
-            // The select is `required`, so this is a hand-made POST or a
-            // browser that ignored it — and "one shirt" with no size is an
-            // order the shop cannot pack. Picking the first for them is worse
-            // than asking again.
-            $this->notice('Choose an option before adding this to your basket.', 'error');
-        } elseif (Cart::add($postId, $quantity, $variationId)) {
-            $chosen = '';
-            foreach ($product['variations'] as $v) {
-                if ((int) $v['id'] === $variationId) {
-                    $chosen = ' — ' . (string) $v['label'];
-                    break;
-                }
-            }
-            $this->notice($product['title'] . $chosen . ' was added to your basket.', 'success');
-        } else {
-            $this->notice('That product could not be added.', 'error');
+            return $no($title . ' is free: start it from its page.');
+        }
+        if ($row !== null && \Cms\Members\Access::has((int) \Cms\Members\Member::currentId(), \Cms\Content\Courses::accessId($row))) {
+            return $no('You can open ' . $title . ' already.', 'success');
+        }
+        if (!$product['purchasable']) {
+            return $no($title . ' is out of stock.');
         }
 
-        $this->back(BASE_URL . '/cart');
+        $chosen = null;
+        foreach ($product['variations'] as $v) {
+            if ((int) $v['id'] === $variationId) {
+                $chosen = $v;
+                break;
+            }
+        }
+        // ── A CHOICE THAT WAS NOT MADE IS NOT A DEFAULT ────────────────────
+        // The select is `required`, so this is a hand-made POST or a browser
+        // that ignored it — and "one shirt" with no size is an order the shop
+        // cannot pack. Picking the first for them is worse than asking again.
+        if ($product['variations'] !== [] && ($variationId <= 0 || ($named && $chosen === null))) {
+            return $no($named ? 'Choose an option for ' . $title . ' before adding it to your basket.'
+                : 'Choose an option before adding this to your basket.');
+        }
+        // A SOLD-OUT OPTION, by its name, where a line of several must say why.
+        if ($named && $chosen !== null && !\Cms\Commerce\Variation::isPurchasable($chosen)) {
+            return $no($title . ' — ' . (string) $chosen['label'] . ' is out of stock.');
+        }
+
+        if (!Cart::add($postId, $quantity, $variationId)) {
+            return $no($named ? $title . ' could not be added.' : 'That product could not be added.');
+        }
+        $name = $title . ($chosen !== null ? ' — ' . (string) $chosen['label'] : '');
+
+        return ['added' => $name, 'text' => $name . ' was added to your basket.', 'tone' => 'success', 'gone' => false];
     }
 
     /**
@@ -371,6 +489,12 @@ class ShopController
         $this->requireCsrf();
 
         $form   = Checkout::readForm($_POST);
+        // A BASKET WITH RENTALS IS PAID AS ITS RENTALS ASK (`Rentals\Checkout::method()`):
+        // a reservation request in person, the rest on Stripe's page. The page offers no choice.
+        $rentalMethod = \Cms\Rentals\Checkout::method(Cart::items());
+        if ($rentalMethod !== null) {
+            $form['payment_method'] = $rentalMethod;
+        }
 
         // "UPDATE THE TOTAL" — the form drawn again with the figures for the
         // address as it stands, nothing placed and nothing refused yet. What
@@ -420,6 +544,12 @@ class ShopController
             return;
         }
 
+        // ITS RENTALS' DOCUMENTS SIGNED AND KEPT AS PDFS, and a reservation
+        // request told to the renter and to staff (`Rentals\Checkout::afterOrder()`).
+        if ($rentalMethod !== null) {
+            \Cms\Rentals\Checkout::afterOrder($order, \Cms\Security\ClientIp::get());
+        }
+
         // ── A CARD IS PAID ON STRIPE'S PAGE (`Commerce\Stripe`) ─────────────
         // The order is placed, unpaid, and the customer is sent to pay it;
         // Stripe's webhook marks it paid. Stripe not answering leaves it on its
@@ -449,7 +579,7 @@ class ShopController
         if (!PaymentMethods::isOffline((string) $order['payment_method']) && (string) $order['status'] === 'pending') {
             // ITS PLACES HELD AGAIN FIRST, where a hold ran out (`Bookings\Lifecycle::holdAgain()`):
             // an order whose booking was let go, or whose time filled, is not paid for as it stands.
-            $why = \Cms\Bookings\Lifecycle::holdAgain((int) $order['id']);
+            $why = \Cms\Bookings\Lifecycle::holdAgain((int) $order['id']) ?? \Cms\Rentals\Lifecycle::holdAgain((int) $order['id']);
             if ($why !== null) {
                 $this->notice($why, 'error', false);
                 $this->redirect($back);
@@ -467,16 +597,22 @@ class ShopController
     private function renderCheckout(array $form, array $errors): void
     {
         $items     = Cart::items();
+        // THE BASKET'S RENTALS: the documents to sign, the delivery, the deposits
+        // and what happens next (`Rentals\Basket::summary()`), or null.
+        $rentals   = \Cms\Rentals\Basket::summary($items);
         $subtotal  = Cart::subtotal();
         // FOR THE ADDRESS ON THE FORM AND HOW IT IS GOT — delivered there, or
         // collected — or estimated for the shop's own place until the address
         // names a province (`Checkout::deliveryPlace()`).
         $totals    = Totals::forCart(Checkout::deliveryPlace($form), Checkout::method($form));
-        $methods   = PaymentMethods::enabled();
+        $methods   = PaymentMethods::enabled(Cart::hasDeliverable());
         $countries = Countries::ALL;
         // A COURSE IN THE BASKET AND NO MEMBER SIGNED IN: the page asks them
-        // to sign in or make an account first, and comes back here.
-        $signInFor = Checkout::accountNeeded();
+        // to sign in or make an account first, and comes back here; the course
+        // called what its type calls it ("An online workshop").
+        $needs      = Checkout::accountNeeded();
+        $signInFor  = $needs !== null ? (string) $needs['title'] : null;
+        $signInNoun = $needs !== null ? \Cms\Content\Courses::aNoun((string) $needs['post_type']) : null;
         $signInAt  = \Cms\Helpers\Url::page('account/sign-in') . '?next=' . rawurlencode('/checkout');
         $joinAt    = \Cms\Members\Member::open() ? \Cms\Helpers\Url::page('account/join') . '?next=' . rawurlencode('/checkout') : null;
 
@@ -544,7 +680,9 @@ class ShopController
         }
 
         $items       = Order::items((int) $order['id']);
-        $instructions = PaymentMethods::describe((string) $order['payment_method'])['instructions'];
+        $instructions = PaymentMethods::describe((string) $order['payment_method'], Order::delivers($order))['instructions'];
+        // ITS RENTALS: what happens next, the signed copies (`Rentals\Checkout::confirmation()`).
+        $rentals     = \Cms\Rentals\Checkout::confirmation($order);
 
         Head::set([
             'title'  => 'Order ' . Order::number($order) . ' — ' . $this->siteName(),
@@ -614,6 +752,81 @@ class ShopController
         }
 
         return $form;
+    }
+
+    /**
+     * POST /cart/rent — AN ITEM RENTED BY THE DAY, INTO THE BASKET FOR A SPAN
+     * (`Rentals\Basket::add()`): `item_id`, `pickup`, `return` and
+     * `quantity`; or, with neither day, for the basket's own span, so an
+     * attachment goes in beside its machine in one tap. Refused, back where
+     * it came from with what was sent and why, for the item's form to draw
+     * again (`Basket::keep()`); added, back with a notice naming the span.
+     */
+    public function rent(array $vars = []): void
+    {
+        $this->requireCsrf();
+        $itemId   = (int) ($_POST['item_id'] ?? 0);
+        $quantity = max(1, (int) ($_POST['quantity'] ?? 1));
+        $pickup   = trim((string) ($_POST['pickup'] ?? ''));
+        $return   = trim((string) ($_POST['return'] ?? ''));
+        if ($pickup === '' && $return === '' && ($span = \Cms\Rentals\Basket::span()) !== null) {
+            [$pickup, $return] = [$span['pickup'], $span['return']];
+        }
+        $item = \Cms\Rentals\Item::find($itemId);
+        $home = $item !== null ? $this->itemUrl($item) : \Cms\Helpers\Url::page('cart');
+        $why  = \Cms\Rentals\Basket::add($itemId, $pickup, $return, $quantity);
+        if ($why !== null) {
+            \Cms\Rentals\Basket::keep($itemId, ['pickup' => $pickup, 'return' => $return, 'quantity' => $quantity, 'error' => $why]);
+            $this->notice($why, 'error', false);
+            $this->back($home . '#rent');
+        }
+        $this->notice(($item['title'] ?? 'It') . ' was added to your ' . \Cms\Commerce\Words::basketInline() . ' for '
+            . \Cms\Rentals\Basket::spanWords($pickup, $return) . '.');
+        $this->back($home);
+    }
+
+    /**
+     * POST /cart/rent/dates — THE BASKET'S DATES CHANGED: every rental line to
+     * the new span; a line whose item is not free then in full stays as it
+     * was, named.
+     */
+    public function rentDates(array $vars = []): void
+    {
+        $this->requireCsrf();
+        $missed = \Cms\Rentals\Basket::changeDates(trim((string) ($_POST['pickup'] ?? '')), trim((string) ($_POST['return'] ?? '')));
+        if ($missed === []) {
+            $this->notice('Your dates were changed.');
+        } else {
+            $this->notice(implode(' ', $missed), 'error');
+        }
+        $this->back(\Cms\Helpers\Url::page('cart'));
+    }
+
+    /**
+     * GET /cart/rent/quote — WHAT A SPAN COMES TO, AS JSON (`Rentals\Basket::
+     * answer()`): `item`, `pickup`, `return` and `quantity` asked; the days,
+     * the fee and how it was made, the deposit and how many units are free
+     * answered, by the same rule the basket uses, for an item's page to show
+     * as the renter picks the days. How many, never which. Never kept by a cache.
+     */
+    public function quote(array $vars = []): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        Cache::noStore();
+        header('X-Robots-Tag: noindex');
+        $item = \Cms\Rentals\Item::find((int) ($_GET['item'] ?? 0));
+        echo json_encode(\Cms\Rentals\Basket::answer($item, trim((string) ($_GET['pickup'] ?? '')), trim((string) ($_GET['return'] ?? '')),
+            max(1, (int) ($_GET['quantity'] ?? 1))), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    /** An item's own page. @param array{id: int, slug: string, type: string} $item */
+    private function itemUrl(array $item): string
+    {
+        $stmt = \Cms\Database\Database::getInstance()->prepare('SELECT id, slug, lang FROM posts WHERE id = ?');
+        $stmt->execute([$item['id']]);
+        $post = $stmt->fetch(\PDO::FETCH_ASSOC) ?: ['slug' => $item['slug'], 'lang' => ''];
+
+        return \Cms\Helpers\Url::entry($post, (string) \Cms\ContentType\Registry::publicSlug($item['type']));
     }
 
     /**

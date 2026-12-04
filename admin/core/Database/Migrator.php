@@ -190,7 +190,21 @@ final class Migrator
     {
         $this->pdo->beginTransaction();
         try {
-            $this->pdo->exec($sql);
+            $statements = SqlScript::statements($sql);
+            // One statement at a time, each settled against the schema the
+            // ones before it left (`IfExists`): MySQL has no IF NOT EXISTS
+            // for a column or a key, so the server is never asked one.
+            foreach ($statements as $n => $statement) {
+                $statement = IfExists::settle($this->pdo, $statement);
+                if ($statement === null) {
+                    continue;
+                }
+                try {
+                    $this->pdo->exec($statement);
+                } catch (\PDOException $e) {
+                    throw new RuntimeException('its statement ' . ($n + 1) . ' of ' . count($statements) . ': ' . $e->getMessage(), 0, $e);
+                }
+            }
             // DDL makes MySQL commit implicitly, ending the transaction. Open
             // another so the record of the migration is written atomically.
             if (!$this->pdo->inTransaction()) {

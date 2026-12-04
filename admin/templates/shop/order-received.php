@@ -24,6 +24,8 @@ use Cms\Models\Order;
  * @var array<string, mixed>       $order
  * @var list<array<string, mixed>> $items
  * @var string                     $instructions
+ * @var list<array<string, mixed>> $rentals      the order's rentals: what happens next, the signed
+ *                                              copies (`Rentals\Checkout::confirmation()`)
  */
 $currency = (string) $order['currency'];
 
@@ -174,6 +176,29 @@ $address = static function (array $order, string $prefix) use ($currency): void 
         </section>
     <?php endif; ?>
 
+    <?php // ITS RENTALS (`Rentals\Checkout::confirmation()`): where each stands,
+          // what happens next with its dates, its signed copies as PDFs, and
+          // its own page, where the deposit is approved at pickup. ?>
+    <?php foreach (($rentals ?? []) as $rental): ?>
+        <section class="shop-panel" data-order-rental="<?= htmlspecialchars((string) $rental['status']) ?>">
+            <h2 class="shop-panel__title"><?= $rental['request'] ? 'Your reservation request' : 'Your rental' ?> #<?= (int) $rental['id'] ?> · <?= htmlspecialchars((string) $rental['status_words']) ?></h2><?php /* audit-ok: a section heading naming the rental and where it stands */ ?>
+            <ol class="rent-next" data-order-rental-next>
+                <?php foreach ($rental['next'] as $step): ?>
+                    <li><?= htmlspecialchars((string) $step) ?></li>
+                <?php endforeach; ?>
+            </ol>
+            <?php if ($rental['documents'] !== []): ?>
+                <p class="shop-field__label">Your signed copies</p><?php /* audit-ok: a label over the list it names */ ?>
+                <ul class="rent-docs" data-order-rental-documents>
+                    <?php foreach ($rental['documents'] as $signed): ?>
+                        <li><a class="shop__link" href="<?= htmlspecialchars((string) $signed['url']) ?>"><?= htmlspecialchars((string) $signed['title']) ?> (PDF)</a></li><?php /* audit-ok: a link naming the owner's own document */ ?>
+                    <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
+            <p><a class="shop__link" href="<?= htmlspecialchars((string) $rental['url']) ?>" data-order-rental-page>Your rental's page</a></p><?php /* audit-ok: a link naming the page it opens */ ?>
+        </section>
+    <?php endforeach; ?>
+
     <section class="shop-panel">
         <h2 class="shop-panel__title">Details</h2><?php /* audit-ok: a section heading */ ?>
         <div class="shop-addresses">
@@ -197,9 +222,10 @@ $address = static function (array $order, string $prefix) use ($currency): void 
                     <?php if ($how !== ''): ?><p class="u-text-muted u-text-sm"><?= htmlspecialchars($how) ?></p><?php endif; ?>
                     <?php $address($order, 'shipping'); ?>
                 </div>
-            <?php else: ?>
+            <?php elseif (Order::ships($order)): ?>
                 <?php // SAYING SO, rather than drawing the same address twice
-                      // or leaving a blank column that reads as missing data. ?>
+                      // or leaving a blank column that reads as missing data;
+                      // and nothing for an order with nothing to deliver. ?>
                 <div>
                     <h3 class="shop-address__title">Delivery</h3><?php /* audit-ok: a section heading */ ?>
                     <?php if ($how !== ''): ?><p class="u-text-muted u-text-sm"><?= htmlspecialchars($how) ?></p><?php endif; ?>

@@ -15,7 +15,7 @@ class User
 
     /**
      * What migration 002 seeds in place of a password. It is not a hash, so
-     * password_verify() refuses it: the account cannot sign in until
+     * Password::verify() refuses it: the account cannot sign in until
      * `issueFirstPassword()` gives it one.
      */
     public const NO_PASSWORD = '!first-sign-in';
@@ -205,7 +205,7 @@ class User
             ':username'      => $data['username'],
             ':display_name'  => self::cleanName($data['display_name'] ?? null),
             ':email'         => $data['email'],
-            ':password_hash' => password_hash($data['password'], PASSWORD_DEFAULT),
+            ':password_hash' => \Cms\Auth\Password::hash($data['password']),
             ':role'          => $role,
             ':must'          => $data['must_change_password'] ?? null,
             ':person'        => $person !== '' ? $person : null,
@@ -290,7 +290,7 @@ class User
               WHERE id = :id'
         );
         return $stmt->execute([
-            ':hash' => password_hash($newPassword, PASSWORD_DEFAULT),
+            ':hash' => \Cms\Auth\Password::hash($newPassword),
             ':must' => $mustChange,
             ':id'   => $id,
         ]);
@@ -404,7 +404,7 @@ class User
         $stmt->execute([':id' => $id]);
         $hash = $stmt->fetchColumn();
 
-        return $hash !== false && password_verify($password, $hash);
+        return $hash !== false && \Cms\Auth\Password::verify($password, $hash);
     }
 
     /**

@@ -680,9 +680,14 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
 .form-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 .form-card + .form-card { margin-top: var(--sp-4); }
+/* What paints a form card's edge follows its corners: its first section or
+   title at the top, its last section at the bottom. */
+/* (The first one shown, not :first-child: a form card that is a <form> starts with hidden inputs.) */
+.form-card > :is(.form-card__section, .form-card__title):not(:not([type="hidden"]) ~ *) { border-top-left-radius: var(--r-surface-in); border-top-right-radius: var(--r-surface-in); }
+.form-card > .form-card__section:last-child { border-bottom-left-radius: var(--r-surface-in); border-bottom-right-radius: var(--r-surface-in); }
 
 /* THE TITLE CARD SITS ABOVE THE GRID, so `.form-card + .form-card` never fires
    between it and the columns below — its next sibling is `.panel__grid`, which
@@ -751,13 +756,17 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
 
 /* ═══ 5. LISTS AND TABLES ═════════════════════════════════════════════════ */
 
-/* The page's main substance: SHARP, 1px hairlines, flush rows, no shadow.
-   Do not round this. Do not shadow-separate the rows. */
+/* The page's main substance: 1px hairlines, flush rows, no shadow. Its corners
+   are the surface tier, square unless the account chose Rounded; its rows stay
+   square, and the first and last follow its corners. Do not shadow-separate
+   the rows. */
 .list {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
+.list > .list__row:first-child { border-top-left-radius: var(--r-surface-in); border-top-right-radius: var(--r-surface-in); }
+.list > .list__row:last-child  { border-bottom-left-radius: var(--r-surface-in); border-bottom-right-radius: var(--r-surface-in); }
 /* ── A ROW COLLAPSES WHEN THE LIST IS NARROW, NOT WHEN THE WINDOW IS ───────
    Every `.list__row` grid template in this admin used to be undone by a
    `@media (max-width: 720px)` block. That measures the WINDOW, and the window
@@ -1004,9 +1013,19 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
   width: 100%;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
   font-size: var(--fs-sm);
 }
+/* A TABLE ROUNDS ONLY WITH SEPARATE BORDERS: a browser draws no radius on a
+   collapsed one (reset.css collapses every table). Its cells draw only their
+   bottom rules, so separate borders with no spacing draw the same lines; under
+   Square the table stays collapsed, as it always was. The cells at its corners
+   follow them, so a head's shade or a hovered row stays inside. */
+:root[data-radius="modern"] .table { border-collapse: separate; border-spacing: 0; }
+.table > :first-child > tr:first-child > :first-child { border-top-left-radius: var(--r-surface-in); }
+.table > :first-child > tr:first-child > :last-child  { border-top-right-radius: var(--r-surface-in); }
+.table > :last-child > tr:last-child > :first-child   { border-bottom-left-radius: var(--r-surface-in); }
+.table > :last-child > tr:last-child > :last-child    { border-bottom-right-radius: var(--r-surface-in); }
 .table th,
 .table td {
   padding: 6px var(--sp-3);
@@ -1031,13 +1050,14 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
 
 /* ═══ 6. CARDS AND WIDGETS ════════════════════════════════════════════════ */
 
-/* A dashboard whose widgets ARE the page is primary content — SHARP. A card
-   floating over content is a floater and may round; that is the distinction, and
-   it is the one people get wrong. */
+/* A dashboard whose widgets ARE the page is primary content: a surface, square
+   under Square and rounded by the surface tier under Rounded. A card floating
+   over content is a floater (--r-lg); that is the distinction, and it is the
+   one people get wrong. */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
   padding: var(--sp-4);
   display: flex;
   flex-direction: column;
@@ -1098,7 +1118,7 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
   background: var(--surface);
   border: 1px solid var(--border);
   border-top: 3px solid var(--col-accent, var(--border-strong));
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
   padding: var(--sp-3);
   display: flex;
   flex-direction: column;
@@ -1122,7 +1142,7 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
 .kanban__card {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
   padding: var(--sp-2) var(--sp-3);
   min-width: 0;
 }
@@ -1301,7 +1321,7 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
   color: var(--ink);
   border: 1px solid var(--border);
   border-top: 3px solid var(--warning);
-  border-radius: var(--r-none);   /* coloured single edge ⇒ sharp. Locked. */
+  border-radius: var(--r-surface);   /* a notice: its coloured top edge is a border, which follows the corners */
   padding: var(--sp-3) var(--sp-4);
   margin-bottom: var(--sp-5);
 }
@@ -1396,7 +1416,7 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
 .flashes { margin-bottom: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
 .flash {
   padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-top-width: 3px;
@@ -1423,7 +1443,7 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-top-width: 3px;
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
   padding: var(--sp-3) var(--sp-4);
   font-size: var(--fs-sm);
   color: var(--ink);

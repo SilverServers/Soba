@@ -583,7 +583,7 @@ final class Import
      */
     private static function statusOf(array $row): array
     {
-        $hash = is_string($row['password_hash'] ?? null) && password_get_info($row['password_hash'])['algo'] !== null
+        $hash = is_string($row['password_hash'] ?? null) && \Cms\Auth\Password::isHash($row['password_hash'])
             ? $row['password_hash'] : null;
 
         return match ((string) ($row['status'] ?? '')) {

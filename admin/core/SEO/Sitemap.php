@@ -22,6 +22,16 @@ use PDO;
  *                           a Content Type's slug is looked for first)
  *
  * Only includes published, indexed, non-excluded entries.
+ *
+ * ── THE FRONT PAGE AND EACH TYPE'S ARCHIVE ARE PAGES TOO ────────────────────
+ * On a catalogue site they are the two pages most worth finding, each with
+ * its own title, description and canonical, and the maps named neither: the
+ * pages map read the pages table and a type's map its entries. The front page
+ * heads the pages map, in each language, whenever the CMS serves `/` itself
+ * (`frontEntries()`), unless a Page of the map is it already; with the pages
+ * module switched off, the map of the first type the front page lists that
+ * has one (`frontMapType()`). Each type's archive heads its own map, in each
+ * language its map lists (`archiveEntries()`).
  */
 class Sitemap
 {
@@ -40,6 +50,15 @@ class Sitemap
     public static function root(): string
     {
         $maps = self::maps();
+
+        // NO MAP AT ALL, with the pages module switched off and no entry on
+        // the site: the front page, in a map of its own at this address.
+        if ($maps === []) {
+            $front = self::frontEntries();
+            if ($front !== []) {
+                return self::buildUrlSet([], static fn (array $row): array => $row, $front);
+            }
+        }
 
         return count($maps) === 1 ? ($maps[0]['render'])() : self::indexOf($maps);
     }
@@ -62,14 +81,20 @@ class Sitemap
         $siteUrl    = defined('BASE_URL') ? BASE_URL : '';
         $sitemaps   = [];
 
+        // THE FRONT PAGE, when the CMS serves `/` itself: when it last changed.
+        $pagesOn      = \Cms\Helpers\Modules::enabled('pages');
+        $serves       = \Cms\Helpers\Url::servesFrontPage();
+        $frontLastmod = $serves ? self::newest(array_map(static fn (string $lang): ?string => self::frontLastmod($lang), self::languages())) : null;
+
         // Pages sitemap. Not listed when the pages module is switched off (its
-        // route is gone too; Helpers\Modules), nor while no page is published:
-        // a map of nothing is not worth a request.
-        $pagesLastmod = \Cms\Helpers\Modules::enabled('pages') ? self::lastModified('pages') : null;
-        if ($pagesLastmod !== null) {
+        // route is gone too; Helpers\Modules), nor while it names neither a
+        // published page nor the front page: a map of nothing is not worth a
+        // request.
+        $pagesLastmod = $pagesOn ? self::lastModified('pages') : null;
+        if ($pagesOn && ($pagesLastmod !== null || $serves)) {
             $sitemaps[] = [
                 'loc'     => $siteUrl . '/sitemap-pages.xml',
-                'lastmod' => $pagesLastmod,
+                'lastmod' => self::newest([$pagesLastmod, $frontLastmod]),
                 'render'  => static fn (): string => self::pages(),
             ];
         }
@@ -77,6 +102,7 @@ class Sitemap
         // Per Content Type sitemaps — skip a type whose entries have no pages
         // (`Registry::hasPages()`), so no sitemap-.xml is emitted and no
         // entry with no address is listed.
+        $frontType = !$pagesOn && $serves ? self::frontMapType() : null;
         foreach (Registry::all() as $key => $ct) {
             if (!Registry::hasPages((string) $key)) {
                 continue;
@@ -86,7 +112,7 @@ class Sitemap
             if ($lastmod !== null) {
                 $sitemaps[] = [
                     'loc'     => $siteUrl . '/sitemap-' . $publicSlug . '.xml',
-                    'lastmod' => $lastmod,
+                    'lastmod' => (string) $key === $frontType ? self::newest([$lastmod, $frontLastmod]) : $lastmod,
                     'render'  => static fn (): string => self::contentType((string) $key),
                 ];
             }
@@ -159,13 +185,22 @@ class Sitemap
 
         $siteUrl = defined('BASE_URL') ? BASE_URL : '';
 
-        return self::buildUrlSet($rows, function (array $row) use ($siteUrl, $versions) {
+        // THE FRONT PAGE heads the map, in each language, unless a page here
+        // is it (the front page's own Page is listed at `/`); either way it
+        // names its version in the other language, as its head does.
+        $front = self::frontEntries(array_map(static fn (array $row): string => \Cms\Helpers\Url::pageOf($row), $rows));
+        $pair  = self::frontPair();
+
+        return self::buildUrlSet($rows, function (array $row) use ($siteUrl, $versions, $pair) {
             $entry = [
                 // `Url::pageOf()`, the one builder of a Page's address, in its language.
                 'loc'        => \Cms\Helpers\Url::pageOf($row),
                 'lastmod'    => date('Y-m-d', strtotime($row['updated_at'])),
                 'alternates' => $versions[(int) $row['id']] ?? [],
             ];
+            if ($pair !== [] && in_array($entry['loc'], $pair, true)) {
+                $entry['alternates'] = $pair;
+            }
             if (!empty($row['featured_image_id'])) {
                 $imageUrl = \Cms\Models\Media::getUrl((int) $row['featured_image_id']);
                 if ($imageUrl !== '') {
@@ -173,7 +208,7 @@ class Sitemap
                 }
             }
             return $entry;
-        });
+        }, $front);
     }
 
     /**
@@ -202,6 +237,14 @@ class Sitemap
         $publicSlug = (string) Registry::publicSlug($contentTypeKey);
         $versions   = self::versions($rows, static fn (array $row): string => \Cms\Helpers\Url::entry($row, (string) $publicSlug));
 
+        // THE TYPE'S ARCHIVE heads its map; and the front page heads it too
+        // when the pages module is switched off and this is the first type
+        // the front page lists that has a map.
+        $head = self::archiveEntries($contentTypeKey, $publicSlug);
+        if (!\Cms\Helpers\Modules::enabled('pages') && self::frontMapType() === $contentTypeKey) {
+            $head = array_merge(self::frontEntries(), $head);
+        }
+
         return self::buildUrlSet($rows, function (array $row) use ($siteUrl, $publicSlug, $versions) {
             $entry = [
                 'loc'        => \Cms\Helpers\Url::entry($row, $publicSlug),
@@ -218,7 +261,122 @@ class Sitemap
             }
 
             return $entry;
-        });
+        }, $head);
+    }
+
+    /**
+     * A TYPE'S ARCHIVE, in each language its map lists entries in, its lastmod
+     * its newest entry's there; one in each language names the other. None
+     * where the map lists nothing: an empty archive is not worth a request.
+     *
+     * @return list<array{loc: string, lastmod: string, alternates: array<string, string>}>
+     */
+    private static function archiveEntries(string $contentTypeKey, string $publicSlug): array
+    {
+        $entries = [];
+        foreach (self::languagesOf($contentTypeKey) as $lang) {
+            $newest = self::newestListed($contentTypeKey, $lang);
+            if ($newest !== null) {
+                $entries[$lang] = ['loc' => \Cms\Helpers\Url::archive($publicSlug, $lang), 'lastmod' => date('Y-m-d', strtotime($newest)), 'alternates' => []];
+            }
+        }
+        $second = \Cms\Site\Language::prefix();
+        if ($second !== '' && isset($entries[''], $entries[$second])) {
+            $pair = [\Cms\Site\Language::own() => $entries['']['loc'], \Cms\Site\Language::second() => $entries[$second]['loc']];
+            $entries['']['alternates']      = $pair;
+            $entries[$second]['alternates'] = $pair;
+        }
+
+        return array_values($entries);
+    }
+
+    /**
+     * THE FRONT PAGE, in each language, when the CMS serves `/` itself
+     * (`Url::servesFrontPage()`): behind another site, `/` is that site's. An
+     * address the map names already (the front page's own Page, at `/`) is not
+     * named twice.
+     *
+     * @param list<string> $listed addresses the map names already
+     * @return list<array{loc: string, lastmod: ?string, alternates: array<string, string>}>
+     */
+    private static function frontEntries(array $listed = []): array
+    {
+        if (!\Cms\Helpers\Url::servesFrontPage()) {
+            return [];
+        }
+        $pair    = self::frontPair();
+        $entries = [];
+        foreach (self::languages() as $lang) {
+            $loc = \Cms\Helpers\Url::home($lang);
+            if (!in_array($loc, $listed, true)) {
+                $entries[] = ['loc' => $loc, 'lastmod' => self::frontLastmod($lang), 'alternates' => $pair];
+            }
+        }
+
+        return $entries;
+    }
+
+    /** The front page in each language, the site's own first; [] while the site has one. */
+    private static function frontPair(): array
+    {
+        $second = \Cms\Site\Language::prefix();
+        if ($second === '') {
+            return [];
+        }
+
+        return [\Cms\Site\Language::own() => \Cms\Helpers\Url::home(''), \Cms\Site\Language::second() => \Cms\Helpers\Url::home($second)];
+    }
+
+    /**
+     * When the front page in `$lang` last changed: the newest of the entries
+     * it lists (`HomeController::feedTypes()`) and of its own words' Page;
+     * null while it shows neither.
+     */
+    private static function frontLastmod(string $lang): ?string
+    {
+        $pdo    = Database::getInstance();
+        $dates  = [];
+        $types  = \Cms\Controllers\Public\HomeController::feedTypes();
+        if ($types !== []) {
+            $marks = implode(',', array_fill(0, count($types), '?'));
+            $stmt  = $pdo->prepare("SELECT MAX(updated_at) FROM posts WHERE post_type IN ($marks) AND " . \Cms\Models\Post::live('', $lang));
+            $stmt->execute($types);
+            $dates[] = $stmt->fetchColumn() ?: null;
+        }
+        $stmt = $pdo->prepare("SELECT MAX(updated_at) FROM pages WHERE slug = ? AND " . \Cms\Models\Page::live('', $lang));
+        $stmt->execute([\Cms\Helpers\Url::FRONT_PAGE]);
+        $dates[] = $stmt->fetchColumn() ?: null;
+
+        $newest = self::newest($dates);
+
+        return $newest !== null ? date('Y-m-d', strtotime($newest)) : null;
+    }
+
+    /**
+     * With the pages module switched off, the type whose map the front page
+     * heads: the first it lists that has a map; null with none.
+     */
+    private static function frontMapType(): ?string
+    {
+        foreach (\Cms\Controllers\Public\HomeController::feedTypes() as $key) {
+            if (Registry::hasPages($key) && self::lastModifiedPosts($key) !== null) {
+                return $key;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The newest of some dates, each `Y-m-d` or a full time, nulls skipped.
+     *
+     * @param list<?string> $dates
+     */
+    private static function newest(array $dates): ?string
+    {
+        $dates = array_values(array_filter($dates, static fn (?string $d): bool => $d !== null && $d !== ''));
+
+        return $dates === [] ? null : max($dates);
     }
 
     /**
@@ -342,9 +500,10 @@ class Sitemap
      * @param array<int, array<string, mixed>> $rows
      * @param callable                         $mapper  Returns ['loc' => ..., 'lastmod' => ..., 'image' => ...]
      */
-    private static function buildUrlSet(array $rows, callable $mapper): string
+    private static function buildUrlSet(array $rows, callable $mapper, array $head = []): string
     {
-        $entries = array_map($mapper, $rows);
+        // `$head`: entries made already, named first (the front page, an archive).
+        $entries = array_merge($head, array_map($mapper, $rows));
         // THE PAGE IN EACH LANGUAGE (`alternates`, tag => address, the site's
         // own first): named only in a map with a page in two.
         $paired = array_filter($entries, static fn (array $entry): bool => !empty($entry['alternates'])) !== [];
@@ -399,17 +558,20 @@ class Sitemap
     /** The newest of what the type's map lists: null when it lists nothing, which keeps the map out of the index. */
     private static function lastModifiedPosts(string $postType): ?string
     {
-        $newest = null;
-        foreach (self::languagesOf($postType) as $lang) {
-            [$where, $params] = self::listedEntries($postType, $lang);
-            $stmt = Database::getInstance()->prepare("SELECT MAX(updated_at) FROM posts WHERE {$where}");
-            $stmt->execute($params);
-            $val = $stmt->fetchColumn();
-            if ($val && ($newest === null || (string) $val > $newest)) {
-                $newest = (string) $val;
-            }
-        }
+        $newest = self::newest(array_map(static fn (string $lang): ?string => self::newestListed($postType, $lang), self::languagesOf($postType)));
+
         return $newest !== null ? date('Y-m-d', strtotime($newest)) : null;
+    }
+
+    /** When the newest entry a type's map lists in `$lang` last changed; null when it lists none there. */
+    private static function newestListed(string $postType, string $lang): ?string
+    {
+        [$where, $params] = self::listedEntries($postType, $lang);
+        $stmt = Database::getInstance()->prepare("SELECT MAX(updated_at) FROM posts WHERE {$where}");
+        $stmt->execute($params);
+        $val = $stmt->fetchColumn();
+
+        return $val ? (string) $val : null;
     }
 
     /**

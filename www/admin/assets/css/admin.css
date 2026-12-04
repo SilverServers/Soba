@@ -83,24 +83,25 @@
 /* ═══ 2. THE BRAND AT sm ══════════════════════════════════════════════════ */
 
 /* `nav.css` §6 drops the wordmark below 560px, on the reasoning that "the mark
-   identifies the app on its own" — a rule written for an app that HAS a brand
-   mark image. The CMS has no logo asset and is not about to invent one to
-   satisfy a breakpoint, so the wordmark is all there is: with the package rule
-   applied, the brand link measured 0px wide and rendered as an empty, clickable
-   nothing in the corner of every phone-width page.
-   Measured at 480px, not assumed. */
+   identifies the app on its own". With a logo from Settings → Branding the bar
+   has that mark (`.nav-top__brand-mark`), and the name drops as nav.css says:
+   kept beside the logo, it was cut to its first letters. With no logo the
+   wordmark is all there is: dropped, the brand link measured 0px wide and
+   rendered as an empty, clickable nothing in the corner of every phone-width
+   page, so it stays. Measured, not assumed: at 480px without a logo, at 390px
+   with one. */
 @media (max-width: 560px) {
-  .nav-top__brand > span:not(.nav-top__env-badge) { display: inline; }
+  .nav-top__brand:not(:has(.nav-top__brand-mark)) > span:not(.nav-top__env-badge) { display: inline; }
 }
 
 /* THE NAME IS THE ONE THING IN THE BAR THAT SHRINKS. nav.css §1 holds every
-   child at its own size and §6 DROPS items as the width falls, but the brand
-   cannot drop (above), and how wide it is is not ours to know: it is the
-   owner's Site title or, unset, the site's host (migration 058). The host,
-   31 characters on a staging server, put Log out 64px past a 390 screen on
-   every admin route. A 50-character title put it 197px past at 390 and 27px
-   past at 560. The name ends in an ellipsis instead. The link still goes to
-   the dashboard, whose heading carries the whole name.
+   child at its own size and §6 DROPS items as the width falls, but with no
+   logo the name cannot drop (above), and how wide it is is not ours to know:
+   it is the owner's Site title or, unset, the site's host (migration 058).
+   The host, 31 characters on a staging server, put Log out 64px past a 390
+   screen on every admin route. A 50-character title put it 197px past at 390
+   and 27px past at 560. The name ends in an ellipsis instead. The link still
+   goes to the dashboard, whose heading carries the whole name.
    With room to spare nothing shrinks: the spacer is empty, so the brand is
    the only child with anything to give, and only when the bar is full. */
 .nav-top > .nav-top__brand { flex: 0 1 auto; min-width: 0; }
@@ -783,7 +784,7 @@ a.entry-list__author:hover { color: var(--ink); text-decoration: underline; }
   overflow: hidden;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 .media-picker__preview img,
 .theme-shot img { width: 100%; height: 100%; object-fit: cover; }
@@ -822,7 +823,7 @@ a.entry-list__author:hover { color: var(--ink); text-decoration: underline; }
   padding: var(--sp-3);
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 .repeater__fields { min-width: 0; }
 /* ── A REPEATER DRAWN AS A TABLE (`'layout' => 'table'`) ──────────────────
@@ -1056,7 +1057,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   overflow: hidden;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
   cursor: pointer;
 }
 .media-grid__item:hover { border-color: var(--border-strong); }
@@ -1208,7 +1209,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   color: var(--ink-hero);
   background: transparent;
   border: 0;
-  border-radius: var(--r-none);
+  border-radius: var(--r-sm);
 }
 .gtile__grip { cursor: grab; touch-action: none; }
 .gtile__grip:active { cursor: grabbing; }
@@ -1299,7 +1300,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   font-size: var(--fs-sm);
   color: var(--ink-3);
   text-decoration: none;
-  border-radius: var(--r-none);
+  border-radius: var(--r);
   /* A TAB IS SOMETIMES A BUTTON. The media filter and the SEO screen use links,
      because a type filter is a place you can bookmark; the form builder's
      Build/Settings and a field's General/Validation panes switch what is on
@@ -1375,7 +1376,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   padding: var(--sp-4);
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 .proposal__head {
   display: flex;
@@ -1469,6 +1470,13 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
    the mark as `currentColor`, so naming the colour once on the band carries it. */
 .form-card__section > .form-card__title,
 .form-card__section > .panel-head > .form-card__title { color: var(--ink-hero); }
+/* A band at the top of a card reaches the card's top corners and follows them. */
+/* (The first one shown at each level: a form and its sections can start with hidden inputs.) */
+.form-card > .panel-head:not(:not([type="hidden"]) ~ *),
+.form-card > .form-card__section:not(:not([type="hidden"]) ~ *) > :is(.form-card__title, .panel-head):not(:not([type="hidden"]) ~ *) {
+  border-top-left-radius: var(--r-surface-in);
+  border-top-right-radius: var(--r-surface-in);
+}
 
 
 /* ═══ 7a. THE SURFACE LADDER ON A FORM ════════════════════════════════════ */
@@ -1874,7 +1882,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .child-row {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 .child-row__bar {
   display: flex;
@@ -1949,7 +1957,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .fields__row {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 
 /* ── THE COLLAPSED ROW ───────────────────────────────────────────────────────
@@ -2128,7 +2136,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   padding: var(--sp-3);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 
 /* A FIELD KEY IS AN IDENTIFIER, so it is set in the mono face — the same
@@ -2179,7 +2187,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   color: var(--ink-2);
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 
 /* A secondary fact on a checkbox row — what an archetype BRINGS.
@@ -2691,6 +2699,14 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   background: var(--surface-2);
   border: 1px solid var(--border);
 }
+/* EACH IS A BOX OF ITS OWN HERE, so each takes the surface's corners, and a
+   band at its top follows them. (`.form-card >` outranks core.css's rule for
+   the first and last section of a card, which is drawn borderless here.) */
+.form-aside .form-card > .form-card__section { border-radius: var(--r-surface); }
+.form-aside .form-card__section > :is(.form-card__title, .panel-head):not(:not([type="hidden"]) ~ *) {
+  border-top-left-radius: var(--r-surface-in);
+  border-top-right-radius: var(--r-surface-in);
+}
 .form-aside .form-card__section + .form-card__section { border-top: 1px solid var(--border); }
 
 /* THE WORK AREA IS A CARD. Stripping `.form-card`'s background, border,
@@ -2762,7 +2778,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .page > .empty {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 
 
@@ -2957,7 +2973,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   text-align: left;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
   transition: border-color var(--t-fast), color var(--t-fast);
 }
 .chat__example:hover { border-color: var(--border-strong); color: var(--ink); }
@@ -3076,7 +3092,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   height: 100%;
   min-width: 0;
   background: var(--surface);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
   /* THE PANEL'S SECTIONS ARE FORM SECTIONS. Declaring the two form variables
      here lets this panel use `.form-card__section` and `panel_title()` exactly
      as the entry form's aside does — so its headings get the same band from the
@@ -3268,7 +3284,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   color: var(--ink);
   background: var(--accent-soft);
   border-left: 3px solid var(--accent);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 /* AN ERROR IN THIS STRIP IS AN `.alert-flag`, NOT A TINTED STRIP. This rule used
    to repaint the whole message band with `--danger-soft`, which is check 8's
@@ -3578,7 +3594,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   margin-bottom: var(--sp-2);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 .fold[hidden] { display: none; }
 .fold__head {
@@ -3622,7 +3638,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   padding: var(--sp-2);
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 /* The value box takes the whole second line, because a three-across row at
    300px gives each control about 80px and no value is readable in that. */
@@ -3691,7 +3707,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   --cfield-chrome: 80px;
   padding: var(--sp-3);
   border: 1px solid transparent;
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
   cursor: pointer;
 }
 .cfield--three-quarters { grid-column: span 9; }
@@ -3983,7 +3999,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   font-size: var(--fs-sm);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r);
 }
 .cfield__rank + .cfield__rank { margin-top: var(--sp-1); }
 
@@ -4099,7 +4115,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   color: var(--ink-2);
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-sm);
 }
 .cfield__logic[hidden] { display: none; }
 
@@ -4236,7 +4252,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .fgrow {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 /* Hairline emphasis on hover, so a row you are about to click says so without
    a colour change — borders, not shadows. */
@@ -4590,7 +4606,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
    competing one. */
 .arch-list {
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 .arch { --arch-indent: calc(13px + var(--sp-2)); }
 .arch + .arch { border-top: 1px solid var(--border); }
@@ -6426,7 +6442,7 @@ html.is-dragging-menu { cursor: grabbing; }
   overflow-y: auto;
   padding: 2px;
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 .mi-icons__cell {
   position: relative;
@@ -6566,7 +6582,7 @@ html.is-dragging-menu { cursor: grabbing; }
   padding: var(--sp-2);
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 .tb__zone {
   position: relative;
@@ -6577,7 +6593,7 @@ html.is-dragging-menu { cursor: grabbing; }
   min-height: 44px;
   padding: var(--sp-1) var(--sp-2);
   border: 1px dashed var(--border-strong);
-  border-radius: var(--r-none);
+  border-radius: var(--r-surface);
 }
 .tb__zone--center { justify-content: center; }
 .tb__zone--right { justify-content: flex-end; }
@@ -6758,4 +6774,65 @@ html.is-dragging-menu { cursor: grabbing; }
   border: 1px solid var(--border);
   border-radius: var(--r);
   background: var(--surface-inset);
+}
+
+/* ── RENTALS (`Rentals\*`) ─────────────────────────────────────────────────
+   THE CALENDAR is each unit across the days, a row each: its days are status
+   chips (`Rentals\Board::LOOKS`) carrying their glyph alone, the key above
+   naming each once; today's column wears the hover surface. On a phone the
+   table scrolls sideways in its wrap, the unit's name staying put. */
+.rental-calendar__key { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0 0 var(--sp-4); }
+.rental-calendar th[scope="row"] {
+  position: sticky;
+  left: 0;
+  white-space: nowrap;
+  background: var(--surface);
+}
+.rental-calendar th[scope="col"] { white-space: nowrap; text-align: center; }
+.rental-calendar td { text-align: center; }
+.rental-calendar [aria-current="date"] { background: var(--hover); }
+
+/* THE CODE THE RENTER SCANS at the counter to approve the deposit: its own
+   white ground and quiet margin come with it (`Security\Qr::svg()`), as the
+   two-step code's do; here it is only kept from growing past a phone's width. */
+.rental-code svg { display: block; width: 100%; max-width: 240px; height: auto; }
+
+/* ITS CONDITION PHOTOS, a grid of thumbnails, each opening the whole picture. */
+.rental-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: var(--sp-2);
+}
+.rental-photos img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--r);
+}
+
+/* SIGNED AT THE COUNTER (Rentals → a rental → Sign): each document's wording
+   in a box that scrolls, then the pad the renter signs with a finger.
+   `touch-action: none` keeps the finger drawing rather than scrolling, and
+   `color` is the ink `signature.js` reads. */
+.sign__wording {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: var(--sp-3);
+  line-height: var(--lh);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+}
+.sign__wording:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sign__pad { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.sign__canvas {
+  width: 100%;
+  height: 180px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  touch-action: none;
+  cursor: crosshair;
 }

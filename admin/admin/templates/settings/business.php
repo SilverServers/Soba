@@ -192,24 +192,31 @@ $socialRow = static function (int|string $i, ?array $row): string {
                 <div class="form-card__section">
                     <?= panel_title('Opening hours', 'opening-hours') ?>
                     <?php // A ROW A DAY on the card itself, its two times as fields:
-                          // a day with both is open, a day with neither is closed. ?>
+                          // a day with both is open, a day with neither is closed,
+                          // and one ticked By appointment opens when it is booked. ?>
                     <div class="kv-list kv-list--fields field" data-business-week>
                         <div class="kv-list__row">
                             <span class="kv-list__key"></span>
-                            <div class="form-grid form-grid--2">
+                            <div class="form-grid form-grid--3">
                                 <span class="label">Opens</span>
                                 <span class="label">Closes</span>
+                                <span class="label"></span>
                             </div>
                         </div>
                         <?php foreach (Business::DAYS as $day => $dayName):
-                            $span = (array) ($kept['hours']['week'][$day] ?? []); ?>
+                            $byAppointment = ($kept['hours']['week'][$day] ?? null) === 'appointment';
+                            $span = $byAppointment ? [] : array_values((array) ($kept['hours']['week'][$day] ?? [])); ?>
                             <div class="kv-list__row">
                                 <span class="kv-list__key"><?= h($dayName) ?></span>
-                                <div class="form-grid form-grid--2">
+                                <div class="form-grid form-grid--3">
                                     <input class="input" type="time" name="hours[week][<?= h($day) ?>][0]"
                                            value="<?= h((string) ($span[0] ?? '')) ?>" aria-label="<?= h($dayName) ?> opens">
                                     <input class="input" type="time" name="hours[week][<?= h($day) ?>][1]"
                                            value="<?= h((string) ($span[1] ?? '')) ?>" aria-label="<?= h($dayName) ?> closes">
+                                    <label class="check-list__row">
+                                        <input type="checkbox" name="hours[week][<?= h($day) ?>][appointment]" value="1"<?= $byAppointment ? ' checked' : '' ?> data-business-appointment="<?= h($day) ?>">
+                                        <span>By appointment</span>
+                                    </label>
                                 </div>
                             </div>
                         <?php endforeach; ?>

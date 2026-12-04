@@ -30,6 +30,7 @@ final class Samples
                 ['new address' => 'alex.new@example.com']),
             $key === 'course-open'            => \Cms\Members\Access::compose(self::person(), self::course()),
             str_starts_with($key, 'booking-') => \Cms\Bookings\BookingMail::compose($key, self::booking(), \Cms\Bookings\Reminders::settings()['review']),
+            str_starts_with($key, 'rental-')  => \Cms\Rentals\RentalMail::compose($key, self::rental(), ['reason' => 'The dates asked for are booked.'], self::rentalLines()),
             default                           => throw new \InvalidArgumentException('No such email: ' . $key),
         };
     }
@@ -99,6 +100,39 @@ final class Samples
 
         return is_array($post) ? $post
             : ['title' => 'A sample course', 'post_type' => \Cms\Content\Courses::courseTypes()[0] ?? '', 'slug' => 'a-sample-course', 'lang' => ''];
+    }
+
+    /**
+     * A rental from tomorrow for three days, held on the card at pickup, with
+     * part of its deposit kept, for the emails' previews.
+     *
+     * @return array<string, mixed>
+     */
+    private static function rental(): array
+    {
+        $day = static fn (int $n): string => (new \DateTimeImmutable('today', \Cms\Helpers\Dates::zone()))->modify('+' . $n . ' days')->format('Y-m-d');
+
+        return ['id' => 1001, 'token' => str_repeat('0', 32), 'status' => 'confirmed', 'kind' => 'online', 'name' => self::NAME, 'email' => self::EMAIL,
+            'pickup_on' => $day(1), 'return_on' => $day(4), 'delivery' => 0, 'deposit_total' => 25000, 'deposit_how' => 'hold',
+            'deposit_kept' => 7500, 'deposit_reason' => 'A cracked guard, replaced.'];
+    }
+
+    /** The sample rental's one line: the site's first item rented by the day when it has one. @return list<array<string, mixed>> */
+    private static function rentalLines(): array
+    {
+        $title = 'A sample item';
+        foreach (\Cms\Rentals\Item::types() as $type) {
+            $stmt = \Cms\Database\Database::getInstance()->prepare("SELECT title FROM posts WHERE post_type = ? AND status = 'published' ORDER BY id LIMIT 1");
+            $stmt->execute([$type]);
+            $found = $stmt->fetchColumn();
+            if (is_string($found) && trim($found) !== '') {
+                $title = $found;
+                break;
+            }
+        }
+        $rental = self::rental();
+
+        return [['title' => $title, 'quantity' => 1, 'pickup_on' => $rental['pickup_on'], 'return_on' => $rental['return_on']]];
     }
 
     /** Tomorrow at 9:00, for two, of the site's first offering when it has one. @return array<string, mixed> */

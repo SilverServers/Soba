@@ -55,7 +55,7 @@ final class DbSnapshot
             $rows     = (int) $pdo->query('SELECT COUNT(*) FROM ' . self::q($table))->fetchColumn();
             $checksum = $pdo->query('CHECKSUM TABLE ' . self::q($table) . ' EXTENDED')->fetch(PDO::FETCH_NUM);
             $tables[$table] = [
-                'create'   => hash('sha256', $create),
+                'create'   => hash('sha256', self::comparable($create)),
                 'rows'     => $rows,
                 'checksum' => (string) ($checksum[1] ?? ''),
             ];
@@ -105,7 +105,11 @@ final class DbSnapshot
             $columns = [];
             $binary  = [];
             foreach ($pdo->query('SHOW COLUMNS FROM ' . self::q($table))->fetchAll(PDO::FETCH_ASSOC) as $col) {
-                if (stripos((string) $col['Extra'], 'GENERATED') !== false) {
+                // A generated column is the server's to compute, and cannot be
+                // written. MySQL also says DEFAULT_GENERATED of a column whose
+                // default is an expression, such as CURRENT_TIMESTAMP: that one
+                // holds a value of its own, and the snapshot keeps it.
+                if (preg_match('/\b(VIRTUAL|STORED|PERSISTENT)\b/i', (string) $col['Extra']) === 1) {
                     continue;
                 }
                 $columns[] = (string) $col['Field'];
@@ -245,6 +249,21 @@ final class DbSnapshot
         }
 
         return (string) $row[1];
+    }
+
+    /**
+     * A CREATE statement as two alike tables print it. MySQL names a
+     * column's character set when the statement that made the column named
+     * its collation, as a restored dump's does, and not when the column took
+     * the table's; the column is the same either way.
+     */
+    private static function comparable(string $create): string
+    {
+        if (preg_match('/ DEFAULT CHARSET=(\w+)/', $create, $m) !== 1) {
+            return $create;
+        }
+
+        return str_replace(' CHARACTER SET ' . $m[1] . ' COLLATE ', ' COLLATE ', $create);
     }
 
     private static function refuseUnsupported(PDO $pdo): void

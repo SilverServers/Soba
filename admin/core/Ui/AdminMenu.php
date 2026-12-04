@@ -72,8 +72,9 @@ final class AdminMenu
      * ('under'), on its address alone ('exact'), or, for Taxonomies, on the
      * index and a taxonomy's own screens and never its terms, which are a
      * type's; Bookings the same way ('items'), on the list, New booking and a
-     * booking's screen, never Calendar or Schedule beneath it. Who may open
-     * each is `admits()`.
+     * booking's screen, never Calendar or Schedule beneath it, and Rentals on
+     * its list, New rental and a rental's screen, never Calendar or Day sheet.
+     * Who may open each is `admits()`.
      *
      * @var array<string, array{0: string, 1: string, 2: string}>
      */
@@ -91,6 +92,10 @@ final class AdminMenu
         'bookings/calendar'         => ['Calendar', 'booking-calendar', 'under'],
         'bookings'                  => ['Bookings', 'bookings', 'items'],
         'bookings/schedule'         => ['Schedule', 'schedule', 'under'],
+        'rentals'                   => ['Rentals', 'rentals', 'items'],
+        'rentals/calendar'          => ['Calendar', 'rental-calendar', 'under'],
+        'rentals/sheet'             => ['Day sheet', 'rental-sheet', 'under'],
+        'rentals/documents'         => ['Documents', 'documents', 'under'],
         'reports'                   => ['Reports', 'reports', 'under'],
         // EACH CREDITED PERSON'S SHARE of their courses' sales (`Controllers\Admin\SalesController`).
         'sales'                     => ['Sales by person', 'sales', 'under'],
@@ -116,6 +121,7 @@ final class AdminMenu
         'settings/email'            => ['Email', 'email', 'under'],
         'settings/commerce'         => ['Shop', 'commerce', 'exact'],
         'settings/bookings'         => ['Bookings', 'bookings-settings', 'exact'],
+        'settings/rentals'          => ['Rentals', 'rentals-settings', 'exact'],
         'settings/api'              => ['API', 'api', 'exact'],
         'users'                     => ['Users', 'users', 'under'],
         'security'                  => ['Overview', 'security-overview', 'exact'],
@@ -286,6 +292,10 @@ final class AdminMenu
             // (`Controllers\Admin\BookingScheduleController::ROLE`).
             'bookings/calendar', 'bookings', 'bookings/schedule'
                                                        => \Cms\Bookings\Offering::types() !== [] && Auth::hasRole('shop_manager'),
+            // RENTALS AND THE DOCUMENTS THEY ARE SIGNED WITH, once a type is
+            // Rentable, for whoever runs the shop (`Controllers\Admin\RentalController::ROLE`).
+            'rentals', 'rentals/calendar', 'rentals/sheet', 'rentals/documents'
+                                                       => \Cms\Rentals\Item::types() !== [] && Auth::hasRole('shop_manager'),
             // A SCREEN GRANTED BELOW ADMINISTRATOR (`Auth::can()`).
             'appearance/menus'                         => Modules::enabled('menus') && Auth::can('menus'),
             'tools/redirects'                          => Auth::can('redirects'),
@@ -294,6 +304,8 @@ final class AdminMenu
             'settings/commerce', 'settings/api'        => self::hasProducts() && Modules::enabled('commerce') && Auth::hasRole('admin'),
             // HOW BOOKINGS WORK, once a type is Bookable (`BookingSettingsController::ROLE`).
             'settings/bookings'                        => \Cms\Bookings\Offering::types() !== [] && Auth::hasRole('admin'),
+            // HOW RENTALS WORK, once a type is Rentable (`RentalSettingsController::ROLE`).
+            'settings/rentals'                         => \Cms\Rentals\Item::types() !== [] && Auth::hasRole('admin'),
             // EVERYONE'S, an administrator's once a type is a course; anyone
             // credited on a course reads their own (`SalesController`).
             'sales'                                    => (Auth::hasRole('admin') && \Cms\Content\Courses::courseTypes() !== [])
@@ -552,6 +564,11 @@ final class AdminMenu
         // ── BOOKINGS, ONLY WHEN SOMETHING IS BOOKABLE (`admits()`).
         if (self::admits('bookings/schedule')) {
             $sections[] = self::bookingsSection($here);
+        }
+
+        // ── RENTALS, ONLY WHEN SOMETHING IS RENTED BY THE DAY (`admits()`).
+        if (self::admits('rentals')) {
+            $sections[] = self::rentalsSection($here);
         }
 
         if ($isAdmin) {
@@ -901,6 +918,16 @@ final class AdminMenu
         ], self::under($here, '/admin/bookings'));
     }
 
+    private static function rentalsSection(string $here): array
+    {
+        return Sidebar::group('rentals', 'Rentals', 'group-rentals', Url::admin('rentals'), [
+            self::row('rentals', $here),
+            self::row('rentals/calendar', $here),
+            self::row('rentals/sheet', $here),
+            self::row('rentals/documents', $here),
+        ], self::under($here, '/admin/rentals'));
+    }
+
     private static function structureSection(string $here): array
     {
         return Sidebar::group('structure', 'Structure', 'group-structure', Url::admin('content-types'), [
@@ -993,6 +1020,8 @@ final class AdminMenu
             self::screen('settings/commerce', $here),
             // HOW BOOKINGS WORK, once a type is Bookable, beside the shop's own.
             self::screen('settings/bookings', $here),
+            // HOW RENTALS WORK, once a type is Rentable.
+            self::screen('settings/rentals', $here),
             // THE KEYS AND WEBHOOKS OTHER PROGRAMS USE, beside the shop's settings.
             self::screen('settings/api', $here),
             self::row('users', $here),

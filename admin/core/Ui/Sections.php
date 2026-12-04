@@ -133,6 +133,7 @@ final class Sections
             'emails-members'   => 'user-solid',
             'emails-courses'   => 'layer-group',
             'emails-bookings'  => 'calendar-plus',
+            'emails-rentals'   => 'arrow-right-arrow-left',
             'email-wording'    => 'pen',
             'email-words'      => 'tags',
             'email-preview'    => 'window-restore',
@@ -358,6 +359,43 @@ final class Sections
             'booking-waiver'   => 'file-pdf',
             // THE EMAILS BOOKINGS SEND ON THEIR OWN, marked as every section about an email is.
             'booking-emails'   => 'envelope',
+            // ── A rental (Rentals → Rentals, `Rentals\*`) ─────────────────────
+            // Its renter and items; the request waiting on staff; going out and
+            // coming back as the doors of the yard; the deposit locked on the
+            // card; what was paid; the delivery's fee; the signed copies, the
+            // condition photos and the history, as a history always is.
+            'rental-renter'       => 'user',
+            'rental-items'        => 'box-open',
+            'rental-request'      => 'bell',
+            'rental-checkout'     => 'arrow-right-from-bracket',
+            'rental-checkin'      => 'arrow-right-to-bracket',
+            'rental-deposit'      => 'lock',
+            'rental-payments'     => 'tag',
+            'rental-delivery-fee' => 'location-arrow',
+            'rental-documents'    => 'file-pdf',
+            'rental-photos'       => 'camera',
+            'rental-history'      => 'list-ol',
+            'rental-cancel'       => 'x',
+            // A rental confirmed or declined from staff's email (`Rentals\Alert`).
+            'rental-status'       => 'bell-concierge',
+            // Rentals → New rental: its days, its items, its renter.
+            'rental-days-new'     => 'calendar',
+            'rental-items-new'    => 'box-open',
+            'rental-renter-new'   => 'user',
+            // Rentals → Day sheet: what goes out, what comes back.
+            'rental-pickups'      => 'arrow-right-from-bracket',
+            'rental-returns'      => 'arrow-right-to-bracket',
+            // Settings → Rentals: the days, the deposits, delivery, what a Shop
+            // manager may do at the counter, the requests and the terms.
+            'rental-days'         => 'calendar',
+            'rental-deposits'     => 'lock',
+            'rental-delivery'     => 'location-arrow',
+            'rental-counter'      => 'user-gear',
+            'rental-requests'     => 'bell',
+            'rental-terms'        => 'quote-right',
+            // A document to sign (`Documents\*`): its wording, and what it is for.
+            'document-wording'    => 'file',
+            'document-applies'    => 'list-check',
             // NOT `clock`, which is `received` — the timestamp on a form
             // submission. A history is a sequence of things that happened, and
             // `list-ol` is the ordered list that says so.

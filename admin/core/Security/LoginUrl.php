@@ -11,7 +11,6 @@ use Cms\Helpers\Template;
 use Cms\Helpers\Url;
 use Cms\Models\Option;
 use Cms\Models\Page;
-use Cms\SEO\Head;
 use Cms\SEO\Redirects;
 use Cms\Site\Front;
 
@@ -152,14 +151,11 @@ final class LoginUrl
 
     /**
      * The public not-found page, exactly as `www/index.php` renders it for an
-     * address that does not exist — so the two cannot be told apart.
+     * address that does not exist, its head included (`Template::notFound()`
+     * sets it) — so the two cannot be told apart.
      */
     public static function notFound(): never
     {
-        Head::set([
-            'title'  => 'Page Not Found | ' . Head::globalTokens()['site_name'],
-            'robots' => 'noindex, follow',
-        ]);
         Template::notFound();
         exit;
     }

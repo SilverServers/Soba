@@ -72,7 +72,7 @@ final class SignIn
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if ($row === false || (string) $row['password_hash'] === '') {
-            password_verify($password, self::decoy());
+            \Cms\Auth\Password::verify($password, self::decoy());
             $id = $row === false ? null : (int) $row['id'];
             self::record($id, $email, $key, 'unknown');
 
@@ -81,7 +81,7 @@ final class SignIn
 
         $id   = (int) $row['id'];
         $hash = (string) $row['password_hash'];
-        if (!password_verify($password, $hash)) {
+        if (!\Cms\Auth\Password::verify($password, $hash)) {
             self::record($id, $email, $key, 'wrong');
 
             return ['member' => null, 'error' => self::failed($email, $id, $key)];
@@ -91,7 +91,7 @@ final class SignIn
 
             return ['member' => null, 'error' => self::SUSPENDED];
         }
-        if (password_needs_rehash($hash, PASSWORD_DEFAULT)) {
+        if (\Cms\Auth\Password::needsRehash($hash)) {
             Member::setPassword($id, $password);
         }
         self::record($id, $email, $key, 'ok');
@@ -314,6 +314,6 @@ final class SignIn
     {
         $real = Database::getInstance()->query("SELECT password_hash FROM members WHERE password_hash <> '' LIMIT 1")->fetchColumn();
 
-        return is_string($real) && $real !== '' ? $real : '$2y$10$' . str_repeat('.', 53);
+        return is_string($real) && $real !== '' ? $real : \Cms\Auth\Password::decoy();
     }
 }

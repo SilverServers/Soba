@@ -157,8 +157,9 @@ final class Stripe
             self::$error = self::problem() ?? "config.php names no stripe";
             return null;
         }
-        $key    = (string) $order['order_key'];
-        $answer = self::post('/v1/checkout/sessions', [
+        $key     = (string) $order['order_key'];
+        $rentals = \Cms\Rentals\Rental::forOrder((int) $order['id']) !== [];
+        $answer  = self::post('/v1/checkout/sessions', [
             'mode'                => 'payment',
             'client_reference_id' => (string) $order['id'],
             'customer_email'      => (string) $order['email'],
@@ -173,10 +174,14 @@ final class Stripe
                 ],
             ]],
             'metadata'            => ['order_id' => (string) $order['id'], 'order_key' => $key],
-            'payment_intent_data' => ['metadata' => ['order_id' => (string) $order['id'], 'order_key' => $key]],
-        ] + (\Cms\Bookings\Booking::forOrder((int) $order['id']) !== []
-            // AN ORDER HOLDING PLACES: Stripe's page closes in the least time
-            // Stripe allows, inside the places' hold (`Bookings\Availability::LEAST_HOLD`).
+            'payment_intent_data' => ['metadata' => ['order_id' => (string) $order['id'], 'order_key' => $key]]
+                // A RENTAL'S ORDER KEEPS THE CARD for the rental (`Rentals\Deposit`):
+                // its customer made, and the card saved with them.
+                + ($rentals ? ['setup_future_usage' => 'off_session'] : []),
+        ] + ($rentals ? ['customer_creation' => 'always'] : []) + (\Cms\Bookings\Booking::forOrder((int) $order['id']) !== [] || $rentals
+            // AN ORDER HOLDING PLACES OR UNITS: Stripe's page closes in the least
+            // time Stripe allows, inside the hold (`Bookings\Availability::LEAST_HOLD`,
+            // `Rentals\Settings::LEAST_HOLD`).
             ? ['expires_at' => time() + self::PAGE_LASTS]
             : []));
         $url = $answer['body']['url'] ?? null;
@@ -259,6 +264,12 @@ final class Stripe
     public static function handle(array $event): string
     {
         $object = is_array($event['data']['object'] ?? null) ? $event['data']['object'] : [];
+        // A RENTAL'S DEPOSIT (`Rentals\Deposit::handle()`), named by its own
+        // metadata or its payment: held, charged, taken, released or refunded.
+        $deposit = \Cms\Rentals\Deposit::handle($event);
+        if ($deposit !== null) {
+            return $deposit;
+        }
 
         return match ((string) ($event['type'] ?? '')) {
             'checkout.session.completed', 'checkout.session.async_payment_succeeded' => self::sessionPaid($object),
@@ -299,6 +310,8 @@ final class Stripe
             if ($reference !== '') {
                 Order::setPaymentRef($id, $reference, 'Stripe');
             }
+            // THE CARD KEPT FOR ITS RENTALS: the customer Stripe made with it.
+            \Cms\Rentals\Rental::cardKept($id, (string) ($session['customer'] ?? ''));
             Order::setStatus($id, 'processing', 'Stripe');
 
             return 'paid';
@@ -420,6 +433,19 @@ final class Stripe
         } finally {
             $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$name]);
         }
+    }
+
+    /**
+     * ONE CALL TO STRIPE'S API for another part of the CMS (`Rentals\Deposit`):
+     * a POST of `$fields`, a GET when they are null, with `$once` as its
+     * idempotency key when given.
+     *
+     * @param array<string, mixed>|null $fields
+     * @return array{status: int, body: array<string, mixed>, error: string}
+     */
+    public static function call(string $path, ?array $fields, ?string $once = null): array
+    {
+        return $fields === null ? self::get($path) : self::post($path, $fields, $once);
     }
 
     /**

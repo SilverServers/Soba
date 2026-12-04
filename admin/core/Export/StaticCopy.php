@@ -78,6 +78,7 @@ final class StaticCopy
         '/checkout' => 'the checkout',
         '/order'    => 'an order',
         '/booking'  => 'a booking',
+        '/rental'   => 'a rental',
         '/account'  => "a customer's account",
         '/shop'     => 'the shop',
         '/feed'     => 'the product feed',

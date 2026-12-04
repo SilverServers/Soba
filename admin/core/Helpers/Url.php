@@ -204,9 +204,10 @@ final class Url
     /**
      * Does the CMS serve `/` here? Its front controller says (`www/index.php`
      * defines SERVES_FRONT_PAGE). A tool run without one is taken to, as on a
-     * standalone install.
+     * standalone install. The sitemap asks too: only a front page the CMS
+     * serves is its to name (`SEO\Sitemap`).
      */
-    private static function servesFrontPage(): bool
+    public static function servesFrontPage(): bool
     {
         return !defined('SERVES_FRONT_PAGE') || SERVES_FRONT_PAGE;
     }

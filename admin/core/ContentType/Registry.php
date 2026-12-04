@@ -22,7 +22,8 @@ namespace Cms\ContentType;
  *   'menu_icon'    => 'calendar',        // Lucide icon name
  *   'supports'     => ['title','content'],// Core fields shown on edit screen
  *   'fields'       => [ ... ],           // Field group (see FieldRenderer for schema)
- *   'archetypes'   => ['post'],          // One or more of: 'post', 'event', 'listing', 'product'
+ *   'archetypes'   => ['post'],          // One or more of: 'post', 'event', 'listing', 'product', 'bookable', 'rentable', …
+ *   'archetype_keys' => ['rental_rate_day' => 'rate_daily'], // an archetype's field kept in one of its own (fieldKey())
  *   'title_label'  => 'Name',            // its own word for the title (titleLabel())
  *   'terms'        => ['location' => ['min' => 1, 'max' => 1]],   // over a taxonomy's own rule (Term::countRule())
  * ]
@@ -52,6 +53,10 @@ class Registry
             'menu_icon'    => 'file-text',
             'supports'     => ['title', 'content'],
             'fields'       => [],
+            // WHICH OF ITS OWN FIELDS AN ARCHETYPE'S FIELD IS KEPT IN, by the
+            // archetype field's key: a type that kept an archetype's facts in
+            // fields of its own names them (`fieldKey()`).
+            'archetype_keys' => [],
             'source'       => 'code', // 'code' | 'database'
             'archetypes'   => ['post'],
             // WHICH KIND OF THING OWNS THIS KIND OF THING — 'club' on the Club
@@ -117,6 +122,20 @@ class Registry
         if (is_array($definition['fields'] ?? null) && $definition['fields'] !== []) {
             FieldOptions::note('the type "' . $key . '"', $definition['fields']);
         }
+    }
+
+    /**
+     * The key a type keeps one of its archetypes' fields under: its own, when
+     * it names one (`'archetype_keys'`), else the archetype's. Whatever reads
+     * an archetype's facts from an entry asks this, so a type that kept them
+     * in fields of its own is read from those (`ContentTypeSchema::codeFields()`
+     * draws them there).
+     */
+    public static function fieldKey(string $typeKey, string $archetypeKey): string
+    {
+        $named = self::$contentTypes[$typeKey]['archetype_keys'][$archetypeKey] ?? null;
+
+        return is_string($named) && $named !== '' ? $named : $archetypeKey;
     }
 
     /**

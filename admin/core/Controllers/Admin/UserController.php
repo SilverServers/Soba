@@ -250,14 +250,16 @@ class UserController
             }
         }
 
-        // ITS CORNERS, beside the theme and set by the same people: Square,
-        // the default, kept as NULL, or Rounded (`Ui\Theme::CORNERS`).
+        // ITS CORNERS, beside the theme and set by the same people: Square or
+        // Rounded (`Ui\Theme::CORNERS`), kept as NULL when they are the
+        // corners of the theme the account now wears, so it follows its theme.
         if (isset($_POST['radius_pref'])) {
             $radius = (string) $_POST['radius_pref'];
             if (!isset(\Cms\Ui\Theme::CORNERS[$radius])) {
                 $errors[] = 'Choose Square or Rounded corners.';
             } else {
-                $stored = $radius === \Cms\Ui\Theme::DEFAULT_RADIUS ? null : $radius;
+                $wears  = \Cms\Ui\Theme::resolve(User::find($targetId));
+                $stored = $radius === \Cms\Ui\Theme::corners($wears) ? null : $radius;
                 User::update($targetId, ['radius_pref' => $stored]);
                 if ($isSelf) {
                     Auth::refreshSessionField('radius_pref', $stored);

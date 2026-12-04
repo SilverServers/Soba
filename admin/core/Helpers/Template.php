@@ -90,11 +90,23 @@ final class Template
      * sign-in page's 404 is only hidden while it cannot be told apart from
      * the router's (`Security\LoginUrl::notFound()`).
      *
+     * ── ONE HEAD FOR EVERY ONE OF THEM ──────────────────────────────────────
+     * Set here, not by each caller. The router once set its own title from the
+     * site's word for it and the hidden sign-in page another, hard-coded, so on
+     * a site in French, or with the word changed, a theme that prints the head
+     * (`Head::render()`) titled that address apart from every other missing
+     * one; and a type's missing entry set none. It replaces whatever a
+     * controller set for the page it was looking for.
+     *
      * The template is handed nothing: a page that is not there has no rows.
      */
     public static function notFound(?string $key = null): void
     {
         http_response_code(404);
+        \Cms\SEO\Head::set([
+            'title'  => \Cms\Site\Words::of('not_found_title') . ' | ' . \Cms\SEO\Head::globalTokens()['site_name'],
+            'robots' => 'noindex, follow',
+        ]);
         // Counted for Tools → Redirects (`SEO\NotFound`), whoever draws it.
         \Cms\SEO\NotFound::record();
         if (Theme::renderNotFound()) {

@@ -20,7 +20,9 @@ declare(strict_types=1);
  * CMS does not know, a type it does not know, or a logic rule it cannot read is
  * said in the PHP error log, once and then hourly while it is still there.
  *
- * Archetypes (each adds its own fields to a type):
+ * Archetypes (each adds its own fields to a type registered here, as it does
+ * to one made on the Content Types screen; a field the type declares itself
+ * under the same key is used instead):
  *   'post'     — articles in a feed: a title, text, a featured image and an
  *                excerpt. It brings no taxonomy: categories and tags are
  *                taxonomies of their own (config/taxonomies.php, or the
@@ -32,7 +34,8 @@ declare(strict_types=1);
  *   'product'  — something the shop sells: a price, a sale price and its dates,
  *                a code, delivery, stock and more photos
  *
- * Example, with fields of its own:
+ * Example, with fields of its own beside the start, end, location and link
+ * its archetype brings:
  *
  *   Registry::register('event', [
  *       'label'        => 'Events',
@@ -43,8 +46,6 @@ declare(strict_types=1);
  *       'supports'     => ['title', 'content'],
  *       'archetypes'   => ['event'],
  *       'fields'       => [
- *           ['key' => 'event_date', 'label' => 'Date',     'type' => 'date',     'required' => true],
- *           ['key' => 'location',   'label' => 'Location', 'type' => 'text',     'required' => true],
  *           ['key' => 'capacity',   'label' => 'Capacity', 'type' => 'number'],
  *           ['key' => 'speakers',   'label' => 'Speakers', 'type' => 'repeater',
  *            'sub_fields' => [

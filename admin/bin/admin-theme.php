@@ -14,23 +14,28 @@ declare(strict_types=1);
  * `www/admin/assets/css/tokens/signature-styles.css` is: a
  * `:root[data-theme="<key>"]` block with every token, blocks scoped to
  * `.nav-top` and to the sidebar (`.nav-rail`, `.sb`) for chrome of its own,
- * and a comment line `Name: <name>`.
+ * and a comment line `Name: <name>`. A comment line `Corners: rounded` (or
+ * `square`, as a theme with none is) names its corners: an account that has
+ * not chosen its own wears them, and so do the sign-in pages when Settings →
+ * Branding gives them this theme.
  *
- *   list   every theme, the CMS's and the site's own, and which the site
- *          offers: all of them, or the ones config.php names in
+ *   list   every theme, the CMS's and the site's own, its corners, and which
+ *          the site offers: all of them, or the ones config.php names in
  *          'admin_themes', the first of them the default
  *   check  whether a theme is ready: its file name is a plain key that is not
- *          a theme the CMS ships; it holds its `:root[data-theme]` block with
+ *          a theme the CMS ships; a Corners line says rounded or square; it
+ *          holds its `:root[data-theme]` block with
  *          every token Tuxedo's has; a top bar or sidebar block of its own
  *          sets every token Tuxedo's do, and a sidebar block covers the rail,
  *          the sidebar, an entry's side column and the drawer on a phone, as
  *          Tuxedo's does; nothing in it loads from another site (`@import`,
- *          or an address with a scheme or beginning `//`); and its text reads
- *          on its backgrounds, at 4.5:1 (WCAG AA): the ink on the page and on
- *          a card, the second ink on a card, the hero's and the inset's, a
- *          primary button's text (`--ink-on-strong`, white unless the theme
- *          sets it) on the accent, and the ink of its top bar and sidebar on
- *          their own backgrounds and on a selected row
+ *          or an address with a scheme or beginning `//`, save an SVG's
+ *          namespace inside a `data:` address, which loads nothing); and its
+ *          text reads on its backgrounds, at 4.5:1 (WCAG AA): the ink on the
+ *          page and on a card, the second ink on a card, the hero's and the
+ *          inset's, a primary button's text (`--ink-on-strong`, white unless
+ *          the theme sets it) on the accent, and the ink of its top bar and
+ *          sidebar on their own backgrounds and on a selected row
  *
  * Exit status: 0 ready (or listed), 1 not ready, 2 bad usage.
  *
@@ -69,6 +74,12 @@ const CHROME = [
 
 /** The places a sidebar block covers, as Tuxedo's does: the rail, the sidebar, an entry's side column, the drawer on a phone. */
 const SIDEBAR = ['.nav-rail', '.sb', '.entity-rail-col', '.nav-drawer'];
+
+/** The namespace an SVG names: an address in form only, never fetched. */
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+/** A `data:` address in `url()`, quoted or not: a picture drawn in one, as Carton's select chevrons are, loads nothing. */
+const DATA_ADDRESS = '/url\(\s*(?:"data:(?:[^"\\\\]|\\\\.)*"|\'data:(?:[^\'\\\\]|\\\\.)*\'|data:[^)\s"\']*)\s*\)/is';
 
 /**
  * Each rule's selectors and custom properties, comments removed.
@@ -119,13 +130,20 @@ function problems(string $key, string $css): array
     if (in_array($key, Theme::SHIPPED, true)) {
         $out[] = "\"{$key}\" is a theme the CMS ships; give the site's own theme a name of its own.";
     }
+    $said = Theme::cornersSaid($css);
+    if ($said !== null && !in_array($said, ['rounded', 'square'], true)) {
+        $out[] = "Its Corners line says \"{$said}\": it must be rounded or square.";
+    }
     if (Theme::read($key, $css) === null) {
         $out[] = "It has no :root[data-theme=\"{$key}\"] block.";
         return $out;
     }
 
-    // Read as a browser would: comments gone, escapes decoded.
+    // Read as a browser would: comments gone, escapes decoded. Between the
+    // two, each data: address loses the SVG namespace, the one place it may
+    // stand, and anything else in it is checked as the rest of the file is.
     $flat = (string) preg_replace('/\/\*.*?\*\//s', '', $css);
+    $flat = (string) preg_replace_callback(DATA_ADDRESS, static fn (array $m): string => str_replace(SVG_NAMESPACE, '', $m[0]), $flat);
     $flat = (string) preg_replace_callback('/\\\\([0-9a-fA-F]{1,6})\s?/', static fn (array $m): string => (string) mb_chr((int) hexdec($m[1])), $flat);
     $flat = strtolower((string) preg_replace('/\\\\(.)/su', '$1', $flat));
     if (str_contains($flat, '@import')) {
@@ -235,6 +253,12 @@ if ($args === ['--self-test']) {
         fwrite(STDERR, "self-test: the sample has no sidebar block\n");
         exit(1);
     }
+    // Carton's select chevron, as signature-styles.css draws it, in a site's
+    // theme; and the same drawn unquoted, its quotes and spaces escaped.
+    $chevron = ":root[data-theme=\"selftest\"] .select { background-image: url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'"
+        . " width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%235B544A' stroke-width='1.5'><path d='M3 5l3 3 3-3'/></svg>\"); }\n";
+    $bare = ":root[data-theme=\"selftest\"] .select { background-image: url(data:image/svg+xml;utf8,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%3E"
+        . "%3Cpath%20d=%27M3%205l3%203%203-3%27/%3E%3C/svg%3E); }\n";
     $cases = [
         'Tuxedo under another key is ready'           => ['selftest', $good, false],
         'dark button text on a pale accent is ready'  => ['selftest', swap($good, '--accent: #167a3e;', '--accent: #9fe0b8; --ink-on-strong: #0c1219;'), false],
@@ -243,6 +267,11 @@ if ($args === ['--self-test']) {
         'an @import'                                  => ['selftest', $good . "@import url(theme.css);\n", true],
         'a font from another site'                    => ['selftest', $good . "@font-face { src: url(https://fonts.example/x.woff2); }\n", true],
         'a font from another site, //'                => ['selftest', $good . "@font-face { src: url(//fonts.example/x.woff2); }\n", true],
+        'a select\'s chevron drawn in a data: address, as Carton\'s, is ready' => ['selftest', $good . $chevron, false],
+        'the same in single quotes is ready'          => ['selftest', $good . strtr($chevron, ['"' => "'", "'" => '"']), false],
+        'the same unquoted is ready'                  => ['selftest', $good . $bare, false],
+        'the SVG namespace as an address of its own'  => ['selftest', $good . "@font-face { src: url(" . SVG_NAMESPACE . "); }\n", true],
+        'another address inside a data: address'      => ['selftest', $good . str_replace('<path', "<image href='https://pictures.example/x.png'/><path", $chevron), true],
         'grey ink on the page'                        => ['selftest', swap($good, '--ink: #0c1219;', '--ink: #c0c4c8;'), true],
         'white on a pale accent'                      => ['selftest', swap($good, '--accent: #167a3e;', '--accent: #9fe0b8;'), true],
         'dark ink on the dark top bar'                => ['selftest', swap($good, "--bg: #0d1218; --surface: #0d1218; --surface-2: #161c25; --ink: #f5f5f6;",
@@ -256,6 +285,9 @@ if ($args === ['--self-test']) {
         'a file name that is not a plain key'         => ['Self_Test', sample('Self_Test'), true],
         'a file name that is not its key'             => ['other', $good, true],
         'a colour that cannot be measured'            => ['selftest', swap($good, '--ink: #0c1219;', '--ink: var(--x);'), true],
+        'Corners: rounded is ready'                   => ['selftest', swap($good, "/* Name: Self test */\n", "/* Name: Self test\n   Corners: rounded */\n"), false],
+        'Corners: square is ready'                    => ['selftest', swap($good, "/* Name: Self test */\n", "/* Name: Self test */\n/* Corners: Square */\n"), false],
+        'Corners that are neither is refused'         => ['selftest', swap($good, "/* Name: Self test */\n", "/* Name: Self test */\n/* Corners: soft */\n"), true],
     ];
     $wrong = 0;
     foreach ($cases as $case => [$key, $css, $refused]) {
@@ -263,6 +295,20 @@ if ($args === ['--self-test']) {
         if ($got !== $refused) {
             $wrong++;
             echo "  FAIL  {$case}: " . ($refused ? 'not refused' : 'refused: ' . implode(' ', problems($key, $css))) . "\n";
+        }
+    }
+
+    // THE CORNERS A THEME NAMES: rounded is Rounded, anything else Square.
+    $cornersOf = static fn (string $css): string => (string) (Theme::read('selftest', $css)['corners'] ?? '');
+    foreach ([
+        'Corners: rounded is Rounded'      => [swap($good, "/* Name: Self test */\n", "/* Name: Self test\n   Corners: rounded */\n"), 'modern'],
+        'Corners: Rounded, capitalised'    => [swap($good, "/* Name: Self test */\n", "/* Name: Self test */\n/* Corners: Rounded */\n"), 'modern'],
+        'Corners: square is Square'        => [swap($good, "/* Name: Self test */\n", "/* Name: Self test */\n/* Corners: square */\n"), 'classic'],
+        'no Corners line is Square'        => [$good, 'classic'],
+    ] as $case => [$css, $want]) {
+        if ($cornersOf($css) !== $want) {
+            $wrong++;
+            echo "  FAIL  {$case}: " . $cornersOf($css) . "\n";
         }
     }
 
@@ -304,7 +350,7 @@ if ($args === ['--self-test']) {
 if ($args === ['list']) {
     $offered = array_column(Theme::offered(), 'key');
     foreach (Theme::all() as $t) {
-        printf("%-14s %-24s %-5s %-36s %s\n", $t['key'], $t['label'], $t['kind'],
+        printf("%-14s %-24s %-5s %-7s %-36s %s\n", $t['key'], $t['label'], $t['kind'], $t['corners'] === 'modern' ? 'rounded' : 'square',
             $t['href'] === null ? 'ships with the CMS' : Theme::SITE_DIR . '/' . $t['key'] . '.css',
             $t['key'] === Theme::defaultKey() ? 'default' : (in_array($t['key'], $offered, true) ? 'offered' : 'not offered'));
     }
@@ -330,7 +376,7 @@ if (count($args) === 2 && $args[0] === 'check') {
     }
     if ($out === []) {
         $theme = Theme::read($key, (string) file_get_contents($file));
-        echo "READY  {$key}: \"{$theme['label']}\", {$theme['kind']}. Set it on an account's Admin theme, or as the sign-in page's on Settings → Branding.\n";
+        echo "READY  {$key}: \"{$theme['label']}\", {$theme['kind']}, " . ($theme['corners'] === 'modern' ? 'rounded' : 'square') . ". Set it on an account's Admin theme, or as the sign-in page's on Settings → Branding.\n";
         exit(0);
     }
     echo "NOT READY  {$key}\n";

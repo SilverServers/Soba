@@ -183,9 +183,10 @@ final class Courses
      * each lesson its address, its minutes, whether it is a free preview,
      * whether this visitor may open it and whether this member has marked it
      * done; the lessons and minutes in all; the first lesson this visitor may
-     * open; and the course's files.
+     * open; the course's files; and what its type calls a course, as written
+     * and within a sentence (`label()`, `noun()`).
      *
-     * @return array{modules: list<array<string, mixed>>, lessons: int, minutes: int, first: array<string, mixed>|null, files: list<array<string, mixed>>}
+     * @return array{modules: list<array<string, mixed>>, lessons: int, minutes: int, first: array<string, mixed>|null, files: list<array<string, mixed>>, label: string, noun: string}
      */
     public static function outline(array $course): array
     {
@@ -245,6 +246,8 @@ final class Courses
             'minutes' => $minutes,
             'first'   => $first,
             'files'   => self::files((int) $course['id'], 'course_files'),
+            'label'   => self::label((string) $course['post_type']),
+            'noun'    => self::noun((string) $course['post_type']),
         ];
     }
 
@@ -418,6 +421,40 @@ final class Courses
     public static function courseTypes(): array
     {
         return array_values(array_filter(array_map('strval', array_keys(Registry::all())), [self::class, 'isCourseType']));
+    }
+
+    // ── What a course is called ─────────────────────────────────────────────
+
+    /**
+     * A COURSE'S NAME FOR ITS KIND, where the CMS speaks to members: its
+     * type's own Singular label, or its plural, as Structure → Content types
+     * writes it ("Online workshop"). With no type, or one that is not a course
+     * type, the site's one course type's; "Course" where it has several or none.
+     */
+    public static function label(?string $typeKey = null, bool $plural = false): string
+    {
+        if ($typeKey === null || !self::isCourseType($typeKey)) {
+            $types   = self::courseTypes();
+            $typeKey = count($types) === 1 ? $types[0] : null;
+        }
+        $type  = $typeKey !== null ? Registry::get($typeKey) : null;
+        $label = trim((string) ($type[$plural ? 'label' : 'label_single'] ?? ''));
+
+        return $label !== '' ? $label : ($plural ? 'Courses' : 'Course');
+    }
+
+    /** The same within a sentence, lower-cased: "Buy the online workshop". */
+    public static function noun(?string $typeKey = null, bool $plural = false): string
+    {
+        return mb_strtolower(self::label($typeKey, $plural));
+    }
+
+    /** The same with its article, as a sentence begins: "An online workshop". */
+    public static function aNoun(?string $typeKey = null): string
+    {
+        $noun = self::noun($typeKey);
+
+        return (preg_match('/^[aeiou]/', $noun) === 1 ? 'An ' : 'A ') . $noun;
     }
 
     /**

@@ -227,6 +227,10 @@ class TermController
         // for it (`Helpers\Theme`), handed the rows and the SEO by the names
         // a site's own theme reads — and the title and description,
         // which a new theme should not have to recompute.
+        // ASKED FOR A SPAN (`?pickup=…&return=…`): how many of each item rented
+        // by the day are free then, for the template to mark or filter them.
+        $rentalSpan = \Cms\Rentals\Availability::spanFor($posts);
+
         $themed = Theme::template('term', $this->taxonomyKey);
         if ($themed !== null) {
             Theme::render($themed, [
@@ -246,6 +250,7 @@ class TermController
                 'next'        => $paged['next'],
                 'schemaGraph' => $graph,
                 'breadcrumbs' => $breadcrumbItems,
+                'rentalSpan'  => $rentalSpan,
             ]);
             return;
         }

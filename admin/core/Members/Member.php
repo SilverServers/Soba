@@ -140,7 +140,7 @@ final class Member
         )->execute([
             ':e' => self::normal($email),
             ':n' => trim($name),
-            ':h' => $password === '' ? '' : password_hash($password, PASSWORD_DEFAULT),
+            ':h' => $password === '' ? '' : \Cms\Auth\Password::hash($password),
         ]);
         $id = (int) $db->lastInsertId();
         if ($confirmed) {
@@ -166,7 +166,7 @@ final class Member
     public static function setPassword(int $id, string $password): void
     {
         Database::getInstance()->prepare('UPDATE members SET password_hash = :h WHERE id = :id')
-            ->execute([':h' => password_hash($password, PASSWORD_DEFAULT), ':id' => $id]);
+            ->execute([':h' => \Cms\Auth\Password::hash($password), ':id' => $id]);
     }
 
     /**

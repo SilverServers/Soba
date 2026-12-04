@@ -489,6 +489,16 @@ ob_start();
                         <?= \Cms\Ui\ChildRows::panel($isNew ? null : $post, $childPanel, $labelSingle) ?>
                     <?php endforeach; ?>
 
+                    <?php // ── AN ITEM RENTED BY THE DAY: ITS UNITS ────────────
+                          // Each with its number and a serial number staff
+                          // alone see, saved with the entry (`Rentals\Units`);
+                          // a refused save draws the rows again as typed. ?>
+                    <?php if (\Cms\Rentals\Item::isType((string) $contentType['key'])): ?>
+                        <?= \Cms\Rentals\Units::card($isNew ? null : $post,
+                                ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['rental_units_card'])
+                                    ? (is_array($_POST['rental_units'] ?? null) ? $_POST['rental_units'] : []) : null) ?>
+                    <?php endif; ?>
+
 
                     <?php // ── SOLD IN MORE THAN ONE FORM ──────────────────────
                           // Only for a type that carries the `product` kind, and

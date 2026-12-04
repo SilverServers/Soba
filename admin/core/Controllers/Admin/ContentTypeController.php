@@ -354,6 +354,9 @@ class ContentTypeController
         self::saveAuthor($id, (string) $this->contentType['key']);
 
         Meta::saveFields($id, $contentType['fields'], $_POST);
+        if (\Cms\Rentals\Item::isType((string) $contentType['key'])) {
+            \Cms\Rentals\Units::saveFromEditor($id, $_POST);
+        }
 
         // Save SEO meta. The title box starts from the Entries pattern, so a
         // title still saying exactly that is stored as none (`Head::ownTitle()`)
@@ -555,6 +558,9 @@ class ContentTypeController
         $isProduct     = in_array('product', (array) ($contentType['archetypes'] ?? []), true) && !$sellsOriginal;
         $countsBefore  = $isProduct ? \Cms\Commerce\Stock::countsOf((int) $vars['id']) : [];
         Meta::saveFields((int) $vars['id'], self::withoutPriceForCourseAuthor($sellsOriginal ? self::withoutProductFields($contentType['fields']) : $contentType['fields']), $_POST);
+        if (\Cms\Rentals\Item::isType((string) $contentType['key'])) {
+            \Cms\Rentals\Units::saveFromEditor((int) $vars['id'], $_POST);
+        }
 
         // ── AND THE OPTIONS THIS PRODUCT IS SOLD IN ────────────────────────
         // THE MARKER, NOT THE ROWS, IS WHAT SAYS THE PANEL WAS THERE. A form
@@ -648,7 +654,7 @@ class ContentTypeController
             return;
         }
         // A COURSE THAT HAS BEEN SOLD is archived, not trashed (`Courses::removalRefused()`).
-        if (($why = Courses::removalRefused($post) ?? \Cms\Bookings\Offering::removalRefused($post)) !== null) {
+        if (($why = Courses::removalRefused($post) ?? \Cms\Bookings\Offering::removalRefused($post) ?? \Cms\Rentals\Item::removalRefused($post)) !== null) {
             $this->refuseRemoval($post, 'trash', $why, '/' . $this->contentType['admin_slug']);
         }
         Post::trash((int) $vars['id']);
@@ -845,6 +851,10 @@ class ContentTypeController
     {
         Auth::requireAuth();
         $post = $this->rowEntry($vars);
+        // AS THE TRASH BUTTON ASKS: a course sold, an offering booked or an item rented stays.
+        if (($why = Courses::removalRefused($post) ?? \Cms\Bookings\Offering::removalRefused($post) ?? \Cms\Rentals\Item::removalRefused($post)) !== null) {
+            self::rowRefused([$why]);
+        }
         Post::trash((int) $post['id']);
         self::rowAnswer(200, ['data' => ['id' => (int) $post['id']]]);
     }
@@ -1285,7 +1295,7 @@ class ContentTypeController
         if (($post = $this->entryFor($vars)) === null) {
             return;
         }
-        if (($why = Courses::removalRefused($post) ?? \Cms\Bookings\Offering::removalRefused($post)) !== null) {
+        if (($why = Courses::removalRefused($post) ?? \Cms\Bookings\Offering::removalRefused($post) ?? \Cms\Rentals\Item::removalRefused($post)) !== null) {
             $this->refuseRemoval($post, 'delete', $why, '/' . $this->contentType['admin_slug'] . '/trash');
         }
         // revisions has no FK to posts (it spans posts and pages), so nothing
@@ -1390,7 +1400,7 @@ class ContentTypeController
                     $skipped[] = ['title' => (string) $post['title'], 'reason' => $reason];
                     continue;
                 }
-            } elseif (in_array($action, ['trash', 'delete'], true) && ($why = Courses::removalRefused($post) ?? \Cms\Bookings\Offering::removalRefused($post)) !== null) {
+            } elseif (in_array($action, ['trash', 'delete'], true) && ($why = Courses::removalRefused($post) ?? \Cms\Bookings\Offering::removalRefused($post) ?? \Cms\Rentals\Item::removalRefused($post)) !== null) {
                 $skipped[] = ['title' => (string) $post['title'], 'reason' => $why];
                 continue;
             } elseif ($action === 'trash') {
@@ -1868,7 +1878,7 @@ class ContentTypeController
         if ($status === 'password') {
             $newPassword = trim($postData['post_password'] ?? '');
             if ($newPassword !== '') {
-                $passwordHash = password_hash($newPassword, PASSWORD_DEFAULT);
+                $passwordHash = \Cms\Auth\Password::hash($newPassword);
             } elseif ($existing !== null) {
                 $passwordHash = $existing['password_hash'] ?? null;
             }
@@ -2283,6 +2293,10 @@ class ContentTypeController
         $ending = self::endingProblem($postData);
         if ($ending !== null) {
             $errors[] = $ending;
+        }
+        // AN ITEM RENTED BY THE DAY: its Units card's rows (`Rentals\Units::problems()`).
+        if (array_key_exists('rental_units_card', $postData) && \Cms\Rentals\Item::isType((string) $this->contentType['key'])) {
+            array_push($errors, ...\Cms\Rentals\Units::problems(is_array($postData['rental_units'] ?? null) ? array_values($postData['rental_units']) : []));
         }
 
         // TWO PASSES, AND THE ORDER MATTERS. Sanitise everything first, then

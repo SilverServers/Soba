@@ -53,6 +53,9 @@ final class Emails
         'offering'     => 'what was booked',
         'date'         => 'the booking\'s day',
         'time'         => 'the booking\'s start time',
+        'rental'       => 'the rental\'s number',
+        'pickup'       => 'the rental\'s pickup day',
+        'return'       => 'the rental\'s return day',
     ];
 
     /** The groups Settings → Email lists them in, in order, each its section's title (its mark: `Ui\Sections`, emails-{group}). */
@@ -61,6 +64,7 @@ final class Emails
         'members'  => 'Member emails',
         'courses'  => 'Course emails',
         'bookings' => 'Booking emails',
+        'rentals'  => 'Rental emails',
     ];
 
     /**
@@ -214,6 +218,76 @@ final class Emails
             'subject' => '{site} — thank you: {offering}, {date}, {time}', 'heading' => '',
             'opening' => 'Thank you for coming.', 'closing' => '',
         ],
+        'rental-confirmed' => [
+            'group' => 'rentals', 'label' => 'Rental confirmed',
+            'when'  => 'To the renter when a rental paid online is confirmed, with their signed copies.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — rental {rental} confirmed: {pickup} to {return}', 'heading' => '',
+            'opening' => 'Your rental is confirmed.', 'closing' => '',
+        ],
+        'rental-request-received' => [
+            'group' => 'rentals', 'label' => 'Reservation request received',
+            'when'  => 'To the renter as they send a reservation request, with their signed copies.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — reservation request {rental} received', 'heading' => '',
+            'opening' => 'Thank you: we have your reservation request.', 'closing' => '',
+        ],
+        'rental-request-confirmed' => [
+            'group' => 'rentals', 'label' => 'Reservation confirmed',
+            'when'  => 'To the renter when staff confirm their reservation request.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — reservation {rental} confirmed: {pickup} to {return}', 'heading' => '',
+            'opening' => 'Your reservation is confirmed.', 'closing' => '',
+        ],
+        'rental-request-declined' => [
+            'group' => 'rentals', 'label' => 'Reservation declined',
+            'when'  => 'To the renter when staff decline their reservation request.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — reservation {rental} declined', 'heading' => '',
+            'opening' => 'We are sorry: we cannot take this reservation.', 'closing' => '',
+        ],
+        'rental-pickup-reminder' => [
+            'group' => 'rentals', 'label' => 'Pickup reminder',
+            'when'  => 'To the renter the day before pickup, with the link to approve the deposit and what to bring.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — your rental {rental} starts tomorrow, {pickup}', 'heading' => '',
+            'opening' => 'A reminder: your rental starts tomorrow.', 'closing' => '',
+        ],
+        'rental-return-reminder' => [
+            'group' => 'rentals', 'label' => 'Return reminder',
+            'when'  => 'To the renter the day a rental is due back.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — rental {rental} is due back today', 'heading' => '',
+            'opening' => 'A reminder: your rental is due back today.', 'closing' => '',
+        ],
+        'rental-deposit-released' => [
+            'group' => 'rentals', 'label' => 'Deposit released',
+            'when'  => 'To the renter when everything is back in good order and the deposit is released or given back.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — rental {rental}: your deposit is released', 'heading' => '',
+            'opening' => 'Thank you for bringing everything back.', 'closing' => '',
+        ],
+        'rental-deposit-kept' => [
+            'group' => 'rentals', 'label' => 'Deposit kept for damage',
+            'when'  => 'To the renter when part of the deposit is kept for damage, with the reason.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — rental {rental}: part of your deposit was kept', 'heading' => '',
+            'opening' => 'Some of what you rented came back damaged.', 'closing' => '',
+        ],
+        'rental-deposit-refunded' => [
+            'group' => 'rentals', 'label' => 'Deposit refunded',
+            'when'  => 'To the renter when a deposit charged at pickup is refunded.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — rental {rental}: your deposit is refunded', 'heading' => '',
+            'opening' => 'Thank you for bringing everything back.', 'closing' => '',
+        ],
+        'rental-signed' => [
+            'group' => 'rentals', 'label' => 'Signed copies',
+            'when'  => 'To the renter when documents are signed at the counter, with the signed copies.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — rental {rental}: your signed copies', 'heading' => '',
+            'opening' => 'Here are the documents you signed.', 'closing' => '',
+        ],
     ];
 
     /** What the CMS writes between each email's opening and closing, as its screen says it. */
@@ -237,6 +311,16 @@ final class Emails
         'booking-cancelled'      => 'what was booked, when and for how many, and its page',
         'booking-reminder'       => 'what was booked, when and for how many, and its page',
         'booking-thanks'         => 'what was booked and when, and the review link when Settings → Bookings has one',
+        'rental-confirmed'         => 'what is rented and for which days, then the pickup or delivery, the deposit and the return, and the rental\'s page',
+        'rental-request-received'  => 'what is asked for and for which days, that nothing has been charged, and the rental\'s page',
+        'rental-request-confirmed' => 'what is rented and for which days, then the pickup or delivery, the deposit and the return, and the rental\'s page',
+        'rental-request-declined'  => 'what was asked for and for which days, why when staff say, and the rental\'s page',
+        'rental-pickup-reminder'   => 'what is rented and for which days, the pickup, the deposit and the link to approve it, and the rental\'s page',
+        'rental-return-reminder'   => 'what is rented, that it is due back today, and the rental\'s page',
+        'rental-deposit-released'  => 'what was rented, that the deposit was released, and the rental\'s page',
+        'rental-deposit-kept'      => 'what was rented, how much of the deposit was kept and why, and the rental\'s page',
+        'rental-deposit-refunded'  => 'what was rented, that the deposit was refunded, and the rental\'s page',
+        'rental-signed'            => 'what is rented, that the signed copies are attached, and the rental\'s page',
     ];
 
     /** @var array<string, array<string, string>> wording being tried, not saved, by email (`trying()`) */
@@ -250,6 +334,7 @@ final class Emails
             'members'  => \Cms\Members\Member::inUse(),
             'courses'  => \Cms\Content\Courses::courseTypes() !== [],
             'bookings' => \Cms\Bookings\Offering::types() !== [],
+            'rentals'  => \Cms\Rentals\Item::types() !== [],
             default    => false,
         };
     }

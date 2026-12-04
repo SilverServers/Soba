@@ -2068,6 +2068,73 @@ body {
 }
 .book__waiver { margin: 0; }
 
+/* ── An item rented by the day, on its page (`partials/rent-form.php`) ──────
+   ITS RATES ARE TILES in a row that wraps, each its name over its price, as a
+   booking's times are; the deposit is one of them. ITS DAYS sit side by side,
+   and the quote the server gives for them reads under them as a sentence. */
+.rent { margin-top: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); }
+.rent__rates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: var(--sp-2);
+  margin: 0;
+}
+.rent__rate {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+}
+.rent__rate dt { font-size: var(--fs-xs); color: var(--ink-3); }
+.rent__rate dd { margin: 0; font-weight: var(--fw-medium); }
+.rent__how { margin: 0; font-size: var(--fs-sm); }
+.rent__form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.rent__days {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+.rent__quantity { max-width: 120px; }
+.rent__quote { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.rent__quote[data-rent-quote="refused"] { color: var(--danger); }
+
+/* The basket's dates, under its lines: their own small form. */
+.rent-dates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-5);
+}
+.rent-dates__title { margin: 0; }
+
+/* A document signed at the checkout: its wording in a box that scrolls, so a
+   long agreement does not push the signature off the page, then the name,
+   the pad and I agree. */
+.rent-doc { display: flex; flex-direction: column; gap: var(--sp-3); }
+.rent-doc__wording {
+  max-height: 260px;
+  overflow-y: auto;
+  padding: var(--sp-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh);
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+}
+.rent-doc__wording:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.rent-doc .shop-check { margin-bottom: 0; }
+.rent-pay p { margin: 0 0 var(--sp-3); }
+.shop-summary__detail { display: block; }
+
+/* A rental on its confirmation: what happens next, in order, and its copies. */
+.rent-next { margin: 0 0 var(--sp-4); padding-left: var(--sp-5); }
+.rent-next li + li { margin-top: var(--sp-1); }
+.rent-docs { margin: var(--sp-1) 0 var(--sp-4); padding-left: var(--sp-5); }
+
 /* ── A booking's own page (`booking.php`): its facts as label and value ───── */
 .booking__facts {
   display: grid;

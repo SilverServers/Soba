@@ -1,0 +1,705 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Cms\Documents;
+
+use DateTimeImmutable;
+use DateTimeInterface;
+use InvalidArgumentException;
+
+/**
+ * A PDF WRITTEN HERE, WITH NO LIBRARY, for the documents a customer signs: a
+ * rental agreement, a waiver. Each is emailed to the customer and kept
+ * privately as the record of what was agreed, so it has to open in any PDF
+ * viewer, years from now, and say exactly what the customer saw.
+ *
+ * A document is written top to bottom: heading(), subheading(), paragraph(),
+ * fields() for rows of a label and its value, image() for a picture such as
+ * the customer's drawn signature, rule() for a line across the page, and then
+ * output() for the file. Pages are US Letter with 54 pt margins and break by
+ * themselves. Every page's footer carries the document's title and "Page n of
+ * m", so a page that goes astray still says where it belongs and a missing one
+ * shows.
+ *
+ * ── WHAT IT CAN PRINT ───────────────────────────────────────────────────────
+ * Text is set in Helvetica and Helvetica-Bold, two of the standard fonts every
+ * PDF viewer carries, so the file names them and holds no font. Lines are
+ * wrapped by those fonts' own character widths (the two tables below), which
+ * the file also states, so a viewer that draws them with a lookalike keeps
+ * every line where it was set. These fonts reach the letters of Windows-1252:
+ * English, French, Spanish, German and the other Western European languages,
+ * with curly quotes, dashes, the euro sign, the ellipsis and the bullet.
+ *
+ * A character outside it, in another script or an emoji, prints as "?", and
+ * lossy() says so, so a caller can tell before the document goes out. Printing
+ * another script needs a font embedded in the file, and the only fonts the CMS
+ * ships are WOFF2, which PHP cannot unpack without the Brotli extension. A
+ * space or hyphen with a twin inside Windows-1252 prints as the twin (the
+ * narrow no-break space French puts before a colon is a no-break space), and
+ * characters that print as nothing, a soft hyphen or a zero-width space, are
+ * left out.
+ *
+ * Nothing is added to the words. A word too long for a line, such as a long
+ * address, is broken where it meets the margin, with no hyphen, and every line
+ * is real text, so the document can be searched and quoted.
+ *
+ * ── PICTURES ────────────────────────────────────────────────────────────────
+ * A picture is decoded with GD and kept at its own pixels, compressed, with
+ * its transparency as a soft mask: a signature drawn on a transparent canvas
+ * prints as the stroke alone. Soft masks are why the file is PDF 1.4.
+ */
+final class Pdf
+{
+    /** US Letter in points (72 to the inch), and the margin on every side. */
+    private const PAGE_WIDTH  = 612.0;
+    private const PAGE_HEIGHT = 792.0;
+    private const MARGIN      = 54.0;
+
+    /** The top of the text on every page, and the width of a line. */
+    private const TOP  = self::PAGE_HEIGHT - self::MARGIN;
+    private const LINE = self::PAGE_WIDTH - 2 * self::MARGIN;
+
+    /** Type sizes and the line spacing that goes with each, in points. */
+    private const BODY            = 10.5;
+    private const BODY_LEADING    = 14.0;
+    private const HEADING         = 16.0;
+    private const HEADING_LEADING = 20.0;
+    private const SUB             = 12.0;
+    private const SUB_LEADING     = 15.0;
+    private const CAPTION         = 9.0;
+    private const CAPTION_LEADING = 12.0;
+    private const FOOTER          = 8.0;
+
+    /** Space after a paragraph, between two field rows and between a field's two columns. */
+    private const PARAGRAPH_GAP = 6.0;
+    private const ROW_GAP       = 3.0;
+    private const COLUMN_GAP    = 14.0;
+
+    /** Where the footer's line stands, inside the bottom margin. */
+    private const FOOTER_BASELINE = 30.0;
+
+    /**
+     * The largest picture decoded, in pixels. A signature canvas is a few
+     * hundred thousand; this stops a hostile upload from taking the server's
+     * memory.
+     */
+    private const MAX_PIXELS = 4_000_000;
+
+    /**
+     * Helvetica's advance widths, in thousandths of the type size, for the
+     * Windows-1252 bytes 32 to 255, from the font's published metrics. The six
+     * bytes Windows-1252 leaves unused (127, 129, 141, 143, 144, 157) draw a
+     * bullet in some viewers and are never written here; they hold its width.
+     */
+    private const HELVETICA = [32 =>
+        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+        556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+        1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+        667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+        333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+        556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584, 350,
+        556, 350, 222, 556, 333, 1000, 556, 556, 333, 1000, 667, 333, 1000, 350, 611, 350,
+        350, 222, 222, 333, 333, 350, 556, 1000, 333, 1000, 500, 333, 944, 350, 500, 667,
+        278, 333, 556, 556, 556, 556, 260, 556, 333, 737, 370, 556, 584, 333, 737, 333,
+        400, 584, 333, 333, 333, 556, 537, 278, 333, 333, 365, 556, 834, 834, 834, 611,
+        667, 667, 667, 667, 667, 667, 1000, 722, 667, 667, 667, 667, 278, 278, 278, 278,
+        722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667, 611,
+        556, 556, 556, 556, 556, 556, 889, 500, 556, 556, 556, 556, 278, 278, 278, 278,
+        556, 556, 556, 556, 556, 556, 556, 584, 611, 556, 556, 556, 556, 500, 556, 500,
+    ];
+
+    /** Helvetica-Bold's advance widths, the same way. */
+    private const HELVETICA_BOLD = [32 =>
+        278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278,
+        556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611,
+        975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778,
+        667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556,
+        333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
+        611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584, 350,
+        556, 350, 278, 556, 500, 1000, 556, 556, 333, 1000, 667, 333, 1000, 350, 611, 350,
+        350, 278, 278, 500, 500, 350, 556, 1000, 333, 1000, 556, 333, 944, 350, 500, 667,
+        278, 333, 556, 556, 556, 556, 280, 556, 333, 737, 370, 556, 584, 333, 737, 333,
+        400, 584, 333, 333, 333, 611, 556, 278, 333, 333, 365, 556, 834, 834, 834, 611,
+        722, 722, 722, 722, 722, 722, 1000, 722, 667, 667, 667, 667, 278, 278, 278, 278,
+        722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667, 611,
+        556, 556, 556, 556, 556, 556, 889, 556, 556, 556, 556, 556, 278, 278, 278, 278,
+        611, 611, 611, 611, 611, 611, 611, 584, 611, 611, 611, 611, 611, 556, 611, 556,
+    ];
+
+    /**
+     * The letters and signs Windows-1252 keeps between bytes 128 and 159, by
+     * code point. Bytes 160 to 255 are the code points of the same number.
+     */
+    private const CP1252 = [
+        0x20AC => 0x80, 0x201A => 0x82, 0x0192 => 0x83, 0x201E => 0x84, 0x2026 => 0x85, 0x2020 => 0x86,
+        0x2021 => 0x87, 0x02C6 => 0x88, 0x2030 => 0x89, 0x0160 => 0x8A, 0x2039 => 0x8B, 0x0152 => 0x8C,
+        0x017D => 0x8E, 0x2018 => 0x91, 0x2019 => 0x92, 0x201C => 0x93, 0x201D => 0x94, 0x2022 => 0x95,
+        0x2013 => 0x96, 0x2014 => 0x97, 0x02DC => 0x98, 0x2122 => 0x99, 0x0161 => 0x9A, 0x203A => 0x9B,
+        0x0153 => 0x9C, 0x017E => 0x9E, 0x0178 => 0x9F,
+    ];
+
+    /**
+     * Spaces and hyphens outside Windows-1252, by the byte of their twin in it:
+     * the no-break ones (figure space, narrow no-break space) as a no-break
+     * space, the other widths of space as a space, and the hyphens and the
+     * minus sign as a hyphen.
+     */
+    private const TWINS = [
+        0x2000 => 0x20, 0x2001 => 0x20, 0x2002 => 0x20, 0x2003 => 0x20, 0x2004 => 0x20, 0x2005 => 0x20,
+        0x2006 => 0x20, 0x2007 => 0xA0, 0x2008 => 0x20, 0x2009 => 0x20, 0x200A => 0x20, 0x202F => 0xA0,
+        0x2010 => 0x2D, 0x2011 => 0x2D, 0x2212 => 0x2D,
+    ];
+
+    /** Characters that print as nothing: soft hyphen, zero-width space and joiners, word joiner, byte order mark. */
+    private const INVISIBLE = [0x00AD => true, 0x200B => true, 0x200C => true, 0x200D => true, 0x2060 => true, 0xFEFF => true];
+
+    /** @var list<list<string>> each page's drawing, in order */
+    private array $pages = [];
+
+    /** @var list<array{width: int, height: int, rgb: string, alpha: ?string}> each picture's pixels, and its opacity when it has transparency */
+    private array $images = [];
+
+    /** @var array<int, list<int>> the pictures each page draws (numbered from 1), by page */
+    private array $drawn = [];
+
+    /** The top of the space left on the current page, in points from the bottom edge. */
+    private float $y = self::TOP;
+
+    private bool $lossy = false;
+
+    /** The title as the footer prints it. */
+    private string $footerTitle;
+
+    private DateTimeImmutable $created;
+
+    /**
+     * $title and $author go in the file's document information, and the title
+     * in every footer as well. $creator is what made the file, shown in a
+     * viewer's document properties: the site's own name (the Site title),
+     * never the product's, since the file reaches a customer. $created is the
+     * moment the document records, now when not given.
+     */
+    public function __construct(
+        private readonly string $title = '',
+        private readonly string $author = '',
+        private readonly string $creator = '',
+        ?DateTimeInterface $created = null,
+    ) {
+        $this->created     = $created !== null ? DateTimeImmutable::createFromInterface($created) : new DateTimeImmutable();
+        $this->footerTitle = str_replace("\n", ' ', $this->encode($title));
+    }
+
+    /** A title, in bold at 16 pt, kept on a page with the first lines of what follows. */
+    public function heading(string $text): self
+    {
+        return $this->headingLines($text, self::HEADING, self::HEADING_LEADING, 6.0, 8.0);
+    }
+
+    /** A part's title, in bold at 12 pt, kept on a page with the first lines of what follows. */
+    public function subheading(string $text): self
+    {
+        return $this->headingLines($text, self::SUB, self::SUB_LEADING, 10.0, 4.0);
+    }
+
+    /**
+     * Text at 10.5 pt, wrapped to the line. A blank line in it starts a new
+     * paragraph; a single line break is kept as one.
+     */
+    public function paragraph(string $text): self
+    {
+        foreach (preg_split('/\n(?: *\n)+/', $this->encode($text)) ?: [] as $part) {
+            $part = trim($part, "\n");
+            if (trim($part) === '') {
+                continue;
+            }
+            $this->lines($this->wrap($part, false, self::BODY, self::LINE), false, self::BODY, self::BODY_LEADING);
+            $this->gap(self::PARAGRAPH_GAP);
+        }
+
+        return $this;
+    }
+
+    /**
+     * Rows of a label in bold and its value beside it, each wrapped in its own
+     * column: the record of a signing (the document's version, the rental
+     * number, what it covers, the typed name, the date and time, the IP
+     * address). The labels' column is as wide as the widest label, up to two
+     * fifths of the line, and a longer label wraps inside it. A row that fits
+     * on a page is kept on one.
+     *
+     * @param array<string|int, string|int|float|null> $pairs label => value
+     */
+    public function fields(array $pairs): self
+    {
+        $rows   = [];
+        $widest = 0.0;
+        foreach ($pairs as $label => $value) {
+            $label  = $this->encode((string) $label);
+            $rows[] = [$label, $this->encode((string) $value)];
+            foreach (explode("\n", $label) as $part) {
+                $widest = max($widest, self::width($part, true, self::BODY));
+            }
+        }
+        if ($rows === []) {
+            return $this;
+        }
+        $labelWidth = min($widest, self::LINE * 0.4);
+        $valueX     = self::MARGIN + $labelWidth + self::COLUMN_GAP;
+        $valueWidth = self::LINE - $labelWidth - self::COLUMN_GAP;
+
+        foreach ($rows as [$label, $value]) {
+            $left  = $this->wrap($label, true, self::BODY, $labelWidth);
+            $right = $this->wrap($value, false, self::BODY, $valueWidth);
+            $count = max(count($left), count($right));
+            $this->room(min($count * self::BODY_LEADING, self::TOP - self::MARGIN));
+            for ($i = 0; $i < $count; $i++) {
+                $this->room(self::BODY_LEADING);
+                $baseline = $this->baseline(self::BODY, self::BODY_LEADING);
+                $this->draw(self::text($left[$i] ?? '', true, self::BODY, self::MARGIN, $baseline));
+                $this->draw(self::text($right[$i] ?? '', false, self::BODY, $valueX, $baseline));
+                $this->y -= self::BODY_LEADING;
+            }
+            $this->gap(self::ROW_GAP);
+        }
+        $this->gap(self::PARAGRAPH_GAP - self::ROW_GAP);
+
+        return $this;
+    }
+
+    /**
+     * A picture, such as the customer's signature drawn on a canvas, $widthPt
+     * points wide (a line's width at most) and as tall as its own shape makes
+     * it, at the left margin, with a caption under it. It moves to the next
+     * page when it does not fit on this one, and is made smaller when it would
+     * not fit on any. Any picture GD reads will do, PNG first among them, and
+     * its transparency is kept.
+     *
+     * @throws InvalidArgumentException when the bytes are not a picture GD reads, or one too large to decode
+     */
+    public function image(string $pngBytes, float $widthPt, string $caption = ''): self
+    {
+        if ($pngBytes === '') {
+            throw new InvalidArgumentException('The picture could not be read.');
+        }
+        $size = @getimagesizefromstring($pngBytes);
+        if ($size === false || $size[0] < 1 || $size[1] < 1) {
+            throw new InvalidArgumentException('The picture could not be read.');
+        }
+        if ($size[0] * $size[1] > self::MAX_PIXELS) {
+            throw new InvalidArgumentException('The picture is too large: it may have ' . number_format(self::MAX_PIXELS) . ' pixels at most.');
+        }
+        $im = @imagecreatefromstring($pngBytes);
+        if ($im === false) {
+            throw new InvalidArgumentException('The picture could not be read.');
+        }
+        if (!imageistruecolor($im)) {
+            imagepalettetotruecolor($im);
+        }
+        $w = imagesx($im);
+        $h = imagesy($im);
+
+        // GD holds transparency in 7 bits, 0 opaque to 127 clear; a soft mask
+        // holds opacity in 8, 0 clear to 255 opaque.
+        $opacity = [];
+        for ($a = 0; $a <= 127; $a++) {
+            $opacity[$a] = chr((int) round((127 - $a) * 255 / 127));
+        }
+        $rgb   = '';
+        $alpha = '';
+        $clear = false;
+        for ($y = 0; $y < $h; $y++) {
+            for ($x = 0; $x < $w; $x++) {
+                $c      = imagecolorat($im, $x, $y);
+                $a      = ($c >> 24) & 0x7F;
+                $rgb   .= chr(($c >> 16) & 0xFF) . chr(($c >> 8) & 0xFF) . chr($c & 0xFF);
+                $alpha .= $opacity[$a];
+                $clear  = $clear || $a !== 0;
+            }
+        }
+        unset($im);
+
+        // A picture with no transparency in it needs no mask.
+        $this->images[] = ['width' => $w, 'height' => $h, 'rgb' => $rgb, 'alpha' => $clear ? $alpha : null];
+        $name           = '/Im' . count($this->images);
+
+        $lines  = trim($caption) === '' ? [] : $this->wrap($this->encode($caption), false, self::CAPTION, self::LINE);
+        $under  = $lines === [] ? 0.0 : 4.0 + count($lines) * self::CAPTION_LEADING;
+        $width  = min(max($widthPt, 1.0), self::LINE);
+        $height = $width * $h / $w;
+        $most   = max(self::TOP - self::MARGIN - $under, 72.0);
+        if ($height > $most) {
+            $width  *= $most / $height;
+            $height  = $most;
+        }
+        $this->room($height + $under);
+        $this->draw('q ' . self::num($width) . ' 0 0 ' . self::num($height) . ' ' . self::num(self::MARGIN) . ' '
+            . self::num($this->y - $height) . ' cm ' . $name . ' Do Q');
+        $this->drawn[count($this->pages) - 1][] = count($this->images);
+        $this->y -= $height;
+        if ($lines !== []) {
+            $this->y -= 4.0;
+            $this->lines($lines, false, self::CAPTION, self::CAPTION_LEADING);
+        }
+        $this->gap(self::PARAGRAPH_GAP);
+
+        return $this;
+    }
+
+    /** A thin line across the page. */
+    public function rule(): self
+    {
+        $this->gap(self::PARAGRAPH_GAP);
+        $this->room(self::PARAGRAPH_GAP);
+        $y = self::num($this->y);
+        $this->draw('q 0.5 w 0.55 G ' . self::num(self::MARGIN) . ' ' . $y . ' m ' . self::num(self::PAGE_WIDTH - self::MARGIN) . ' ' . $y . ' l S Q');
+        $this->y -= self::PARAGRAPH_GAP;
+
+        return $this;
+    }
+
+    /** Whether a character could not be printed and became "?", in the title or the text so far. */
+    public function lossy(): bool
+    {
+        return $this->lossy;
+    }
+
+    /** The PDF file: PDF 1.4, with a cross-reference table, and a single blank page when nothing was written. */
+    public function output(): string
+    {
+        $pages = $this->pages === [] ? [[]] : $this->pages;
+        $total = count($pages);
+
+        // 1 the catalog, 2 the page tree, 3 the document information, 4 and 5
+        // the fonts, then each picture with its mask, then each page with its
+        // drawing. A page's resources name only the pictures it draws.
+        $objects  = [];
+        $next     = 6;
+        $pictures = [];
+        foreach ($this->images as $i => $image) {
+            $picture  = $next++;
+            $mask     = $image['alpha'] !== null ? $next++ : null;
+            $common   = '/Type /XObject /Subtype /Image /Width ' . $image['width'] . ' /Height ' . $image['height'] . ' /BitsPerComponent 8';
+            $objects[$picture] = self::stream($image['rgb'], $common . ' /ColorSpace /DeviceRGB' . ($mask !== null ? ' /SMask ' . $mask . ' 0 R' : ''));
+            if ($mask !== null) {
+                $objects[$mask] = self::stream((string) $image['alpha'], $common . ' /ColorSpace /DeviceGray');
+            }
+            $pictures[$i + 1] = $picture;
+        }
+        $kids = [];
+        foreach ($pages as $n => $drawing) {
+            $page     = $next++;
+            $content  = $next++;
+            $kids[]   = $page . ' 0 R';
+            $xobjects = '';
+            foreach (array_unique($this->drawn[$n] ?? []) as $k) {
+                $xobjects .= ' /Im' . $k . ' ' . $pictures[$k] . ' 0 R';
+            }
+            $objects[$page] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' . self::num(self::PAGE_WIDTH) . ' ' . self::num(self::PAGE_HEIGHT)
+                . '] /Resources << /Font << /F1 4 0 R /F2 5 0 R >>' . ($xobjects !== '' ? ' /XObject <<' . $xobjects . ' >>' : '')
+                . ' >> /Contents ' . $content . ' 0 R >>';
+            $objects[$content] = self::stream(implode("\n", array_merge($drawing, $this->footer($n + 1, $total))), '');
+        }
+
+        $objects[1] = '<< /Type /Catalog /Pages 2 0 R' . ($this->title !== '' ? ' /ViewerPreferences << /DisplayDocTitle true >>' : '') . ' >>';
+        $objects[2] = '<< /Type /Pages /Kids [' . implode(' ', $kids) . '] /Count ' . $total . ' >>';
+        $info = '';
+        foreach (['Title' => $this->title, 'Author' => $this->author, 'Creator' => $this->creator] as $key => $value) {
+            if ($value !== '') {
+                $info .= ' /' . $key . ' ' . self::textString($value);
+            }
+        }
+        $offset     = $this->created->format('O');
+        $objects[3] = '<<' . $info . ' /CreationDate (D:' . $this->created->format('YmdHis')
+            . substr($offset, 0, 3) . "'" . substr($offset, 3, 2) . "') >>";
+        $objects[4] = self::font('Helvetica', self::HELVETICA);
+        $objects[5] = self::font('Helvetica-Bold', self::HELVETICA_BOLD);
+        ksort($objects);
+
+        // The second line is a comment of four bytes over 127, which tells a
+        // program reading the file that it holds binary data.
+        $pdf     = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+        $offsets = [];
+        foreach ($objects as $number => $body) {
+            $offsets[] = strlen($pdf);
+            $pdf      .= $number . " 0 obj\n" . $body . "\nendobj\n";
+        }
+        $xref = strlen($pdf);
+        $size = count($objects) + 1;
+        // Every entry is 20 bytes, its end of line included.
+        $pdf .= "xref\n0 " . $size . "\n0000000000 65535 f \n";
+        foreach ($offsets as $at) {
+            $pdf .= sprintf("%010d 00000 n \n", $at);
+        }
+        $id   = md5($pdf);
+        $pdf .= "trailer\n<< /Size " . $size . ' /Root 1 0 R /Info 3 0 R /ID [<' . $id . '> <' . $id . ">] >>\nstartxref\n" . $xref . "\n%%EOF\n";
+
+        return $pdf;
+    }
+
+    private function headingLines(string $text, float $size, float $leading, float $before, float $after): self
+    {
+        $lines = $this->wrap($this->encode(str_replace(["\r\n", "\r", "\n"], ' ', $text)), true, $size, self::LINE);
+        if (trim(implode('', $lines)) === '') {
+            return $this;
+        }
+        $this->gap($before);
+        // A title alone at the foot of a page goes over with what follows it.
+        $this->room(count($lines) * $leading + $after + 2 * self::BODY_LEADING);
+        $this->lines($lines, true, $size, $leading);
+        $this->gap($after);
+
+        return $this;
+    }
+
+    /**
+     * Lines at the left margin, each on the page it fits on.
+     *
+     * @param list<string> $lines
+     */
+    private function lines(array $lines, bool $bold, float $size, float $leading): void
+    {
+        foreach ($lines as $line) {
+            $this->room($leading);
+            $this->draw(self::text($line, $bold, $size, self::MARGIN, $this->baseline($size, $leading)));
+            $this->y -= $leading;
+        }
+    }
+
+    /**
+     * Where a line's letters stand: in the middle of its spacing. Helvetica's
+     * letters rise 0.718 of the type size above that line and drop 0.207 below.
+     */
+    private function baseline(float $size, float $leading): float
+    {
+        return $this->y - ($leading - 0.925 * $size) / 2 - 0.718 * $size;
+    }
+
+    /** Starts a new page unless $height fits on this one. A page with nothing on it yet takes anything. */
+    private function room(float $height): void
+    {
+        if ($this->pages === [] || ($this->y - $height < self::MARGIN - 0.001 && $this->y < self::TOP)) {
+            $this->pages[] = [];
+            $this->y       = self::TOP;
+        }
+    }
+
+    /** Space, except at the top of a page. */
+    private function gap(float $points): void
+    {
+        if ($this->pages !== [] && $this->y < self::TOP) {
+            $this->y -= $points;
+        }
+    }
+
+    private function draw(string $operators): void
+    {
+        if ($operators !== '') {
+            $this->pages[count($this->pages) - 1][] = $operators;
+        }
+    }
+
+    /**
+     * The footer's drawing, in grey inside the bottom margin: the title at the
+     * left, cut short with an ellipsis when it would reach the page number, and
+     * "Page n of m" at the right.
+     *
+     * @return list<string>
+     */
+    private function footer(int $page, int $total): array
+    {
+        $number = 'Page ' . $page . ' of ' . $total;
+        $width  = self::width($number, false, self::FOOTER);
+        $room   = self::LINE - $width - 24.0;
+        $title  = $this->footerTitle;
+        if ($title !== '' && self::width($title, false, self::FOOTER) > $room) {
+            while ($title !== '' && self::width($title . "\x85", false, self::FOOTER) > $room) {
+                $title = substr($title, 0, -1);
+            }
+            $title = rtrim($title) . "\x85";
+        }
+        $out = [
+            'q 0.35 g',
+            self::text($title, false, self::FOOTER, self::MARGIN, self::FOOTER_BASELINE),
+            self::text($number, false, self::FOOTER, self::PAGE_WIDTH - self::MARGIN - $width, self::FOOTER_BASELINE),
+            'Q',
+        ];
+
+        return array_values(array_filter($out, static fn (string $op): bool => $op !== ''));
+    }
+
+    /**
+     * Windows-1252 text in lines no wider than $width points. A line break in
+     * the text is kept, runs of spaces count as one, and a word wider than a
+     * line is broken where it meets the edge, with nothing added to it.
+     *
+     * @return list<string>
+     */
+    private function wrap(string $text, bool $bold, float $size, float $width): array
+    {
+        $table = $bold ? self::HELVETICA_BOLD : self::HELVETICA;
+        $max   = $width * 1000 / $size + 0.001;
+        $space = $table[32];
+        $lines = [];
+        foreach (explode("\n", $text) as $hard) {
+            $line = '';
+            $used = 0;
+            foreach (explode(' ', $hard) as $word) {
+                if ($word === '') {
+                    continue;
+                }
+                $w = self::units($word, $bold);
+                if ($line !== '' && $used + $space + $w <= $max) {
+                    $line .= ' ' . $word;
+                    $used += $space + $w;
+                    continue;
+                }
+                if ($line !== '') {
+                    $lines[] = $line;
+                }
+                $line = '';
+                $used = 0;
+                if ($w <= $max) {
+                    $line = $word;
+                    $used = $w;
+                    continue;
+                }
+                foreach (str_split($word) as $char) {
+                    $cw = $table[ord($char)] ?? 0;
+                    if ($line !== '' && $used + $cw > $max) {
+                        $lines[] = $line;
+                        $line    = '';
+                        $used    = 0;
+                    }
+                    $line .= $char;
+                    $used += $cw;
+                }
+            }
+            $lines[] = $line;
+        }
+
+        return $lines;
+    }
+
+    /**
+     * UTF-8 as Windows-1252, the bytes the fonts print, with line breaks as
+     * "\n" and a tab as a space. A character it does not have becomes "?" and
+     * marks the document lossy; so do bytes that are not UTF-8.
+     */
+    private function encode(string $text): string
+    {
+        if (!mb_check_encoding($text, 'UTF-8')) {
+            $text        = mb_scrub($text, 'UTF-8');
+            $this->lossy = true;
+        }
+        // A letter typed as a base and an accent (é as e and ´) is joined into
+        // the one letter Windows-1252 has, where the extension that can is there.
+        if (class_exists(\Normalizer::class)) {
+            $joined = \Normalizer::normalize($text, \Normalizer::FORM_C);
+            if (is_string($joined)) {
+                $text = $joined;
+            }
+        }
+        $text = str_replace(["\r\n", "\r"], "\n", $text);
+        $out  = '';
+        foreach (unpack('N*', mb_convert_encoding($text, 'UTF-32BE', 'UTF-8')) ?: [] as $cp) {
+            if ($cp === 0x0A) {
+                $out .= "\n";
+            } elseif ($cp === 0x09) {
+                $out .= ' ';
+            } elseif ($cp < 0x20 || ($cp >= 0x7F && $cp < 0xA0) || isset(self::INVISIBLE[$cp])) {
+                continue;
+            } elseif ($cp <= 0xFF) {
+                $out .= chr($cp);
+            } elseif (isset(self::CP1252[$cp])) {
+                $out .= chr(self::CP1252[$cp]);
+            } elseif (isset(self::TWINS[$cp])) {
+                $out .= chr(self::TWINS[$cp]);
+            } else {
+                $out        .= '?';
+                $this->lossy = true;
+            }
+        }
+
+        return $out;
+    }
+
+    /** A Windows-1252 string's width in thousandths of the type size. */
+    private static function units(string $text, bool $bold): int
+    {
+        $table = $bold ? self::HELVETICA_BOLD : self::HELVETICA;
+        $sum   = 0;
+        foreach (count_chars($text, 1) as $byte => $count) {
+            $sum += ($table[$byte] ?? 0) * $count;
+        }
+
+        return $sum;
+    }
+
+    /** A Windows-1252 string's width in points. */
+    private static function width(string $text, bool $bold, float $size): float
+    {
+        return self::units($text, $bold) * $size / 1000;
+    }
+
+    /** The drawing of one line of text, its baseline starting at ($x, $y). */
+    private static function text(string $text, bool $bold, float $size, float $x, float $y): string
+    {
+        if ($text === '') {
+            return '';
+        }
+
+        return 'BT /' . ($bold ? 'F2 ' : 'F1 ') . self::num($size) . ' Tf ' . self::num($x) . ' ' . self::num($y) . ' Td '
+            . self::literal($text) . ' Tj ET';
+    }
+
+    /**
+     * A standard font by name, with its Windows-1252 widths stated.
+     *
+     * @param array<int, int> $widths
+     */
+    private static function font(string $name, array $widths): string
+    {
+        return '<< /Type /Font /Subtype /Type1 /BaseFont /' . $name . ' /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 255 /Widths ['
+            . implode(' ', $widths) . '] >>';
+    }
+
+    /**
+     * A stream object: its dictionary, with the length of what it holds, then
+     * the bytes, compressed for FlateDecode wherever PHP has zlib.
+     */
+    private static function stream(string $data, string $dictionary): string
+    {
+        $packed = function_exists('gzcompress') ? gzcompress($data) : false;
+        if ($packed !== false) {
+            $data        = $packed;
+            $dictionary .= ' /Filter /FlateDecode';
+        }
+
+        return '<< ' . ltrim($dictionary . ' /Length ' . strlen($data)) . " >>\nstream\n" . $data . "\nendstream";
+    }
+
+    /** Bytes as a PDF string, with the characters that would end it or be read otherwise escaped. */
+    private static function literal(string $bytes): string
+    {
+        return '(' . strtr($bytes, ['\\' => '\\\\', '(' => '\\(', ')' => '\\)', "\r" => '\\r', "\n" => '\\n']) . ')';
+    }
+
+    /** Text for the document information: as it is when plain ASCII, otherwise UTF-16 with its byte order mark, which holds any script. */
+    private static function textString(string $utf8): string
+    {
+        if (preg_match('/^[\x20-\x7E]*$/', $utf8) === 1) {
+            return self::literal($utf8);
+        }
+
+        return '<FEFF' . strtoupper(bin2hex(mb_convert_encoding(mb_scrub($utf8, 'UTF-8'), 'UTF-16BE', 'UTF-8'))) . '>';
+    }
+
+    /** A number for the page's drawing: a point, up to three places, never a comma whatever the locale. */
+    private static function num(float $n): string
+    {
+        $s = rtrim(rtrim(sprintf('%.3F', $n), '0'), '.');
+
+        return $s === '' || $s === '-0' ? '0' : $s;
+    }
+}

@@ -25,6 +25,8 @@ use Cms\Security\Csrf;
  *
  * @var list<array{product: array, quantity: int, line_total: int}> $items
  * @var int                                $subtotal
+ * @var array<string, mixed>|null          $rentals  the basket's rentals (`Rentals\Basket::summary()`):
+ *                                         a line's span and fee are its `rental`
  *
  * The one-shot "added to basket" message is NOT drawn here — `base.php` reads
  * and clears it, so it appears on whichever page the visitor lands on.
@@ -91,6 +93,11 @@ use Cms\Security\Csrf;
                                 <?php if (($line['time'] ?? null) !== null): ?>
                                     <span class="shop-table__variant" data-cart-booking-time><?= htmlspecialchars(\Cms\Bookings\Book::when($line['time'])) ?></span>
                                 <?php endif; ?>
+                                <?php // A RENTAL'S SPAN, and how its fee was made (`Rentals\Basket`). ?>
+                                <?php if (isset($line['rental'])): ?>
+                                    <span class="shop-table__variant" data-cart-rental-span><?= htmlspecialchars((string) $line['rental']['words']) ?></span>
+                                    <span class="u-text-muted u-text-sm" data-cart-rental-made><?= htmlspecialchars((string) $line['rental']['made_words']) ?><?= $line['rental']['booking'] === 'reserve' ? ' · ' . htmlspecialchars(\Cms\Rentals\Item::BOOKING['reserve']) : '' ?></span>
+                                <?php endif; ?>
                                 <?php if ($sku !== ''): ?>
                                     <span class="u-text-muted u-text-sm"><?= htmlspecialchars($sku) ?></span>
                                 <?php endif; ?>
@@ -110,7 +117,7 @@ use Cms\Security\Csrf;
                                        id="qty-<?= htmlspecialchars($key) ?>"
                                        name="quantity[<?= htmlspecialchars($key) ?>]"
                                        value="<?= (int) $line['quantity'] ?>"
-                                       min="0" max="<?= ($line['time'] ?? null) !== null ? \Cms\Bookings\Book::left($line['time']) : Cart::MAX_QTY ?>" step="1">
+                                       min="0" max="<?= ($line['time'] ?? null) !== null ? \Cms\Bookings\Book::left($line['time']) : (isset($line['rental']) ? (int) $line['rental']['free'] : Cart::MAX_QTY) ?>" step="1">
                             </td>
                             <td class="shop-table__num"><?= htmlspecialchars(Money::format((int) $line['line_total'])) ?></td>
                             <td class="shop-table__num">
@@ -149,6 +156,20 @@ use Cms\Security\Csrf;
                     <strong><?= htmlspecialchars(Money::format($totals['total'])) ?></strong>
                 </div>
 
+                <?php // A RENTAL'S DEPOSITS, NOT PART OF THE TOTAL: what they come
+                      // to and when they are taken; and a reservation request says
+                      // that nothing is paid online. ?>
+                <?php if (($rentals ?? null) !== null && $rentals['deposits'] > 0): ?>
+                    <div class="shop-totals__row shop-totals__row--note" data-cart-deposits="<?= htmlspecialchars((string) $rentals['deposit_how']) ?>">
+                        <span>Deposit</span><?php /* audit-ok: the totals table's row label */ ?>
+                        <span><?= htmlspecialchars((string) $rentals['deposits_text']) ?></span>
+                    </div>
+                    <p class="shop-totals__note u-text-muted u-text-sm"><?= htmlspecialchars((string) $rentals['deposit_words']) ?> It is not part of the total.</p><?php /* audit-ok: the system saying how its deposit is taken */ ?>
+                <?php endif; ?>
+                <?php if (($rentals ?? null) !== null && $rentals['request']): ?>
+                    <p class="shop-totals__note u-text-muted u-text-sm" data-cart-request>A reservation request: nothing is paid online. We confirm it by email, and the fee and the deposit are taken in person; the total is an estimate.</p><?php /* audit-ok: the system saying how a reservation request is paid */ ?>
+                <?php endif; ?>
+
                 <?php // ── WHAT THE SHOP WANTS TO SAY, AND HOW TO GET IT
                       // FREE. The second one is the only piece of persuasion in
                       // this system, and it is here because the alternative — a
@@ -167,6 +188,27 @@ use Cms\Security\Csrf;
             </div>
 
         </form>
+
+        <?php // ── THE BASKET'S DATES, when every rental shares them ───────
+              // Its own form, as the code's is: every rental line moves to the
+              // new days, and one not free then in full stays, named. ?>
+        <?php if (($rentals ?? null) !== null && $rentals['span'] !== null): ?>
+            <form class="rent-dates" method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('cart/rent/dates')) ?>" data-rent-dates><?php /* audit-ok: a route on this site */ ?>
+                <?= Csrf::field() ?>
+                <p class="rent-dates__title">Your dates: <strong data-rent-dates-words><?= htmlspecialchars((string) $rentals['span']['words']) ?></strong></p><?php /* audit-ok: the label before the basket's own dates */ ?>
+                <div class="rent__days">
+                    <div class="shop-field">
+                        <label class="shop-field__label" for="rent-dates-pickup">Pickup</label><?php /* audit-ok: the date field's label */ ?>
+                        <input class="shop-field__input" type="date" id="rent-dates-pickup" name="pickup" min="<?= htmlspecialchars(\Cms\Helpers\Dates::today()) ?>" value="<?= htmlspecialchars((string) $rentals['span']['pickup']) ?>" required>
+                    </div>
+                    <div class="shop-field">
+                        <label class="shop-field__label" for="rent-dates-return">Return</label><?php /* audit-ok: the date field's label */ ?>
+                        <input class="shop-field__input" type="date" id="rent-dates-return" name="return" min="<?= htmlspecialchars(\Cms\Helpers\Dates::today()) ?>" value="<?= htmlspecialchars((string) $rentals['span']['return']) ?>" required>
+                    </div>
+                </div>
+                <button type="submit" class="shop-btn shop-btn--quiet">Change dates</button><?php /* audit-ok: the form's own verb */ ?>
+            </form>
+        <?php endif; ?>
 
         <?php // ── THE DISCOUNT CODE ──────────────────────────────────────
               // ITS OWN FORM, and it has to be: nested forms are invalid, and

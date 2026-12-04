@@ -211,6 +211,16 @@
 }
 .sb__item:hover { background: var(--hover); color: var(--ink); }
 .sb__item.is-active { background: var(--surface-2); color: var(--ink); font-weight: var(--fw-medium); }
+/* UNDER ROUNDED the open column's rows are pills inset from its edges, so a
+   row's corners have room to round rather than meeting the column's edge; the
+   inset comes out of the padding, so each glyph and name keeps its x. Square,
+   and the railed column's tiles, are as above. */
+:root[data-radius="modern"] .sb:not(.is-railed) .sb__item {
+  margin: 0 var(--sp-2);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r);
+}
+:root[data-radius="modern"] .sb:not(.is-railed) .sb__sec-body .sb__item { padding-left: calc(var(--sp-4) * 2 - var(--sp-2)); }
 
 /* EVERY SIDEBAR NAV ROW HAS AN ICON. NO EXCEPTIONS.
    A TRANSPARENT spacer drawn when a row resolves no icon is a fine answer to
@@ -368,13 +378,13 @@
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  /* SHARP, and this is a deliberate departure from "floaters round".
-     The rule is about a panel that sits ON TOP of the page — a modal, a
-     popover, a toast. This one is flush against the rail, on the rail's own
+  /* SQUARE ON THE RAIL. This one is flush against the rail, on the rail's own
      dark surface, and reads as the column continuing sideways rather than as
-     something floating over it. At --r-lg it looks like a widget borrowed
-     from another product parked next to the sidebar. */
-  border-radius: var(--r-none);
+     something floating over it; rounded all round it looks like a widget
+     borrowed from another product parked next to the sidebar. So the side on
+     the rail stays square, and under Rounded its free corners round, as the
+     top bar's menus do below the bar. */
+  border-radius: 0 var(--r-lg) var(--r-lg) 0;   /* floater: the railed sidebar's flyout, square on the rail */
   box-shadow: var(--shadow);
 
   /* ALIGN WITH THE TRIGGER. `top: auto` on a fixed box resolves to its STATIC

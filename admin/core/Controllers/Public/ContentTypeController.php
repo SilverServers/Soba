@@ -251,6 +251,10 @@ class ContentTypeController
         // A WHOLE-PAGE THEME renders the entire page when it has a template
         // for it (`Helpers\Theme`), handed the rows and the SEO by the names
         // a site's own theme reads.
+        // ASKED FOR A SPAN (`?pickup=…&return=…`): how many of each item rented
+        // by the day are free then, for the template to mark or filter them.
+        $rentalSpan = \Cms\Rentals\Availability::spanFor($posts);
+
         $themed = Theme::template('archive', $this->contentTypeKey);
         if ($themed !== null) {
             Theme::render($themed, [
@@ -269,6 +273,7 @@ class ContentTypeController
                 'next'           => $paged['next'],
                 'schemaGraph'    => $graph,
                 'breadcrumbs'    => $breadcrumbItems,
+                'rentalSpan'     => $rentalSpan,
             ]);
             return;
         }

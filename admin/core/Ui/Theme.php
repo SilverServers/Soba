@@ -38,10 +38,13 @@ namespace Cms\Ui;
  * every navigation paints the default for a frame and then swaps.
  *
  * CORNERS (`CORNERS`): an account's own too, set beside its admin theme
- * (`users.radius_pref`, migration 037, NULL for the default). Square is
- * `classic`, the default; Rounded is `modern`, which rounds the controls and
- * the floaters (buttons, fields, menus, dialogs) while every panel, card and
- * table stays square. The pages at the sign-in address are square.
+ * (`users.radius_pref`, migration 037, NULL for its theme's). Square is
+ * `classic`; Rounded is `modern`, which rounds every surface, control and
+ * floater, each by its own tier (tokens-base.css). A theme names its corners
+ * on a `Corners: rounded` or `Corners: square` line beside its `Name:`
+ * (`corners()`), and is Square when it names none, as the four the CMS ships
+ * are: an account that has not chosen wears its theme's corners, and the pages
+ * at the sign-in address wear the sign-in theme's.
  *
  * DESIGN-LINT: RAW-HEX-OK — this class IS the theme colour vocabulary. The
  * shipped themes' first-paint colours are declared here and mirrored by the
@@ -50,16 +53,15 @@ namespace Cms\Ui;
 final class Theme
 {
     /**
-     * FLAT IS THE DEFAULT. `modern` rounds every input, select and button at
-     * 6px against form cards that are correctly sharp. `classic` zeroes every
-     * tier, floaters included.
+     * FLAT IS THE DEFAULT, for a theme that names no corners. `classic` zeroes
+     * every tier, floaters included.
      */
     public const DEFAULT_RADIUS = 'classic';
 
     /** The radius axis. Both values are legal on every theme. */
     public const RADII = ['modern', 'classic'];
 
-    /** The corners an account may choose, by their names on its page: Square, the default, first. */
+    /** The corners an account may choose, by their names on its page; the one its theme names is the default. */
     public const CORNERS = ['classic' => 'Square', 'modern' => 'Rounded'];
 
     /** Where a site keeps its own admin themes, under its web root. */
@@ -90,19 +92,19 @@ final class Theme
      * the admin's structure in its colours. `href` is a site theme's
      * stylesheet, null for the shipped ones.
      *
-     * @return list<array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},href:?string}>
+     * @return list<array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},corners:string,href:?string}>
      */
     public static function all(): array
     {
         return array_merge([
             ['key' => 'carton',   'label' => 'Carton',   'kind' => 'light',
-             'bg' => '#f6f1e8', 'chrome' => ['nav' => '#1d1b16', 'rail' => '#1d1b16'], 'href' => null],
+             'bg' => '#f6f1e8', 'chrome' => ['nav' => '#1d1b16', 'rail' => '#1d1b16'], 'corners' => 'classic', 'href' => null],
             ['key' => 'tuxedo',   'label' => 'Tuxedo',   'kind' => 'light',
-             'bg' => '#edf1f5', 'chrome' => ['nav' => '#0d1218', 'rail' => '#06090c'], 'href' => null],
+             'bg' => '#edf1f5', 'chrome' => ['nav' => '#0d1218', 'rail' => '#06090c'], 'corners' => 'classic', 'href' => null],
             ['key' => 'midnight', 'label' => 'Midnight', 'kind' => 'dark',
-             'bg' => '#06090c', 'chrome' => ['nav' => '#0d1218', 'rail' => '#06090c'], 'href' => null],
+             'bg' => '#06090c', 'chrome' => ['nav' => '#0d1218', 'rail' => '#06090c'], 'corners' => 'classic', 'href' => null],
             ['key' => 'pearl',    'label' => 'Pearl',    'kind' => 'light',
-             'bg' => '#edf1f5', 'chrome' => ['nav' => '#fafcfd', 'rail' => '#edf1f5'], 'href' => null],
+             'bg' => '#edf1f5', 'chrome' => ['nav' => '#fafcfd', 'rail' => '#edf1f5'], 'corners' => 'classic', 'href' => null],
         ], self::site());
     }
 
@@ -112,7 +114,7 @@ final class Theme
      * the key or with none that names one, every theme. The first is the
      * default.
      *
-     * @return list<array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},href:?string}>
+     * @return list<array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},corners:string,href:?string}>
      */
     public static function offered(): array
     {
@@ -170,15 +172,32 @@ final class Theme
     }
 
     /**
-     * Which corners a signed-in user's pages wear: their own choice, else
-     * Square.
+     * Which corners a signed-in user's pages wear: their own choice, else the
+     * corners of the theme they wear (`$theme`, their own when not given).
      *
      * @param array<string, mixed>|null $user
      */
-    public static function resolveRadius(?array $user): string
+    public static function resolveRadius(?array $user, ?string $theme = null): string
     {
         $stored = (string) ($user['radius_pref'] ?? '');
-        return in_array($stored, self::RADII, true) ? $stored : self::DEFAULT_RADIUS;
+        return in_array($stored, self::RADII, true) ? $stored : self::corners($theme ?? self::resolve($user));
+    }
+
+    /** A theme's own corners: `modern` when its `Corners:` line says rounded, else `classic`. */
+    public static function corners(string $key): string
+    {
+        $corners = (string) (self::get($key)['corners'] ?? '');
+        return in_array($corners, self::RADII, true) ? $corners : self::DEFAULT_RADIUS;
+    }
+
+    /**
+     * The word on a stylesheet's `Corners:` comment line, in lower case, or
+     * null when it has none. `rounded` and `square` name a theme's corners;
+     * `admin/bin/admin-theme.php check` refuses any other.
+     */
+    public static function cornersSaid(string $css): ?string
+    {
+        return preg_match('/^\s*(?:\/\*+|\*+)?\s*Corners:\s*(.*?)\s*(?:\*\/)?\s*$/m', $css, $m) === 1 ? strtolower(trim($m[1], " */")) : null;
     }
 
     /**
@@ -269,13 +288,15 @@ final class Theme
      * `:root[data-theme="<key>"]` block. Public for `admin/bin/admin-theme.php`,
      * which reads a file the same way the admin will.
      *
-     * @return array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},href:string}|null
+     * @return array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},corners:string,href:string}|null
      */
     public static function read(string $key, string $css): ?array
     {
         // ITS NAME from its comment line `Name: …`, then every comment out of
         // the way, so no comment is read as part of a selector.
         $name = preg_match('/^\s*(?:\/\*+|\*+)?\s*Name:\s*(.+?)\s*(?:\*\/)?\s*$/m', $css, $m) === 1 ? mb_substr(trim($m[1], " */"), 0, 60) : '';
+        // ITS CORNERS from its comment line `Corners: …`: rounded, else Square.
+        $corners = self::cornersSaid($css) === 'rounded' ? 'modern' : self::DEFAULT_RADIUS;
         $css  = (string) preg_replace('/\/\*.*?\*\//s', '', $css);
         $root = self::block($css, ':root[data-theme="' . $key . '"]');
         if ($root === null) {
@@ -294,6 +315,7 @@ final class Theme
                 'nav'  => self::hex($nav['--bg'] ?? $nav['--surface'] ?? '') ?? $bg,
                 'rail' => self::hex($rail['--bg'] ?? '') ?? $bg,
             ],
+            'corners' => $corners,
             'href'   => \Cms\Helpers\Asset::site(self::SITE_DIR . '/' . $key . '.css'),
         ];
     }

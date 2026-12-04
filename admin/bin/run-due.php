@@ -73,6 +73,16 @@ $reminded = \Cms\Bookings\Reminders::remind();
 $thanked  = \Cms\Bookings\Reminders::thank();
 echo 'Sent ' . $reminded . ' booking reminder' . ($reminded === 1 ? '' : 's') . ' and ' . $thanked . ' thank-you' . ($thanked === 1 ? '' : 's') . ".\n";
 
+// RENTALS (`Rentals\Lifecycle`): a basket never paid let go, the pickup and
+// return reminders that are due, and a deposit's hold that runs out tomorrow
+// on a rental still out told to staff.
+$letRentals   = \Cms\Rentals\Rental::sweep();
+$rentalNotes  = \Cms\Rentals\Lifecycle::remind();
+$flaggedHolds = \Cms\Rentals\Lifecycle::flagHolds();
+echo 'Let go ' . $letRentals . ' rental' . ($letRentals === 1 ? '' : 's') . ' not paid for while its units were held; sent '
+    . $rentalNotes . ' rental reminder' . ($rentalNotes === 1 ? '' : 's') . '; told staff of ' . $flaggedHolds . ' deposit hold'
+    . ($flaggedHolds === 1 ? '' : 's') . " running out.\n";
+
 // SHOP WEBHOOKS THAT FAILED, sent again when their next try is due, and the
 // settled ones kept their days (`Commerce\Webhooks`).
 $retried = 0;

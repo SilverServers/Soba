@@ -53,7 +53,8 @@ $hasRail   = $hasRail   ?? true;
 // THE PAGES AT THE SIGN-IN ADDRESS wear Settings → Branding's theme
 // (`Ui\Branding`); every other page its viewer's own (`Ui\Theme`).
 $theme  = !empty($signInPage) ? \Cms\Ui\Branding::signInTheme() : Theme::resolve($user);
-$radius = Theme::resolveRadius($user);
+// Its corners: the sign-in theme's there; elsewhere the viewer's own, else their theme's.
+$radius = !empty($signInPage) ? Theme::corners($theme) : Theme::resolveRadius($user, $theme);
 $scheme = Theme::scheme($theme);
 $paint  = Theme::paint($theme);
 

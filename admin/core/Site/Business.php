@@ -38,6 +38,8 @@ use Cms\Models\Option;
  *         'text'   => '8 am to 6 pm, Monday to Friday',  as written, else
  *                                                        made from the week
  *         'week'   => ['monday' => ['opens' => '08:00', 'closes' => '18:00'],
+ *                      'saturday' => ['opens' => '', 'closes' => '',
+ *                                     'appointment' => true],   by appointment
  *                      …, 'sunday' => null],             null: closed
  *         'groups' => [['days' => ['Monday', …, 'Friday'],
  *                       'opens' => '08:00', 'closes' => '18:00'], …],
@@ -167,8 +169,13 @@ final class Business
 
         $week = [];
         foreach (array_keys(self::DAYS) as $day) {
-            $span       = (array) ($kept['hours']['week'][$day] ?? []);
-            $week[$day] = count($span) === 2 ? ['opens' => (string) $span[0], 'closes' => (string) $span[1]] : null;
+            $span       = $kept['hours']['week'][$day] ?? [];
+            $week[$day] = match (true) {
+                // OPEN BY APPOINTMENT: no hours, and not closed.
+                $span === 'appointment'                => ['opens' => '', 'closes' => '', 'appointment' => true],
+                is_array($span) && count($span) === 2 => ['opens' => (string) array_values($span)[0], 'closes' => (string) array_values($span)[1]],
+                default                                => null,
+            };
         }
         $written = trim((string) ($kept['hours']['text'] ?? ''));
 
@@ -326,7 +333,14 @@ final class Business
         $hours = is_array($in['hours'] ?? null) ? $in['hours'] : [];
         $out['hours']['text'] = $text($hours['text'] ?? '');
         foreach (self::DAYS as $day => $dayName) {
-            $span   = is_array($hours['week'][$day] ?? null) ? array_values($hours['week'][$day]) : [];
+            // BY APPOINTMENT, its box ticked (or 'appointment' from a script):
+            // kept so, whatever times are beside it.
+            $raw = $hours['week'][$day] ?? null;
+            if ($raw === 'appointment' || (is_array($raw) && !empty($raw['appointment']))) {
+                $out['hours']['week'][$day] = 'appointment';
+                continue;
+            }
+            $span   = is_array($raw) ? array_values(array_diff_key($raw, ['appointment' => true])) : [];
             $opens  = self::time($span[0] ?? ($span['opens'] ?? ''));
             $closes = self::time($span[1] ?? ($span['closes'] ?? ''));
             if ($opens === null || $closes === null) {
@@ -519,9 +533,10 @@ final class Business
 
     /**
      * The days with the same hours, together, Monday first: what the
-     * structured data says, one specification for each.
+     * structured data says, one specification for each. A day by appointment
+     * has no hours to say, and is in none.
      *
-     * @param array<string, array{opens: string, closes: string}|null> $week
+     * @param array<string, array{opens: string, closes: string, appointment?: bool}|null> $week
      * @return list<array{days: list<string>, opens: string, closes: string}>
      */
     public static function groups(array $week): array
@@ -529,7 +544,7 @@ final class Business
         $groups = [];
         foreach (self::DAYS as $day => $name) {
             $span = $week[$day] ?? null;
-            if ($span === null) {
+            if ($span === null || !empty($span['appointment'])) {
                 continue;
             }
             $at = $span['opens'] . '-' . $span['closes'];
@@ -542,16 +557,22 @@ final class Business
 
     /**
      * The week as a sentence, in the owner's time format: "Monday to Friday,
-     * 8:00 AM to 6:00 PM; Saturday, 9:00 AM to 1:00 PM". '' when no day has
-     * hours.
+     * 8:00 AM to 6:00 PM; Saturday, 9:00 AM to 1:00 PM", and last the days by
+     * appointment: "; Sunday by appointment". '' when no day has hours.
      *
-     * @param array<string, array{opens: string, closes: string}|null> $week
+     * @param array<string, array{opens: string, closes: string, appointment?: bool}|null> $week
      */
     public static function hoursLine(array $week): string
     {
-        $order = array_flip(array_values(self::DAYS));
-        $lines = [];
-        foreach (self::groups($week) as $g) {
+        $order  = array_flip(array_values(self::DAYS));
+        $lines  = [];
+        $groups = self::groups($week);
+        $byAppointment = array_values(array_map(static fn (string $day): string => self::DAYS[$day],
+            array_keys(array_filter($week, static fn ($span): bool => is_array($span) && !empty($span['appointment'])))));
+        if ($byAppointment !== []) {
+            $groups[] = ['days' => $byAppointment, 'opens' => '', 'closes' => ''];
+        }
+        foreach ($groups as $g) {
             // Days in a row read as a span: Monday to Friday.
             $runs = [];
             foreach ($g['days'] as $d) {
@@ -572,7 +593,8 @@ final class Business
                 default => $name($r[0]) . ' ' . Words::of('hours_days') . ' ' . $name(end($r)),
             }, $runs);
             $days    = count($spans) > 1 ? implode(', ', array_slice($spans, 0, -1)) . $and . end($spans) : $spans[0];
-            $lines[] = $days . ', ' . Dates::asTyped($g['opens'], Dates::timeFormat())
+            $lines[] = $g['opens'] === '' ? $days . ' ' . Words::of('hours_appointment')
+                : $days . ', ' . Dates::asTyped($g['opens'], Dates::timeFormat())
                 . ' ' . Words::of('hours_times') . ' ' . Dates::asTyped($g['closes'], Dates::timeFormat());
         }
 

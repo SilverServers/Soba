@@ -286,12 +286,10 @@ final class OrderMail
         return $sent;
     }
 
-    /** Posted to an address: not collected, and not an order with nothing to post. */
+    /** Posted to an address: not collected, and not an order with nothing to post (`Order::ships()`). */
     private static function ships(array $order): bool
     {
-        $method = (string) ($order['shipping_method'] ?? '');
-
-        return $method !== '' && $method !== Shipping::PICKUP;
+        return Order::ships($order);
     }
 
     private static function toCustomer(array $order, array $items, string $again = ''): bool
@@ -425,7 +423,7 @@ final class OrderMail
     private static function howToPay(array $order): string
     {
         $rule   = str_repeat('-', self::WIDTH);
-        $method = PaymentMethods::describe((string) $order['payment_method']);
+        $method = PaymentMethods::describe((string) $order['payment_method'], Order::delivers($order));
 
         return $rule . "\n" . 'HOW TO PAY — ' . (string) $order['payment_method_title'] . "\n" . $rule . "\n"
             . (trim($method['instructions']) !== '' ? trim($method['instructions']) . "\n" : '')

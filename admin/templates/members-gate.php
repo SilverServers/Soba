@@ -16,7 +16,9 @@ declare(strict_types=1);
  * @var array<string, mixed>|null $course      the course it is for, when on the site
  * @var string|null               $courseUrl
  * @var bool                      $courseFree
+ * @var string|null               $courseNoun  what its type calls a course, within a sentence ("online workshop")
  */
+$courseNoun ??= 'course';
 ?>
 <article class="gate" data-members-gate>
     <h1 class="gate__title"><?= htmlspecialchars($title) ?></h1>
@@ -33,12 +35,12 @@ declare(strict_types=1);
                 <a class="shop__link" href="<?= htmlspecialchars($join) ?>" data-members-gate-join>Make an account</a><?php /* audit-ok: a link naming the page it opens */ ?>
             <?php endif; ?>
             <?php if ($courseUrl !== null): ?>
-                <a class="shop__link" href="<?= htmlspecialchars($courseUrl) ?>" data-members-gate-course><?= $courseFree ? 'Start the course' : 'Buy the course' ?></a><?php /* audit-ok: a link naming what its page does */ ?>
+                <a class="shop__link" href="<?= htmlspecialchars($courseUrl) ?>" data-members-gate-course><?= ($courseFree ? 'Start the ' : 'Buy the ') . htmlspecialchars($courseNoun) ?></a><?php /* audit-ok: a link naming what its page does */ ?>
             <?php endif; ?>
         </p>
     <?php elseif ($courseUrl !== null): ?>
         <p class="shop-add">
-            <a class="shop-btn" href="<?= htmlspecialchars($courseUrl) ?>" data-members-gate-course><?= $courseFree ? 'Start the course' : 'Buy the course' ?></a><?php /* audit-ok: a button naming what its page does */ ?>
+            <a class="shop-btn" href="<?= htmlspecialchars($courseUrl) ?>" data-members-gate-course><?= ($courseFree ? 'Start the ' : 'Buy the ') . htmlspecialchars($courseNoun) ?></a><?php /* audit-ok: a button naming what its page does */ ?>
         </p>
     <?php endif; ?>
 </article>

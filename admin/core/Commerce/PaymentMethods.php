@@ -70,8 +70,33 @@ final class PaymentMethods
         ],
     ];
 
+    /**
+     * THE SAME, FOR AN ORDER WITH NOTHING TO DELIVER OR COLLECT — courses or
+     * bookings alone (`Cart::hasDeliverable()`, `Order::delivers()`): no word
+     * of shipping, a driver or arriving. The owner's own instructions, where
+     * they wrote some, are said to every order as written.
+     */
+    private const NOTHING_TO_DELIVER = [
+        'bacs' => ['instructions' => 'Your order is complete once the funds have cleared.'],
+        'cod'  => ['description' => 'Pay in cash, in person.', 'instructions' => 'Please have the exact amount ready.'],
+    ];
+
     /** Option key holding the enabled ids, comma separated. */
     private const ENABLED_KEY = 'commerce_payment_methods';
+
+    /**
+     * A RESERVATION REQUEST'S METHOD, paid in person at pickup: never offered
+     * at the checkout or ticked on Settings → Payments, but set on the order
+     * of a basket that checks out as a request (`Rentals\Basket::asRequest()`),
+     * and paid once staff record the fee taken (`Rentals\Counter::payment()`).
+     */
+    public const IN_PERSON = 'in_person';
+
+    private const IN_PERSON_WORDS = [
+        'title'        => 'Paid in person',
+        'description'  => 'A reservation request: nothing is paid online.',
+        'instructions' => 'Nothing has been charged. The rental fee and the deposit are taken in person when you pick up.',
+    ];
 
     /** Per-method overrides live under these prefixes. */
     private const TITLE_PREFIX        = 'commerce_pay_title_';
@@ -90,9 +115,10 @@ final class PaymentMethods
      * Turning them ALL off, on the other hand, is a decision, and it is
      * respected: `Checkout` refuses and the settings screen says so.
      *
+     * @param bool $delivers whether the basket has anything to deliver or collect (`describe()`)
      * @return array<string, array{title: string, description: string, instructions: string}>
      */
-    public static function enabled(): array
+    public static function enabled(bool $delivers = true): array
     {
         $raw = Option::get(self::ENABLED_KEY, null);
 
@@ -106,7 +132,7 @@ final class PaymentMethods
         foreach (self::METHODS as $id => $default) {
             // A CARD ONLY WITH STRIPE'S KEYS: ticked without them, it is not offered.
             if (in_array($id, $ids, true) && ($id !== Stripe::ID || Stripe::ready())) {
-                $out[$id] = self::describe($id);
+                $out[$id] = self::describe($id, $delivers);
             }
         }
 
@@ -120,13 +146,18 @@ final class PaymentMethods
     }
 
     /**
-     * One method, with the owner's wording where they have written some.
+     * One method, with the owner's wording where they have written some; for
+     * an order with nothing to deliver or collect (`$delivers` false), the
+     * defaults that do not speak of shipping (`NOTHING_TO_DELIVER`).
      *
      * @return array{title: string, description: string, instructions: string}
      */
-    public static function describe(string $id): array
+    public static function describe(string $id, bool $delivers = true): array
     {
-        $default = self::METHODS[$id] ?? ['title' => $id, 'description' => '', 'instructions' => ''];
+        $default = self::METHODS[$id] ?? ($id === self::IN_PERSON ? self::IN_PERSON_WORDS : ['title' => $id, 'description' => '', 'instructions' => '']);
+        if (!$delivers) {
+            $default = (self::NOTHING_TO_DELIVER[$id] ?? []) + $default;
+        }
 
         $title = trim((string) Option::get(self::TITLE_PREFIX . $id, ''));
         $instr = trim((string) Option::get(self::INSTRUCTIONS_PREFIX . $id, ''));
@@ -144,7 +175,7 @@ final class PaymentMethods
      */
     public static function isOffline(string $id): bool
     {
-        return isset(self::METHODS[$id]) && $id !== Stripe::ID;
+        return $id === self::IN_PERSON || (isset(self::METHODS[$id]) && $id !== Stripe::ID);
     }
 
     /** Store the enabled set. Ids not in METHODS are dropped, not stored. */

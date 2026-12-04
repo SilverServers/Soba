@@ -19,7 +19,7 @@ declare(strict_types=1);
 $current ??= null;
 $minutesWords = static fn (int $m): string => $m === 1 ? '1 minute' : $m . ' minutes';
 ?>
-<nav class="course-outline" aria-label="Course contents" data-course-outline><?php /* audit-ok: the outline's name for screen readers */ ?>
+<nav class="course-outline" aria-label="<?= htmlspecialchars(($outline['label'] ?? 'Course') . ' contents') ?>" data-course-outline><?php /* audit-ok: the outline's name for screen readers */ ?>
     <p class="course-outline__totals" data-course-totals>
         <?= (int) $outline['lessons'] ?> <?= (int) $outline['lessons'] === 1 ? 'lesson' : 'lessons' ?><?php /* audit-ok: a count and its noun */ ?>
         <?php if ((int) $outline['minutes'] > 0): ?> · <?= htmlspecialchars($minutesWords((int) $outline['minutes'])) ?><?php endif; ?>
@@ -44,7 +44,7 @@ $minutesWords = static fn (int $m): string => $m === 1 ? '1 minute' : $m . ' min
                         <?php if ($item['free_preview']): ?>
                             <span class="course-outline__tag" data-course-free>Free preview</span><?php /* audit-ok: the tick's own name, which the system draws */ ?>
                         <?php elseif (!$item['open']): ?>
-                            <span class="u-visually-hidden">(for the course's members)</span><?php /* audit-ok: the system saying why this is not a link */ ?>
+                            <span class="u-visually-hidden">(for the <?= htmlspecialchars($outline['noun'] ?? 'course') ?>'s members)</span><?php /* audit-ok: the system saying why this is not a link */ ?>
                         <?php endif; ?>
                         <?php if ((int) $item['minutes'] > 0): ?>
                             <span class="course-outline__minutes"><?= htmlspecialchars($minutesWords((int) $item['minutes'])) ?></span>

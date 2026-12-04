@@ -210,6 +210,11 @@ final class Cart
      */
     public static function setQuantity(string $key, int $quantity): void
     {
+        // A RENTAL LINE (`Rentals\Basket`): its own store, checked as it is read.
+        if (\Cms\Rentals\Basket::parse($key) !== null) {
+            \Cms\Rentals\Basket::setQuantity($key, $quantity);
+            return;
+        }
         $cart = self::raw();
         if (!isset($cart[$key])) {
             return;   // not in the cart; setting a quantity does not add it
@@ -248,6 +253,7 @@ final class Cart
         unset($cart[$key]);
         self::put($cart);
         unset($_SESSION[self::BOOKINGS_KEY][$key]);
+        \Cms\Rentals\Basket::remove($key);
     }
 
     public static function clear(): void
@@ -258,6 +264,7 @@ final class Cart
         // did not ask for a second time.
         unset($_SESSION[self::COUPON_KEY]);
         unset($_SESSION[self::BOOKINGS_KEY]);
+        \Cms\Rentals\Basket::empty();
     }
 
     /**
@@ -467,6 +474,11 @@ final class Cart
         if ($pruned) {
             self::put($cart);
         }
+
+        // THE BASKET'S RENTAL LINES (`Rentals\Basket::lines()`), after the
+        // shop's own: each one's item, span and how many, priced and checked
+        // again as it is read, a line no longer free in full said here too.
+        array_push($out, ...\Cms\Rentals\Basket::lines($notices));
 
         // KEPT UNTIL SOMEBODY READS THEM. `items()` is called several times per
         // request — the badge, the page, the totals — and the notices must not

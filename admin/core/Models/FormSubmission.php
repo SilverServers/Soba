@@ -482,16 +482,28 @@ class FormSubmission
     public static function answerKeys(?int $formId): array
     {
         [$where, $args] = self::scope(self::RECEIVED, $formId);
-        $stmt = Database::getInstance()->prepare(
-            "SELECT JSON_KEYS(data) AS k FROM form_submissions WHERE $where
-             GROUP BY k ORDER BY MAX(submitted_at) DESC"
+        $db   = Database::getInstance();
+        $stmt = $db->prepare(
+            "SELECT MAX(id) FROM form_submissions WHERE $where
+             GROUP BY JSON_KEYS(data) ORDER BY MAX(submitted_at) DESC"
         );
         $stmt->execute($args);
+        $ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        if ($ids === []) {
+            return [];
+        }
+
+        // One submission for each set of answer names, its names taken from
+        // its own text in the order they were written: MySQL's JSON_KEYS()
+        // gives an object's keys sorted by length.
+        $rows = $db->prepare('SELECT id, data FROM form_submissions WHERE id IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')');
+        $rows->execute($ids);
+        $data = $rows->fetchAll(PDO::FETCH_KEY_PAIR);
 
         $keys = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $json) {
-            $list = json_decode((string) $json, true);
-            foreach (is_array($list) ? $list : [] as $key) {
+        foreach ($ids as $id) {
+            $answers = json_decode((string) ($data[$id] ?? ''), true);
+            foreach (is_array($answers) ? array_keys($answers) : [] as $key) {
                 $keys[(string) $key] = true;
             }
         }

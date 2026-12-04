@@ -92,6 +92,7 @@ final class Words
             'hours_and'   => ['and', 'Between days: Monday and Wednesday'],
             'hours_days'  => ['to', 'Between the first and last of days in a row: Monday to Friday'],
             'hours_times' => ['to', 'Between opening and closing: 9:00 AM to 5:00 PM'],
+            'hours_appointment' => ['by appointment', 'After the days open by appointment: Saturday by appointment'],
         ],
         'Months and days' => [
             'month_1' => ['January', ''], 'month_2' => ['February', ''], 'month_3' => ['March', ''], 'month_4' => ['April', ''],
@@ -153,6 +154,7 @@ final class Words
         'hours_and'          => 'et',
         'hours_days'         => 'au',
         'hours_times'        => 'à',
+        'hours_appointment'  => 'sur rendez-vous',
         'month_1' => 'janvier', 'month_2' => 'février', 'month_3' => 'mars', 'month_4' => 'avril',
         'month_5' => 'mai', 'month_6' => 'juin', 'month_7' => 'juillet', 'month_8' => 'août',
         'month_9' => 'septembre', 'month_10' => 'octobre', 'month_11' => 'novembre', 'month_12' => 'décembre',

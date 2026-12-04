@@ -119,8 +119,8 @@ final class Updater
      */
     public static function preload(): void
     {
-        foreach ([Ownership::class, Manifest::class, DbSnapshot::class, \Cms\Database\Migrator::class, \JsonException::class,
-                  \Cms\Helpers\Slug::class] as $class) {
+        foreach ([Ownership::class, Manifest::class, DbSnapshot::class, \Cms\Database\Migrator::class, \Cms\Database\SqlScript::class,
+                  \Cms\Database\IfExists::class, \JsonException::class, \Cms\Helpers\Slug::class] as $class) {
             class_exists($class);
         }
     }
@@ -1057,7 +1057,10 @@ final class Updater
             'update' => $this->journal['id'] ?? '',
             'token'  => $this->journal['token'] ?? bin2hex(random_bytes(16)),
         ]);
-        @chmod($this->updatesDir() . '/.maintenance', 0640);
+        // 0644: the web server reads the token in it, and may run as another
+        // user than this command, outside the files' group. admin/ is never
+        // served, so the token is not on the web.
+        @chmod($this->updatesDir() . '/.maintenance', 0644);
         $this->done();
     }
 

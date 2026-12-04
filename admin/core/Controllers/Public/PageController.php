@@ -42,7 +42,7 @@ class PageController
         if ($page['status'] === 'password') {
             $sessionKey = 'password_unlocked_' . $page['id'];
             if (!empty($_POST['content_password'])) {
-                if (password_verify($_POST['content_password'], $page['password_hash'] ?? '')) {
+                if (\Cms\Auth\Password::verify($_POST['content_password'], $page['password_hash'] ?? '')) {
                     \Cms\Security\Session::ensure();   // a visitor's first session: the page is unlocked for it
                     $_SESSION[$sessionKey] = true;
                 } else {

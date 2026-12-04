@@ -67,7 +67,7 @@ class Auth
 
         if ($user === false) {
             $decoy = $pdo->query('SELECT password_hash FROM users ORDER BY id LIMIT 1')->fetchColumn();
-            password_verify($password, is_string($decoy) ? $decoy : '$2y$10$' . str_repeat('.', 53));
+            Password::verify($password, is_string($decoy) ? $decoy : Password::decoy());
 
             return ['user' => null, 'id' => null];
         }
@@ -75,15 +75,15 @@ class Auth
         $hash = (string) $user['password_hash'];
         unset($user['password_hash']);
 
-        if (!password_verify($password, $hash)) {
+        if (!Password::verify($password, $hash)) {
             return ['user' => null, 'id' => (int) $user['id']];
         }
 
         // Stored under an older algorithm or cost: upgrade it now, the one
         // moment the plain password is in hand.
-        if (password_needs_rehash($hash, PASSWORD_DEFAULT)) {
+        if (Password::needsRehash($hash)) {
             $pdo->prepare('UPDATE users SET password_hash = :hash WHERE id = :id')
-                ->execute([':hash' => password_hash($password, PASSWORD_DEFAULT), ':id' => (int) $user['id']]);
+                ->execute([':hash' => Password::hash($password), ':id' => (int) $user['id']]);
         }
 
         return ['user' => $user, 'id' => (int) $user['id']];

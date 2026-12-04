@@ -235,6 +235,8 @@ final class Sidebar
             // BOOKINGS: a day with a time added to it, the Bookable
             // archetype's own mark. NOT `calendar`, the Glyph picker's.
             'group-bookings' => 'calendar-plus',
+            // RENTALS: out and back, the Rentable archetype's own mark.
+            'group-rentals'  => 'arrow-right-arrow-left',
             // Security GUARDS things. Not `shield-halved`, which System health
             // already wears one group up — two rows with one mark read as one.
             'group-security' => 'lock',
@@ -290,6 +292,17 @@ final class Sidebar
             'schedule'       => 'repeat',
             // HOW BOOKINGS WORK (Settings → Bookings), marked as Bookings is.
             'bookings-settings' => 'calendar-plus',
+            // EVERY RENTAL, as their group's mark: its first row.
+            'rentals'        => 'arrow-right-arrow-left',
+            // EACH UNIT ACROSS THE DAYS: a grid. NOT `calendar-solid`, the
+            // bookings' calendar, which a site with both shows a group above.
+            'rental-calendar' => 'table-cells',
+            // THE DAY'S PICKUPS AND RETURNS, on screen and on paper.
+            'rental-sheet'   => 'print',
+            // WHAT IS SIGNED, kept as a PDF.
+            'documents'      => 'file-pdf',
+            // HOW RENTALS WORK (Settings → Rentals), marked as Rentals is.
+            'rentals-settings' => 'arrow-right-arrow-left',
             // SALES GOING UP: the mark the dashboard's sales card wears. NOT
             // `arrow-trend-down`, which marks a size running low.
             'reports'        => 'arrow-trend-up',

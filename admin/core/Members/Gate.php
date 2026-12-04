@@ -50,6 +50,7 @@ final class Gate
             'course'     => $course,
             'courseUrl'  => $course !== null ? Url::entry($course) : null,
             'courseFree' => $course !== null && Courses::isFree($course),
+            'courseNoun' => $course !== null ? Courses::noun((string) $course['post_type']) : null,
             'canonical'  => $canonical,
             'robots'     => 'noindex, nofollow',
         ];

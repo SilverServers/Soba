@@ -172,10 +172,12 @@ final class Mailer
      * (`test`) still goes, so the settings can be tried with the pause on.
      *
      * @param list<string>         $to      addresses; invalid ones are skipped
-     * @param array{reply_to?: string, reply_to_name?: string, from_email?: string, from_name?: string, to_names?: array<string, string>, test?: bool, log_subject?: string} $opts
+     * @param array{reply_to?: string, reply_to_name?: string, from_email?: string, from_name?: string, to_names?: array<string, string>, test?: bool, log_subject?: string, attachments?: list<array{name: string, bytes: string, type: string}>} $opts
      *        `to_names`: a recipient's name, by its address; `test`: Settings →
      *        Email's test, which the pause lets through; `log_subject`: the
-     *        subject the log writes, for one that carries a sign-in code
+     *        subject the log writes, for one that carries a sign-in code;
+     *        `attachments`: files sent with it, each its name, bytes and type
+     *        (a rental's signed copies, `Rentals\RentalMail`)
      * @return bool false when nothing was sent, for any reason
      */
     public static function send(array $to, string $subject, string $body, array $opts = []): bool
@@ -316,6 +318,9 @@ final class Mailer
             $mail->CharSet = 'UTF-8';
             $mail->Body    = Layout::html($subject, $body, $heading);
             $mail->AltBody = Layout::text($body, $heading);
+            foreach (self::files($opts) as $file) {
+                $mail->addStringAttachment($file['bytes'], $file['name'], PHPMailer::ENCODING_BASE64, $file['type']);
+            }
 
             $mail->send();
 
@@ -358,7 +363,7 @@ final class Mailer
             : null;
 
         $heading = (string) ($opts['heading'] ?? '');
-        $sent    = $brevo->send(['email' => $fromEmail, 'name' => $fromName], $to, $reply, $subject, Layout::text($body, $heading), Layout::html($subject, $body, $heading));
+        $sent    = $brevo->send(['email' => $fromEmail, 'name' => $fromName], $to, $reply, $subject, Layout::text($body, $heading), Layout::html($subject, $body, $heading), self::files($opts));
         self::$lastError = $sent ? '' : $brevo->error();
 
         return self::went('brevo', $sent, $brevo->messageId());
@@ -391,15 +396,54 @@ final class Mailer
         // BOTH PARTS, as a mail program is sent them: the text, then its HTML (`Layout`).
         $boundary  = 'part-' . bin2hex(random_bytes(8));
         $heading   = (string) ($opts['heading'] ?? '');
-        $headers[] = 'Content-Type: multipart/alternative; boundary="' . $boundary . '"';
+        $type      = 'Content-Type: multipart/alternative; boundary="' . $boundary . '"';
         $mime = '--' . $boundary . "\n" . 'Content-Type: text/plain; charset=UTF-8' . "\n" . 'Content-Transfer-Encoding: 8bit' . "\n\n" . Layout::text($body, $heading) . "\n"
               . '--' . $boundary . "\n" . 'Content-Type: text/html; charset=UTF-8' . "\n" . 'Content-Transfer-Encoding: 8bit' . "\n\n" . Layout::html($subject, $body, $heading) . "\n"
               . '--' . $boundary . '--' . "\n";
+        // AND ITS FILES, as the server's mail would carry them: the message and
+        // each file one part of a multipart/mixed, the file's bytes in base64.
+        $files = self::files($opts);
+        if ($files !== []) {
+            $outer = 'mixed-' . bin2hex(random_bytes(8));
+            $mime  = '--' . $outer . "\n" . $type . "\n\n" . $mime;
+            foreach ($files as $file) {
+                $name  = str_replace(['"', "\r", "\n"], '', $file['name']);
+                $mime .= '--' . $outer . "\n" . 'Content-Type: ' . $file['type'] . '; name="' . $name . '"' . "\n"
+                       . 'Content-Disposition: attachment; filename="' . $name . '"' . "\n" . 'Content-Transfer-Encoding: base64' . "\n\n"
+                       . chunk_split(base64_encode($file['bytes']), 76, "\n");
+            }
+            $mime .= '--' . $outer . '--' . "\n";
+            $type  = 'Content-Type: multipart/mixed; boundary="' . $outer . '"';
+        }
+        $headers[] = $type;
 
         $kept = $log->write($fromEmail, $headers, $mime);
         self::$lastError = $kept ? '' : $log->error();
 
         return self::went('log', $kept);
+    }
+
+    /**
+     * The files a message carries (`attachments`), each with a name, its bytes
+     * and a type; one without bytes or a name is left out.
+     *
+     * @param array<string, mixed> $opts
+     * @return list<array{name: string, bytes: string, type: string}>
+     */
+    private static function files(array $opts): array
+    {
+        $out = [];
+        foreach (is_array($opts['attachments'] ?? null) ? $opts['attachments'] : [] as $file) {
+            $name  = trim((string) ($file['name'] ?? ''));
+            $bytes = (string) ($file['bytes'] ?? '');
+            if ($name !== '' && $bytes !== '') {
+                $type  = (string) ($file['type'] ?? '');
+                $out[] = ['name' => $name, 'bytes' => $bytes,
+                          'type' => preg_match('~^[a-z]+/[a-z0-9.+-]+$~', $type) === 1 ? $type : 'application/octet-stream'];
+            }
+        }
+
+        return $out;
     }
 
     /** The mail log, when config.php keeps mail in one instead of sending it. */

@@ -14,6 +14,39 @@ use PDO;
 
 class HomeController
 {
+    /**
+     * ── WHICH TYPES BELONG ON THE FRONT PAGE ─────────────────────────────────
+     *
+     * Not `post_type = 'post'`, hard-coded. An install whose types are `news`
+     * and `event` has no `post` Content Type, so the homepage would list
+     * NOTHING, forever, and say "No posts published yet" on a site with five
+     * published entries — while rendering perfectly and returning 200.
+     *
+     * THE ARCHETYPE ANSWERS THE QUESTION. `config/content-types.php` describes
+     * `post` as "rich content in a feed" — which is precisely what a homepage
+     * list is — so the front page shows every type carrying it. That is a
+     * mechanism this system already has, not a new store, and it means adding
+     * a second feed-shaped type puts it on the homepage with no code change and
+     * no setting to remember.
+     *
+     * WITH NONE, EVERY PUBLIC TYPE IS LISTED rather than none. A brand-new
+     * install whose author has not thought about archetypes yet should see
+     * their content, not an empty page that looks broken.
+     *
+     * AND ONLY TYPES WHOSE ENTRIES HAVE PAGES (`Registry::hasPages()`): an entry
+     * with no page of its own has nothing for its title to link to.
+     *
+     * The sitemap asks it too, for when the front page last changed.
+     *
+     * @return list<string> type keys
+     */
+    public static function feedTypes(): array
+    {
+        $feedTypes = array_values(array_filter(array_keys(Registry::withArchetype('post')), static fn ($key): bool => Registry::hasPages((string) $key)));
+
+        return $feedTypes !== [] ? array_map('strval', $feedTypes) : array_map('strval', array_keys(Registry::withPages()));
+    }
+
     public function index(array $vars = []): void
     {
         // `Helpers\Paging` — "Entries per page" applies to the front page's
@@ -23,30 +56,7 @@ class HomeController
         $page    = Paging::current();
         $offset  = ($page - 1) * $perPage;
 
-        // ── WHICH TYPES BELONG ON THE FRONT PAGE ─────────────────────────────
-        //
-        // Not `post_type = 'post'`, hard-coded. An install whose types are
-        // `news` and `event` has no `post` Content Type, so the homepage would
-        // list NOTHING, forever, and say "No posts published yet" on a site with
-        // five published entries — while rendering perfectly and returning 200.
-        //
-        // THE ARCHETYPE ANSWERS THE QUESTION. `config/content-types.php`
-        // describes `post` as "rich content in a feed" — which is precisely
-        // what a homepage list is — so the front page shows every type carrying
-        // it. That is a mechanism this system already has, not a new store, and
-        // it means adding a second feed-shaped type puts it on the homepage
-        // with no code change and no setting to remember.
-        //
-        // WITH NONE, EVERY PUBLIC TYPE IS LISTED rather than none. A brand-new
-        // install whose author has not thought about archetypes yet should see
-        // their content, not an empty page that looks broken.
-        //
-        // AND ONLY TYPES WHOSE ENTRIES HAVE PAGES (`Registry::hasPages()`): an
-        // entry with no page of its own has nothing for its title to link to.
-        $feedTypes = array_values(array_filter(array_keys(Registry::withArchetype('post')), static fn ($key): bool => Registry::hasPages((string) $key)));
-        if ($feedTypes === []) {
-            $feedTypes = array_keys(Registry::withPages());
-        }
+        $feedTypes = self::feedTypes();
 
         $posts      = [];
         $total      = 0;

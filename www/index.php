@@ -298,6 +298,18 @@ $router->addRoute('GET',  '/booking/{token:[a-f0-9]{32}}/calendar.ics', [\Cms\Co
 // A REQUEST CONFIRMED OR DECLINED FROM STAFF'S EMAIL, with no sign-in (`Bookings\Alert`).
 $router->addRoute('GET',  '/booking/act/{token:[0-9a-z.]+}', [\Cms\Controllers\Public\BookingActController::class, 'show']);
 $router->addRoute('POST', '/booking/act/{token:[0-9a-z.]+}', [\Cms\Controllers\Public\BookingActController::class, 'act']);
+// AN ITEM RENTED BY THE DAY, into the basket for a span or for the basket's own;
+// the basket's dates changed; what a span comes to, as JSON (`Rentals\Basket`).
+$router->addRoute('POST', '/cart/rent',               [ShopController::class, 'rent']);
+$router->addRoute('POST', '/cart/rent/dates',         [ShopController::class, 'rentDates']);
+$router->addRoute('GET',  '/cart/rent/quote',         [ShopController::class, 'quote']);
+// A RENTAL'S OWN PAGE, its deposit's approval and its signed copies, by its token (`Rentals\*`).
+$router->addRoute('GET',  '/rental/{token:[a-f0-9]{32}}',                     [\Cms\Controllers\Public\RentalController::class, 'show']);
+$router->addRoute('GET',  '/rental/{token:[a-f0-9]{32}}/deposit',             [\Cms\Controllers\Public\RentalController::class, 'deposit']);
+$router->addRoute('GET',  '/rental/{token:[a-f0-9]{32}}/documents/{sid:\d+}', [\Cms\Controllers\Public\RentalController::class, 'document']);
+// A RESERVATION REQUEST CONFIRMED OR DECLINED FROM STAFF'S EMAIL, with no sign-in (`Rentals\Alert`).
+$router->addRoute('GET',  '/rental/act/{token:[0-9a-z.]+}', [\Cms\Controllers\Public\RentalActController::class, 'show']);
+$router->addRoute('POST', '/rental/act/{token:[0-9a-z.]+}', [\Cms\Controllers\Public\RentalActController::class, 'act']);
 $router->addRoute('POST', '/shop/notify',             [ShopController::class, 'notifyWhenBack']);
 // A CUSTOMER'S ORDERS, behind a link to their inbox (`Commerce\CustomerAccount`).
 $router->addRoute('GET',  '/account',                          [\Cms\Controllers\Public\AccountController::class, 'show']);
@@ -968,6 +980,33 @@ $router->addRoute('POST', '/admin/bookings/calendar/time',        [BookingCalend
 // SETTINGS → BOOKINGS: the rules every booking is held to, and what a customer agrees to.
 $router->addRoute('GET',  '/admin/settings/bookings', [\Cms\Controllers\Admin\BookingSettingsController::class, 'show']);
 $router->addRoute('POST', '/admin/settings/bookings', [\Cms\Controllers\Admin\BookingSettingsController::class, 'save']);
+// RENTALS: the list, a rental's own screen and the counter's steps, the
+// calendar and the day sheet, and a rental staff add (`Rentals\*`).
+use Cms\Controllers\Admin\RentalController as AdminRentalController;
+$router->addRoute('GET',  '/admin/rentals',                 [AdminRentalController::class, 'index']);
+$router->addRoute('GET',  '/admin/rentals/calendar',        [AdminRentalController::class, 'calendar']);
+$router->addRoute('GET',  '/admin/rentals/sheet',           [AdminRentalController::class, 'sheet']);
+$router->addRoute('GET',  '/admin/rentals/sheet/print',     [AdminRentalController::class, 'sheet']);
+$router->addRoute('GET',  '/admin/rentals/new',             [AdminRentalController::class, 'create']);
+$router->addRoute('POST', '/admin/rentals',                 [AdminRentalController::class, 'store']);
+$router->addRoute('GET',  '/admin/rentals/{id:\d+}',        [AdminRentalController::class, 'show']);
+foreach (['confirm', 'decline', 'checkout', 'checkin', 'deposit', 'payment', 'delivery', 'note', 'cancel'] as $rentalStep) {
+    $router->addRoute('POST', '/admin/rentals/{id:\d+}/' . $rentalStep, [AdminRentalController::class, $rentalStep]);
+}
+$router->addRoute('GET',  '/admin/rentals/{id:\d+}/sign',   [AdminRentalController::class, 'sign']);
+$router->addRoute('POST', '/admin/rentals/{id:\d+}/sign',   [AdminRentalController::class, 'signed']);
+$router->addRoute('GET',  '/admin/rentals/{id:\d+}/documents/{sid:\d+}', [AdminRentalController::class, 'document']);
+// DOCUMENTS TO SIGN, in the checkout or at the counter (`Documents\*`).
+use Cms\Controllers\Admin\DocumentController;
+$router->addRoute('GET',  '/admin/rentals/documents',                 [DocumentController::class, 'index']);
+$router->addRoute('GET',  '/admin/rentals/documents/new',             [DocumentController::class, 'create']);
+$router->addRoute('POST', '/admin/rentals/documents',                 [DocumentController::class, 'store']);
+$router->addRoute('GET',  '/admin/rentals/documents/{id:\d+}/edit',   [DocumentController::class, 'show']);
+$router->addRoute('POST', '/admin/rentals/documents/{id:\d+}',        [DocumentController::class, 'update']);
+$router->addRoute('POST', '/admin/rentals/documents/{id:\d+}/delete', [DocumentController::class, 'delete']);
+// SETTINGS → RENTALS: the business's own answers (`Rentals\Settings`).
+$router->addRoute('GET',  '/admin/settings/rentals', [\Cms\Controllers\Admin\RentalSettingsController::class, 'show']);
+$router->addRoute('POST', '/admin/settings/rentals', [\Cms\Controllers\Admin\RentalSettingsController::class, 'save']);
 
 // -----------------------------------------------------------------------
 // Public — a term's archive. Migration 048.
@@ -1209,6 +1248,9 @@ if (!$exporting) {
     \Cms\Commerce\Lapse::onVisit();
     // AND A BOOKING NOT PAID FOR WHILE ITS PLACE WAS HELD, let go (`Bookings\Lifecycle`).
     \Cms\Bookings\Lifecycle::onVisit();
+    // AND A RENTAL'S: a basket never paid let go, the pickup and return
+    // reminders, a deposit's hold about to run out told to staff (`Rentals\Lifecycle`).
+    \Cms\Rentals\Lifecycle::onVisit();
     // And a backup on its timetable, the same way (`Site\Backups`).
     \Cms\Site\Backups::onVisit();
     // And the site's own scheduled tasks (`Site\Tasks`, admin/config/tasks.php).
@@ -1279,13 +1321,9 @@ switch ($result[0]) {
             \Cms\Site\Language::draw($secondPrefix, true);
         }
 
-        // Set basic SEO for 404 page. The page itself is the whole-page
-        // theme's, if it has one — `Template::notFound()`, which the hidden
-        // sign-in page's 404 calls too, so the two stay identical.
-        \Cms\SEO\Head::set([
-            'title'  => \Cms\Site\Words::of('not_found_title') . ' | ' . \Cms\SEO\Head::globalTokens()['site_name'],
-            'robots' => 'noindex, follow',
-        ]);
+        // THE NOT-FOUND PAGE, ITS HEAD AND ALL, is `Template::notFound()`'s:
+        // the whole-page theme's if it has one. The hidden sign-in page's 404
+        // calls it too, so the two stay identical.
         \Cms\Helpers\Template::notFound();
         break;
 

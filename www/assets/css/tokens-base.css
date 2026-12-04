@@ -134,30 +134,36 @@
   /* ── RADIUS: role tiers × a user preference ──────────────────────────────────
      Radius is decided by an element's ROLE, never by taste:
 
-       --r-none  the page's main SUBSTANCE — tables, list rows, board rows,
-                 kanban columns, and the FORM a /new or /edit page exists to show
-       --r-sm    tiny chips, tags, status pills
-       --r       controls — buttons, inputs, selects, badges
-       --r-lg    genuine FLOATERS — modals, popovers, menus, filterbars,
-                 composers, toasts, the chat window
-       --r-xl    hero panels
-       --r-full  things that are circles BY SHAPE — avatars, pips, dots, count
-                 bubbles. NOT a taste tier. Never scaled by the preference below.
+       --r-none        square under both settings: rows inside a list or a
+                       table, board rows, the top bar, the sidebar's column,
+                       and a screen's own regions (under Rounded the open
+                       sidebar's rows are pills inset from it, at --r)
+       --r-surface     SURFACES — a card, a form card, a list or a table as a
+                       whole, a notice (alert, flash, toast), an empty state, a
+                       tile, a preview, a kanban column or card
+       --r-surface-in  a band inside a surface that paints its edge (a title
+                       band, a list's head row, its first or last row): the
+                       surface's corner less its 1px border, so the curves meet
+       --r-sm          tiny chips, tags, status pills
+       --r             controls — buttons, inputs, selects, badges, tabs
+       --r-lg          genuine FLOATERS — modals, popovers, menus, filterbars,
+                       composers, the chat window
+       --r-xl          hero panels
+       --r-full        things that are circles BY SHAPE — avatars, pips, dots,
+                       count bubbles. NOT a taste tier. Never scaled by the
+                       preference below.
 
-     The test: is this element the primary substance of the page, or a widget
-     floating on top of it?
+     The test: is this element a box of its own on the page (a surface), a row
+     inside one, a control, or a widget floating on top of it?
 
      ── The user preference ──────────────────────────────────────────────────
      `data-radius` on <html>, orthogonal to `data-theme` — mix and match freely.
      It scales the TIERS; it does not abolish the roles.
 
-       classic   every tier flat. Straight-edged utility look.
-       modern    chips/controls/floaters round; SUBSTANCE STAYS 0.
-
-     --r-none is 0 under BOTH settings. That is the invariant: a data table with
-     rounded corners is the single most common way an interface stops looking
-     like a tool and starts looking like a landing page. The preference decides
-     how round a button and a modal are, not whether the page's content rounds.
+       classic   Square: every tier flat. Straight-edged utility look.
+       modern    Rounded: every surface, control and floater rounds, each by
+                 its own tier, and the open sidebar's rows are pills; rows
+                 inside a surface, the top bar and regions stay square.
 
      WHY THIS IS SAFE: a stylesheet names a radius by its TOKEN, never as a raw
      px value, and the large ones (--r-lg, --r-xl) are kept for floaters. So the
@@ -166,14 +172,17 @@
 
      `classic` IS THE DEFAULT (Ui\Theme::DEFAULT_RADIUS, and the column default
      in migration 038 — both, or the constant is a lie the stored value
-     overrides): inputs and buttons stay square, floaters included.
+     overrides): everything stays square, floaters included. A page with no
+     `data-radius` keeps its surfaces square.
 
      A third tier — `balanced`: sharp chips and controls, rounded floaters — is
      one block away if a middle position is ever wanted:
-        :root[data-radius="balanced"] { --r-sm:0; --r:0; --r-lg:12px; --r-xl:18px; }
+        :root[data-radius="balanced"] { --r-sm:0; --r:0; --r-surface:0; --r-surface-in:0; --r-lg:12px; --r-xl:18px; }
      plus registering it in Theme::RADII and the picker. Two options are easier
      to explain than three.  */
   --r-none: 0;
+  --r-surface:    0;
+  --r-surface-in: 0;
   --r-sm:   4px;
   --r:      6px;
   --r-lg:   12px;
@@ -224,6 +233,8 @@
    because it is a portrait, not because of a taste setting. */
 :root[data-radius="classic"] {
   --r-none: 0;
+  --r-surface:    0;
+  --r-surface-in: 0;
   --r-sm:   0;
   --r:      0;
   --r-lg:   0;
@@ -231,9 +242,12 @@
 }
 
 /* ── Radius preference: MODERN ──────────────────────────────────────────────
-   Rounded controls and floaters. Substance stays flat — see the invariant above. */
+   Rounded surfaces, controls and floaters, each by its tier; rows, chrome and
+   regions stay square (--r-none). */
 :root[data-radius="modern"] {
   --r-none: 0;
+  --r-surface:    8px;
+  --r-surface-in: 7px;   /* --r-surface less a surface's 1px border */
   --r-sm:   4px;
   --r:      6px;
   --r-lg:   12px;

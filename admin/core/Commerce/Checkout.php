@@ -134,6 +134,11 @@ final class Checkout
 
         // WHAT THE CUSTOMER AGREED TO AND ASKED FOR, each a tick.
         $out['accept_terms']     = !empty($post['accept_terms']) ? '1' : '';
+        // A RENTAL'S DELIVERY, asked for at the checkout (`Rentals\*`), and its terms agreed to.
+        $out['rental_delivery']         = (string) ($post['rental_delivery'] ?? '') === '1' ? '1' : '';
+        $out['rental_delivery_address'] = trim((string) ($post['rental_delivery_address'] ?? ''));
+        $out['rental_delivery_notes']   = trim((string) ($post['rental_delivery_notes'] ?? ''));
+        $out['rental_terms']            = !empty($post['rental_terms']) ? '1' : '';
         $out['marketing_opt_in'] = !empty($post['marketing_opt_in']) ? '1' : '';
 
         $out['payment_method'] = trim((string) ($post['payment_method'] ?? ''));
@@ -246,26 +251,29 @@ final class Checkout
 
     /**
      * Whether a field must be filled: as `FIELDS` says, and the telephone
-     * too for a basket with a booking in it, which staff call about the day
-     * (`Bookings\Book`).
+     * too for a basket with a booking or a rental in it, which staff call
+     * about the day (`Bookings\Book`, `Rentals\Basket`).
      */
     public static function requires(string $key): bool
     {
-        return (self::FIELDS[$key][1] ?? false) || ($key === 'phone' && Cart::hasBooking());
+        return (self::FIELDS[$key][1] ?? false)
+            || ($key === 'phone' && (Cart::hasBooking() || \Cms\Rentals\Basket::stored() !== []));
     }
 
     /**
      * The first course in the basket while no member is signed in, which only
      * a member buys; else null. The checkout asks them to sign in first.
+     *
+     * @return array<string, mixed>|null the course's row
      */
-    public static function accountNeeded(): ?string
+    public static function accountNeeded(): ?array
     {
         if (Member::currentId() !== null) {
             return null;
         }
         foreach (Cart::items() as $line) {
             if (Courses::isCourseType((string) $line['product']['post_type'])) {
-                return (string) $line['product']['title'];
+                return $line['product'];
             }
         }
 
@@ -287,9 +295,10 @@ final class Checkout
 
         // ── A COURSE IS BOUGHT BY A MEMBER SIGNED IN (`Members\Access`) ─────
         // The order is theirs, and the course too once it is paid; one they
-        // can open already is not bought again.
+        // can open already is not bought again. Called what its type calls it.
         if (($course = self::accountNeeded()) !== null) {
-            $errors['cart'] = 'A course is opened with an account: sign in, or make one, to buy ' . $course . '.';
+            $errors['cart'] = Courses::aNoun((string) $course['post_type']) . ' is opened with an account: sign in, or make one, to buy '
+                . (string) $course['title'] . '.';
 
             return $errors;
         }
@@ -386,7 +395,15 @@ final class Checkout
         }
 
         $method = $form['payment_method'] ?? '';
-        if ($method === '') {
+        // A BASKET WITH RENTALS IS PAID ONE OF TWO WAYS (`Rentals\Checkout::method()`):
+        // a reservation request in person, the rest by card on Stripe's page.
+        $rentalMethod = \Cms\Rentals\Checkout::method(Cart::items());
+        foreach ($rentalMethod !== null ? \Cms\Rentals\Checkout::problems(Cart::items(), $form) : [] as $field => $problem) {
+            $errors[$field] = $problem;
+        }
+        if ($rentalMethod !== null && $method === $rentalMethod) {
+            // the method the basket's rentals ask for, whatever is ticked
+        } elseif ($method === '') {
             $errors['payment_method'] = 'Please choose how you would like to pay.';
         } elseif (!PaymentMethods::isEnabled($method)) {
             // NOT "invalid". A method that was enabled when the page rendered
@@ -396,7 +413,7 @@ final class Checkout
             $errors['payment_method'] = 'That payment method is not available. Please choose another.';
         }
 
-        if (PaymentMethods::enabled() === []) {
+        if (PaymentMethods::enabled() === [] && $method !== PaymentMethods::IN_PERSON) {
             $errors['payment_method'] = 'This shop is not currently taking payment.';
         }
 
@@ -447,7 +464,9 @@ final class Checkout
                 // A BOOKING'S LINE NAMES ITS TIME, copied as the variant's label
                 // is: the receipt says when, whatever the schedule does later.
                 'name'            => (string) $line['product']['title']
-                                     . ($line['time'] !== null ? ' — ' . \Cms\Bookings\Book::when($line['time']) : ''),
+                                     . ($line['time'] !== null ? ' — ' . \Cms\Bookings\Book::when($line['time']) : '')
+                                     // A RENTAL LINE NAMES ITS SPAN (`Rentals\Basket`).
+                                     . (isset($line['rental']) ? ' — ' . (string) $line['rental']['words'] : ''),
                 // THE VARIANT'S SKU WHEN IT HAS ONE: that is the code on the
                 // shelf, and the product's is the family it belongs to.
                 'sku'             => $variation !== null && (string) $variation['sku'] !== ''
@@ -485,8 +504,9 @@ final class Checkout
         // billing address into the shipping columns would make every order look
         // like it had a separate delivery address, and the order screen could
         // no longer tell the difference — so it would draw the same address
-        // twice, on every order, forever.
-        if (($form['ship_elsewhere'] ?? '') !== '1') {
+        // twice, on every order, forever. And none for a basket with nothing
+        // to deliver, whose checkout asks for none: its order has no Delivery.
+        if (($form['ship_elsewhere'] ?? '') !== '1' || !Cart::hasDeliverable()) {
             foreach (array_keys(self::SHIPPING_FIELDS) as $key) {
                 $fields[$key] = '';
             }
@@ -572,7 +592,9 @@ final class Checkout
         // The TITLE as it reads today, copied onto the order. Renaming the
         // method in settings tomorrow must not rewrite this receipt.
         $fields['payment_method_title'] = PaymentMethods::describe($method)['title'];
-        $fields['status'] = 'pending';
+        // A RESERVATION REQUEST'S ORDER WAITS ON STAFF (`Rentals\Counter::confirm()`),
+        // on hold, so the unpaid-order reminder and its lapse never touch it.
+        $fields['status'] = $method === PaymentMethods::IN_PERSON ? 'on-hold' : 'pending';
 
         $fields['stock_reduced'] = 1;
 
@@ -603,6 +625,35 @@ final class Checkout
             return null;
         }
 
+        // ── AND EACH RENTAL LINE'S UNITS (`Rentals\Rental::holdFor()`) ───────────
+        // Under a lock on the items' units, each line asked again, all of the
+        // basket's or none: one taken while this renter was checking out is
+        // named, and the stock, the code and the bookings' places go back.
+        $rentalId    = null;
+        $rentalLines = \Cms\Rentals\Basket::forHold($items);
+        if ($rentalLines !== []) {
+            try {
+                $rentalId = \Cms\Rentals\Rental::holdFor($rentalLines, [
+                    'name'             => (string) ($form['billing_name'] ?? ''),
+                    'email'            => (string) ($form['email'] ?? ''),
+                    'phone'            => (string) ($form['phone'] ?? ''),
+                    'member_id'        => $fields['member_id'],
+                    'delivery'         => ($form['rental_delivery'] ?? '') === '1',
+                    'delivery_address' => (string) ($form['rental_delivery_address'] ?? ''),
+                    'delivery_notes'   => (string) ($form['rental_delivery_notes'] ?? ''),
+                ], $method === Stripe::ID);
+            } catch (\Cms\Rentals\Unavailable $e) {
+                StockLog::during('cancelled', null, 'Customer', static fn () => Stock::giveForOrder($lines));
+                if ($fields['coupon_redeemed'] === 1) {
+                    Coupon::release((string) $fields['coupon_code']);
+                }
+                \Cms\Bookings\Booking::release($held['ids']);
+                self::$lastError = $e->getMessage() . ' Choose other days on its page.';
+
+                return null;
+            }
+        }
+
         try {
             $placed = Order::place($fields, $lines);
         } catch (\Throwable $e) {
@@ -612,6 +663,9 @@ final class Checkout
             // held for it are let go the same way.
             StockLog::during('cancelled', null, 'Customer', static fn () => Stock::giveForOrder($lines));
             \Cms\Bookings\Booking::release($held['ids']);
+            if ($rentalId !== null) {
+                \Cms\Rentals\Rental::release($rentalId);
+            }
             throw $e;
         }
         // THE LINES THE STOCK WROTE BEFORE THERE WAS AN ORDER ARE ITS NOW.
@@ -625,6 +679,18 @@ final class Checkout
                 $itemIds[] = isset($orderItems[$i]) ? (int) $orderItems[$i]['id'] : null;
             }
             \Cms\Bookings\Booking::attach($held['ids'], (int) $placed['id'], $itemIds, Order::number(Order::find((int) $placed['id']) ?? $placed));
+        }
+
+        // AND THE RENTAL IS ITS, each line its order line's.
+        if ($rentalId !== null) {
+            $orderItems = Order::items((int) $placed['id']);
+            $itemIds    = [];
+            foreach (array_values($items) as $i => $line) {
+                if (isset($line['rental'])) {
+                    $itemIds[] = isset($orderItems[$i]) ? (int) $orderItems[$i]['id'] : 0;
+                }
+            }
+            \Cms\Rentals\Rental::attach($rentalId, (int) $placed['id'], $itemIds);
         }
 
         Order::addNote(

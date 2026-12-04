@@ -118,6 +118,22 @@ class DashboardController
             ? $pdo->query("SELECT id, billing_name, email, total, currency, created_at FROM orders
                             WHERE status IN ('processing', 'completed') ORDER BY created_at DESC, id DESC LIMIT 5")->fetchAll(PDO::FETCH_ASSOC)
             : null;
+        // RENTALS TODAY (`Rentals\Board`), for whoever runs the counter: the
+        // reservation requests waiting on staff, the day's pickups and returns,
+        // and the rentals out past their day; each rental once, by what it
+        // waits on first.
+        $rentalPanel = null;
+        if (\Cms\Rentals\Item::types() !== [] && Auth::hasRole('shop_manager')) {
+            $sheet       = \Cms\Rentals\Board::sheet(\Cms\Helpers\Dates::today());
+            $rentalPanel = [];
+            foreach (['requested' => \Cms\Rentals\Board::requested(), 'overdue' => \Cms\Rentals\Board::overdue(),
+                      'pickup' => $sheet['pickups'], 'return' => array_values(array_filter($sheet['returns'], static fn (array $r): bool => (string) $r['status'] === 'out'))] as $why => $rows) {
+                foreach ($rows as $row) {
+                    $rentalPanel[(int) $row['id']] ??= $row + ['why' => $why];
+                }
+            }
+            $rentalPanel = array_values($rentalPanel);
+        }
 
         // A SITE'S OWN PANELS (`Site\DashboardPanels`), drawn first; and
         // whether the CMS's own are drawn after them or the site's are in

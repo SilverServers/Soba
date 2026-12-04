@@ -56,6 +56,9 @@ final class BookingActController
         header('X-Robots-Tag: noindex, nofollow');
         $id      = $may['id'] ?? (int) ($result['id'] ?? (int) explode('.', $token)[0]);
         $booking = $id > 0 ? Booking::find($id) : null;
+        // ITS SESSION BEFORE A WORD IS DRAWN: the form's token is kept in it, and
+        // a server that sends the page as it is written has sent its headers by then.
+        \Cms\Security\Session::ensure();
         require ROOT_PATH . '/admin/templates/bookings/act.php';
         exit;
     }

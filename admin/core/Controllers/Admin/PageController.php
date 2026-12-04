@@ -358,7 +358,7 @@ class PageController
         if ($status === 'password') {
             $newPassword = trim($postData['post_password'] ?? '');
             if ($newPassword !== '') {
-                $passwordHash = password_hash($newPassword, PASSWORD_DEFAULT);
+                $passwordHash = \Cms\Auth\Password::hash($newPassword);
             } elseif ($existing !== null) {
                 $passwordHash = $existing['password_hash'] ?? null;
             }

@@ -18,15 +18,43 @@ class ArchetypeDefaults
      * EVERY ARCHETYPE, in the order the Content Types screen offers them: the
      * one list its form draws and its controller accepts.
      */
-    public const KEYS = ['post', 'event', 'listing', 'product', 'bookable', 'announcement', 'course', 'module', 'lesson'];
+    public const KEYS = ['post', 'event', 'listing', 'product', 'bookable', 'rentable', 'announcement', 'course', 'module', 'lesson'];
 
     /**
      * WHAT AN ARCHETYPE BRINGS WITH IT: a bookable offering is sold per
-     * person, so it is a product too, its price the product's.
+     * person, so it is a product too, its price the product's. An item rented
+     * by the day is a product too, priced by its own rates (`Rentals\Item`).
      *
      * @var array<string, list<string>>
      */
-    public const BRINGS = ['bookable' => ['product']];
+    public const BRINGS = ['bookable' => ['product'], 'rentable' => ['product']];
+
+    /**
+     * WHAT AN ARCHETYPE LEAVES OUT of one it brings: an item rented by the day
+     * has no price, sale or stock of its own (its rates price a span and its
+     * units are counted on their own), and its delivery is asked for at the
+     * checkout, so its editor offers none of those product fields.
+     *
+     * @var array<string, list<string>>
+     */
+    public const LEAVES_OUT = ['rentable' => ['product_price', 'product_sale_price', 'product_sale_from', 'product_sale_to',
+        'product_needs_delivery', 'product_manage_stock', 'product_stock_qty', 'product_stock_status']];
+
+    /**
+     * The product fields the archetypes given leave out (`LEAVES_OUT`).
+     *
+     * @param  list<string> $archetypes
+     * @return list<string>
+     */
+    public static function leftOut(array $archetypes): array
+    {
+        $out = [];
+        foreach ($archetypes as $archetype) {
+            array_push($out, ...(self::LEAVES_OUT[$archetype] ?? []));
+        }
+
+        return array_values(array_unique($out));
+    }
 
     /**
      * The archetypes given, each once, and after them what they bring
@@ -257,6 +285,59 @@ class ArchetypeDefaults
                 ],
             ],
 
+            // ── AN ITEM RENTED BY THE DAY (`Rentals\*`) ─────────────────────
+            // Its three rates as the business types them, never worked out from
+            // each other (`Rentals\Pricing`), its deposit for each unit, and how
+            // it is booked: paid online, or reserved and paid in person. Blank
+            // is paid online. Its units, each with its number and serial
+            // number, are a card of their own on its editor (`Rentals\Units`),
+            // never a field, so a serial number reaches nothing public.
+            'rentable' => [
+                [
+                    'key'          => 'rental_rate_day',
+                    'label'        => 'Day rate',
+                    'type'         => 'number',
+                    'required'     => true,
+                    'min'          => '0',
+                    'width'        => 'third',
+                    'instructions' => 'What one day costs.',
+                ],
+                [
+                    'key'          => 'rental_rate_week',
+                    'label'        => 'Week rate',
+                    'type'         => 'number',
+                    'min'          => '0',
+                    'width'        => 'third',
+                    'instructions' => 'Seven days. Blank: priced by the day.',
+                ],
+                [
+                    'key'          => 'rental_rate_month',
+                    'label'        => 'Month rate',
+                    'type'         => 'number',
+                    'min'          => '0',
+                    'width'        => 'third',
+                    'instructions' => '28 days. Blank: priced by the week and the day.',
+                ],
+                [
+                    'key'          => 'rental_deposit',
+                    'label'        => 'Deposit',
+                    'type'         => 'number',
+                    'min'          => '0',
+                    'width'        => 'half',
+                    'instructions' => 'For each unit rented, held or taken at pickup.',
+                ],
+                [
+                    'key'     => 'rental_booking',
+                    'label'   => 'How it is booked',
+                    'type'    => 'select',
+                    'width'   => 'half',
+                    'options' => [
+                        'online'  => 'Booked and paid online',
+                        'reserve' => 'Reserved online, paid in person',
+                    ],
+                ],
+            ],
+
             // AN ANNOUNCEMENT (`Site\Announcements`): how and where it shows.
             // Its title and message are the entry's own, and so are the dates
             // it runs between, its publish date and its unpublish date.
@@ -398,6 +479,7 @@ class ArchetypeDefaults
             'listing' => ['title', 'thumbnail'],
             'product' => ['title', 'content', 'thumbnail'],
             'bookable' => ['title', 'content', 'thumbnail', 'excerpt'],
+            'rentable' => ['title', 'content', 'thumbnail', 'excerpt'],
             // Its heading and its message: drawn over the page, not on one.
             'announcement' => ['title', 'content'],
             'course'  => ['title', 'content', 'thumbnail', 'excerpt'],
@@ -452,6 +534,8 @@ class ArchetypeDefaults
             // "a time booked": a day with one added to it. Not `calendar`,
             // the Glyph picker's Calendar option.
             'bookable' => 'calendar-plus',
+            // "out and back": rented by the day.
+            'rentable' => 'arrow-right-arrow-left',
             // "a notice across the site".
             'announcement' => 'bell',
             // "a place kept in a long read": where a member is in a course.
@@ -497,6 +581,7 @@ class ArchetypeDefaults
             'listing' => 'a record in a directory — people, places, clubs, shown as cards',
             'product' => 'something with a transaction — price, options, a buy action',
             'bookable' => 'booked at its times — a tour, a class, a session, priced per person, a product too',
+            'rentable' => 'rented by the day — its units, its daily, weekly and monthly rates and a deposit, a product too',
             'announcement' => 'a notice on the site\'s pages — a banner, a pop-up or a slide-in, between its dates',
             'course'  => 'something taught — modules of lessons, sold or free, opened to its members',
             'module'  => 'a part of a course — its lessons, in order, under a title and a summary',
@@ -520,6 +605,7 @@ class ArchetypeDefaults
             'listing' => 'Contact details',
             'product' => 'Price and plan',
             'bookable' => 'Length and group',
+            'rentable' => 'Rates and deposit',
             'announcement' => 'Where and how it shows',
             'course'  => 'The course',
             'module'  => 'The module',

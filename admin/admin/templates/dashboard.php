@@ -194,9 +194,34 @@ ob_start();
           // The CMS's own panels, as a site's are laid out: a third each, a
           // half for two, the whole row for one; each row the thing itself. ?>
     <?php $shownPanels = count(array_filter([$coursePanel !== [], $memberPanel !== null, $salesPanel !== null])); ?>
-    <?php if ($shownPanels > 0): ?>
-        <?php $panelWidth = [1 => '', 2 => ' dashboard-panel--half', 3 => ' dashboard-panel--third'][$shownPanels]; ?>
+    <?php if ($shownPanels > 0 || ($rentalPanel ?? null) !== null): ?>
+        <?php $panelWidth = [0 => '', 1 => '', 2 => ' dashboard-panel--half', 3 => ' dashboard-panel--third'][$shownPanels]; ?>
         <div class="dashboard-panels" data-dashboard-panels>
+            <?php // RENTALS TODAY (R6), the whole row: what waits on the counter, each rental once. ?>
+            <?php if (($rentalPanel ?? null) !== null): ?>
+                <section class="panel__section dashboard-panel" data-dashboard-rentals>
+                    <div class="panel__heading">
+                        <h3>Rentals today</h3>
+                        <a class="link" href="<?= h(Url::admin('rentals/sheet')) ?>">Day sheet</a>
+                    </div>
+                    <?php if ($rentalPanel === []): ?>
+                        <p class="form-help">Nothing waits on the counter today: no request to answer, pickup, return or rental overdue.</p>
+                    <?php else: ?>
+                        <div class="list entry-list entry-list--read">
+                            <?php foreach (array_slice($rentalPanel, 0, 12) as $r): ?>
+                                <div class="list__row" data-dashboard-rental="<?= h((string) $r['why']) ?>">
+                                    <div class="entry-list__main">
+                                        <a class="list__row-link list__row-title" href="<?= h(Url::admin('rentals/' . (int) $r['id'])) ?>">#<?= (int) $r['id'] ?> · <?= h(trim((string) $r['name']) !== '' ? (string) $r['name'] : (string) $r['email']) ?></a>
+                                        <div class="list__row-sub"><?= h(['requested' => 'A request to confirm or decline', 'overdue' => 'Overdue: due back ' . \Cms\Rentals\Basket::dayWords((string) $r['return_on']),
+                                            'pickup' => !empty($r['delivery']) ? 'To deliver today' : 'Picked up today', 'return' => 'Due back today'][(string) $r['why']] ?? '') ?></div>
+                                    </div>
+                                    <?= \Cms\Ui\RentalStatus::render((string) $r['status']) ?>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                </section>
+            <?php endif; ?>
             <?php if ($coursePanel !== []): ?>
                 <section class="panel__section dashboard-panel<?= $panelWidth ?>" data-dashboard-courses>
                     <div class="panel__heading"><h3>Courses</h3></div>

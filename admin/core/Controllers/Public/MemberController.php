@@ -275,7 +275,7 @@ class MemberController
         $this->requireCsrf();
         $course = \Cms\Models\Post::find((int) ($_POST['course_id'] ?? 0));
         if ($course === null || !Courses::isCourseType((string) $course['post_type']) || !\Cms\Models\Post::onSite($course)) {
-            $this->notice('That course is not on the site.');
+            $this->notice('That ' . Courses::noun($course !== null ? (string) $course['post_type'] : null) . ' is not on the site.');
             $this->redirect(BASE_URL . '/account');
         }
         // SIGNED OUT SINCE THE PAGE WAS DRAWN: signed in, they come back to the course.
@@ -327,10 +327,10 @@ class MemberController
 
     /**
      * The courses open to a member that are on the site, for their account's
-     * front page: each with its address, when it was opened, and how far
-     * they are through it, with the lesson to resume at.
+     * front page: each with its address, its type, when it was opened, and
+     * how far they are through it, with the lesson to resume at.
      *
-     * @return list<array{title: string, url: string, given_at: string, done: int, total: int, next: array<string, mixed>|null}>
+     * @return list<array{title: string, url: string, type: string, given_at: string, done: int, total: int, next: array<string, mixed>|null}>
      */
     private static function courses(int $memberId): array
     {
@@ -338,7 +338,7 @@ class MemberController
         foreach (Access::forMember($memberId, true) as $row) {
             $course = \Cms\Models\Post::find((int) $row['course_id']);
             if ($course !== null && \Cms\Models\Post::onSite($course)) {
-                $out[] = ['title' => (string) $course['title'], 'url' => Url::entry($course), 'given_at' => (string) $row['given_at']]
+                $out[] = ['title' => (string) $course['title'], 'url' => Url::entry($course), 'type' => (string) $course['post_type'], 'given_at' => (string) $row['given_at']]
                        + \Cms\Members\Progress::summary($memberId, $course);
             }
         }
@@ -575,7 +575,7 @@ class MemberController
         $stmt->execute([':id' => $id]);
         $hash = (string) $stmt->fetchColumn();
 
-        return $hash !== '' && password_verify($password, $hash);
+        return $hash !== '' && \Cms\Auth\Password::verify($password, $hash);
     }
 
     /** @return array<string, mixed> */

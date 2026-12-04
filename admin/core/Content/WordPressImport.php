@@ -803,7 +803,7 @@ final class WordPressImport
             $choices['publish'] && in_array($item['status'], ['publish', 'future'], true)   => 'published',
             default                                                                          => 'private',
         };
-        $password = $item['password'] !== '' ? password_hash((string) $item['password'], PASSWORD_DEFAULT) : null;
+        $password = $item['password'] !== '' ? \Cms\Auth\Password::hash((string) $item['password']) : null;
         $title    = $item['title'] !== '' ? (string) $item['title'] : (string) $row['slug'];
         $thumb    = (int) ($item['meta']['_thumbnail_id'] ?? 0);
 

@@ -1,0 +1,170 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Cms\Rentals;
+
+use Cms\Models\Option;
+
+/**
+ * HOW THE SITE RENTS, on Settings → Rentals: each of the business's own
+ * answers a setting, with its default named here, read once a request.
+ *
+ *   gap_days       the turnaround: days a unit is kept after it comes back
+ *                  before it goes out again. 0.
+ *   rule           how a span is priced from the three rates (`Pricing::RULES`).
+ *                  The cheapest mix of months, weeks and days.
+ *   closed_free    whether a day the business is closed is charged. Charged.
+ *   hours          pickup and return on the days Business details says the
+ *                  business is open or open by appointment (`open`), or on any
+ *                  day (`any`). Open days.
+ *   hold_minutes   how long a paid-online basket's units are held while the
+ *                  renter pays on Stripe's page. 35, the least: Stripe's page
+ *                  lasts 30 minutes, and a card is never paid after its hold.
+ *   hold_days      the longest a deposit is held on a card. A rental longer
+ *                  than this has its deposit charged at pickup and refunded at
+ *                  check-in. 6, under the 7 days a hold the renter approved lasts.
+ *   deposit_cap    the most a rental's deposits come to, in minor units; 0 is
+ *                  no cap, the deposits adding up. No cap.
+ *   reserve_deposit how a reservation's deposit is taken: in person, or held
+ *                  on the card at pickup as a paid-online rental's is. In person.
+ *   delivery       whether a renter can ask for delivery. Yes.
+ *   delivery_terms the site's delivery terms, in its own words, shown beside
+ *                  the delivery choice at the checkout. A quoted fee is taken
+ *                  in person and recorded on the rental. None.
+ *   most_days      the longest span online. 365.
+ *   manager        what a Shop manager may do at the counter besides an
+ *                  administrator (`MANAGER`): every step but keeping a deposit
+ *                  for damage.
+ *   alert_email    where a reservation request is told to staff. The site's
+ *                  own address when blank.
+ *   terms          the cancellation and refund terms for the fee, shown and
+ *                  agreed at the checkout. None.
+ */
+final class Settings
+{
+    public const PREFIX = 'rental_';
+
+    /** The counter's steps a Shop manager may be let take. */
+    public const MANAGER = [
+        'checkout' => 'Check a rental out',
+        'checkin'  => 'Check a rental in',
+        'payments' => 'Record a payment taken in person',
+        'release'  => 'Release a deposit',
+        'keep'     => 'Keep part of a deposit for damage',
+        'confirm'  => 'Confirm or decline a reservation request',
+        'delivery' => 'Quote a delivery fee',
+        'rent'     => 'Add a rental for a walk-in or a phone call',
+    ];
+
+    /** What a Shop manager may do when nothing is set: every step but keeping a deposit. */
+    public const MANAGER_DEFAULT = ['checkout', 'checkin', 'payments', 'release', 'confirm', 'delivery', 'rent'];
+
+    public const DEFAULTS = [
+        'gap_days'        => '0',
+        'rule'            => 'cheapest',
+        'closed_free'     => '0',
+        'hours'           => 'open',
+        'hold_minutes'    => '35',
+        'hold_days'       => '6',
+        'deposit_cap'     => '0',
+        'reserve_deposit' => 'in_person',
+        'delivery'        => '1',
+        'delivery_terms'  => '',
+        'most_days'       => '365',
+        'manager'         => '',
+        'alert_email'     => '',
+        'terms'           => '',
+    ];
+
+    /** The least `hold_minutes`: Stripe's page lasts 30 minutes. */
+    public const LEAST_HOLD = 35;
+
+    /** @var array<string, string>|null */
+    private static ?array $read = null;
+
+    /** @return array<string, string> every setting, as stored or its default */
+    public static function all(): array
+    {
+        if (self::$read === null) {
+            $keys = array_map(static fn (string $k): string => self::PREFIX . $k, array_keys(self::DEFAULTS));
+            $kept = Option::getMany(array_fill_keys($keys, null));
+            self::$read = [];
+            foreach (self::DEFAULTS as $key => $default) {
+                $value = $kept[self::PREFIX . $key] ?? null;
+                self::$read[$key] = $value === null || $value === '' ? $default : (string) $value;
+            }
+        }
+
+        return self::$read;
+    }
+
+    public static function get(string $key): string
+    {
+        return self::all()[$key] ?? (self::DEFAULTS[$key] ?? '');
+    }
+
+    public static function gapDays(): int
+    {
+        return max(0, min(30, (int) self::get('gap_days')));
+    }
+
+    public static function rule(): string
+    {
+        return isset(Pricing::RULES[self::get('rule')]) ? self::get('rule') : 'cheapest';
+    }
+
+    public static function closedFree(): bool
+    {
+        return self::get('closed_free') === '1';
+    }
+
+    /** Whether pickup and return keep to the days Business details says the business opens. */
+    public static function openDaysOnly(): bool
+    {
+        return self::get('hours') !== 'any';
+    }
+
+    public static function holdMinutes(): int
+    {
+        return max(self::LEAST_HOLD, min(1440, (int) self::get('hold_minutes')));
+    }
+
+    public static function holdDays(): int
+    {
+        return max(1, min(6, (int) self::get('hold_days')));
+    }
+
+    public static function depositCap(): int
+    {
+        return max(0, (int) self::get('deposit_cap'));
+    }
+
+    public static function mostDays(): int
+    {
+        return max(1, min(365, (int) self::get('most_days')));
+    }
+
+    public static function deliveryOffered(): bool
+    {
+        return self::get('delivery') !== '0';
+    }
+
+    /** @return list<string> the counter's steps a Shop manager may take (`MANAGER`) */
+    public static function managerMay(): array
+    {
+        $set = self::get('manager');
+        if ($set === '') {
+            return self::MANAGER_DEFAULT;
+        }
+        $keys = json_decode($set, true);
+
+        return is_array($keys) ? array_values(array_intersect(array_keys(self::MANAGER), array_map('strval', $keys))) : self::MANAGER_DEFAULT;
+    }
+
+    /** Forget what was read, after a save. */
+    public static function forget(): void
+    {
+        self::$read = null;
+    }
+}

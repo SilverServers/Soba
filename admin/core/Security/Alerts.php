@@ -282,7 +282,9 @@ final class Alerts
     public static function deliverDue(): array
     {
         $pdo  = Database::getInstance();
-        $lock = 'cms_alerts_' . (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
+        // Sized, not the database's name itself: MySQL refuses a lock name
+        // over 64 characters, and a database's name may be 64.
+        $lock = 'cms_alerts_' . substr(sha1((string) $pdo->query('SELECT DATABASE()')->fetchColumn()), 0, 16);
         if ((int) $pdo->query('SELECT GET_LOCK(' . $pdo->quote($lock) . ', 0)')->fetchColumn() !== 1) {
             return [];
         }

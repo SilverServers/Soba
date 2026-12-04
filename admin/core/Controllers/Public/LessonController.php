@@ -65,14 +65,16 @@ class LessonController
         }
         if (!Courses::canOpen($lesson, $course, $meta)) {
             // HOW TO GET IN, said on the course's page: sign in or buy it, or
-            // start it free, or ask, as the course is sold.
+            // start it free, or ask, as the course is sold; the course called
+            // what its type calls it ("the online workshop", `Courses::noun()`).
             $member = \Cms\Members\Member::currentId() !== null;
+            $noun   = Courses::noun((string) $course['post_type']);
             $how    = Courses::byArrangement((int) $course['id']) ? ' Access to it is arranged with us: please get in touch.'
                 : (Courses::isFree($course)
-                    ? ($member ? ' The course is free: start it here.' : ' The course is free: sign in, or make an account, to start it.')
-                    : ($member ? ' Buy the course to read it.' : ' Buy the course to read it, or sign in if it is yours.'));
+                    ? ($member ? ' The ' . $noun . ' is free: start it here.' : ' The ' . $noun . ' is free: sign in, or make an account, to start it.')
+                    : ($member ? ' Buy the ' . $noun . ' to read it.' : ' Buy the ' . $noun . ' to read it, or sign in if it is yours.'));
             Session::ensure();
-            $_SESSION['shop_notice'] = ['text' => '"' . $lesson['title'] . '" is for the course\'s members.' . $how, 'tone' => 'success', 'basket' => false];
+            $_SESSION['shop_notice'] = ['text' => '"' . $lesson['title'] . '" is for the ' . $noun . '\'s members.' . $how, 'tone' => 'success', 'basket' => false];
             header('Location: ' . Url::entry($course), true, 303);
             exit;
         }

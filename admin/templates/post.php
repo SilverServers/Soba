@@ -440,7 +440,7 @@ $linkText = static function (string $url): string {
                     <?php // A COURSE BY ARRANGEMENT is shown and never sold
                           // (`Content\Courses::byArrangement()`). ?>
                     <p class="shop-add__unavailable u-text-muted" data-course-arranged>
-                        Access to this course is arranged with us, not sold here: please get in touch.<?php /* audit-ok: the SYSTEM describing its own state: the course's own tick decided this */ ?>
+                        Access to this <?= htmlspecialchars(\Cms\Content\Courses::noun((string) $post['post_type'])) ?> is arranged with us, not sold here: please get in touch.<?php /* audit-ok: the SYSTEM describing its own state: the course's own tick decided this, the course called what its type calls it */ ?>
                     </p>
                 <?php elseif ($product !== null && !$product['purchasable']): ?>
                     <?php // ONLY WHAT CANNOT BE BOUGHT: in a static copy, which has
@@ -499,6 +499,13 @@ $linkText = static function (string $url): string {
         <?php if ($variants !== [] || ($product['gallery'] ?? []) !== []): ?>
             <script src="<?= htmlspecialchars(\Cms\Helpers\Asset::site('assets/js/product.js')) ?>" defer></script><?php /* audit-ok: an asset path on this site */ ?>
         <?php endif; ?>
+    <?php endif; ?>
+
+    <?php // AN ITEM RENTED BY THE DAY: its rates, its deposit and the form that
+          // rents it for a span (`partials/rent-form.php`, which a theme copies
+          // to draw its own); in a static copy, its rates alone. ?>
+    <?php if (($rentalItem = \Cms\Rentals\Item::fromPost($post)) !== null): ?>
+        <?php require \Cms\Helpers\Template::locate('partials/rent-form.php'); ?>
     <?php endif; ?>
 
     <?php // A COURSE WITH NO PRICE BOX (its type is not a Product, or nothing

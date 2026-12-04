@@ -589,6 +589,15 @@ final class Order
             \Cms\Bookings\Lifecycle::refunded($id, $by);
         }
 
+        // ── AND ITS RENTALS (`Rentals\Lifecycle`): a paid-online one confirmed
+        // once it is paid; cancelled with it, or with a full refund, when not
+        // yet out, their units free again.
+        if (in_array($status, self::PAID, true)) {
+            \Cms\Rentals\Lifecycle::paid($id, $by);
+        } elseif ($status === 'cancelled' || $status === 'refunded') {
+            \Cms\Rentals\Lifecycle::cancelled($id, $by, $status);
+        }
+
         // ── AND ANOTHER PROGRAM, IF IT ASKED (`Commerce\Webhooks`): paid when
         // it first reaches a paid status, and completed, cancelled or refunded.
         if (in_array($status, self::PAID, true) && !in_array((string) $order['status'], self::PAID, true)) {
@@ -1016,5 +1025,24 @@ final class Order
     public static function number(array $order): string
     {
         return '#' . (int) $order['id'];
+    }
+
+    /**
+     * Whether the order is sent to an address: not collected, and not one with
+     * nothing to deliver, a basket of courses or bookings, whose method is
+     * blank (migration 097). Its page and its emails draw Delivery only then,
+     * or for the delivery address an order keeps.
+     */
+    public static function ships(array $order): bool
+    {
+        $method = (string) ($order['shipping_method'] ?? '');
+
+        return $method !== '' && $method !== \Cms\Commerce\Shipping::PICKUP;
+    }
+
+    /** Whether there is anything to deliver or collect: not for an order of courses or bookings alone. */
+    public static function delivers(array $order): bool
+    {
+        return (string) ($order['shipping_method'] ?? '') !== '';
     }
 }

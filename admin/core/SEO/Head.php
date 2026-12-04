@@ -256,6 +256,12 @@ class Head
 
         $own         = trim((string) ($meta['_seo_title'] ?? ''));
         $description = self::buildTitle(trim((string) ($meta['_meta_description'] ?? '')), $tokens);
+        // AN ITEM RENTED BY THE DAY, where staff wrote none: made from its name
+        // and rates (`Rentals\Item::description()`), so a new listing has one
+        // and a changed rate never leaves a stale one.
+        if ($description === '' && ($rental = \Cms\Rentals\Item::fromPost($post, $meta)) !== null) {
+            $description = \Cms\Rentals\Item::description($rental);
+        }
         if ($description === '') {
             $description = trim((string) ($post['excerpt'] ?? ''));
         }

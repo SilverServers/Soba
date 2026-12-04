@@ -13,7 +13,7 @@ use Cms\Models\Order;
  * by overriding it.
  *
  * @var array<string, mixed>       $member
- * @var list<array{title: string, url: string, given_at: string, done: int, total: int, next: array<string, mixed>|null}> $courses
+ * @var list<array{title: string, url: string, type: string, given_at: string, done: int, total: int, next: array<string, mixed>|null}> $courses
  *      the courses open to them, on the site, with how far they are and the lesson to resume at
  * @var list<array<string, mixed>> $orders  the newest five
  * @var array<string, string>      $links
@@ -21,6 +21,12 @@ use Cms\Models\Order;
  */
 
 require Template::locate('account/parts.php');
+
+// THEIR COURSES CALLED WHAT THEIR TYPE CALLS THEM ("Your online workshops"),
+// when every one is of one type; else as the site's one course type does
+// (`Content\Courses::label()`).
+$courseTypes = array_values(array_unique(array_column($courses ?? [], 'type')));
+$courseType  = count($courseTypes) === 1 ? (string) $courseTypes[0] : null;
 ?>
 <div class="shop shop-account account-home" data-member-home>
     <h1 class="shop__title">Your account</h1><?php /* audit-ok: the name of the page, which the system draws */ ?>
@@ -38,11 +44,11 @@ require Template::locate('account/parts.php');
 
     <?php if (($courses ?? []) !== []): ?>
         <section class="shop-panel" data-member-courses>
-            <h2 class="shop-panel__title">Your courses</h2><?php /* audit-ok: a section heading */ ?>
+            <h2 class="shop-panel__title">Your <?= htmlspecialchars(\Cms\Content\Courses::noun($courseType, true)) ?></h2><?php /* audit-ok: a section heading */ ?>
             <table class="shop-table">
                 <thead>
                     <tr>
-                        <th scope="col">Course</th><?php /* audit-ok: a column header */ ?>
+                        <th scope="col"><?= htmlspecialchars(\Cms\Content\Courses::label($courseType)) ?></th><?php /* audit-ok: a column header */ ?>
                         <th scope="col">Done</th><?php /* audit-ok: a column header */ ?>
                         <th scope="col">Resume</th><?php /* audit-ok: a column header */ ?>
                     </tr>
