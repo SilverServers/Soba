@@ -2,26 +2,39 @@
 
 declare(strict_types=1);
 
+use Cms\Bookings\Staff;
+use Cms\Commerce\CustomerPrivacy;
+use Cms\Commerce\Customers;
 use Cms\Commerce\Money;
 use Cms\Helpers\Asset;
 use Cms\Helpers\Dates;
 use Cms\Helpers\Url;
 use Cms\Security\Csrf;
 use Cms\Models\Order;
+use Cms\Rentals\Basket;
+use Cms\Ui\BookingStatus;
 use Cms\Ui\OrderStatus;
+use Cms\Ui\RentalStatus;
 
 /**
- * ONE CUSTOMER: every order they have placed, the addresses they used, and how
- * to reach them (`Commerce\Customers::find()`).
+ * ONE CUSTOMER: every order, rental and booking of theirs, the addresses they
+ * used, and how to reach them (`Commerce\Customers::find()`).
  *
  * The order page's layout, document and aside (`.panel__grid`): what they
- * bought on the left, who they are on the right. Each order opens its own
- * screen, where it is changed.
+ * bought, rented and booked on the left, who they are on the right. Each
+ * opens its own screen, where it is changed.
  *
  * @var array<string, mixed> $customer
  */
 
 $c = $customer;
+
+// WHAT THE ERASE TAKES AND LEAVES, said in its confirm before it is sent:
+// what is not yet over keeps their details, counted from the lists here
+// (`CustomerPrivacy::underWay()`, `toCome()`).
+$eraseDetail = CustomerPrivacy::warning(['orders' => $c['orders'], 'rentals' => $c['rentals'], 'bookings' => $c['bookings'],
+    'rentals_kept'  => count(array_filter($c['rental_list'], static fn (array $r): bool => $r['under_way'])),
+    'bookings_kept' => count(array_filter($c['booking_list'], static fn (array $b): bool => $b['to_come']))]);
 
 ob_start();
 ?>
@@ -35,8 +48,8 @@ ob_start();
             <h1 class="page__title"><?= h($c['name'] !== '' ? $c['name'] : $c['email']) ?></h1>
             <p class="page__subtitle">
                 Customer since <?= h(Dates::short($c['first_at'])) ?> ·
-                <?= $c['orders'] ?> <?= $c['orders'] === 1 ? 'order' : 'orders' ?> ·
-                <?= h(Money::format($c['spent'])) ?> spent
+                <?= h(Customers::counted($c, ' · ', ' · ')) ?><?php if ($c['orders'] > 0): ?> ·
+                <?= h(Money::format($c['spent'])) ?> spent<?php endif; ?>
             </p>
         </div>
     </div>
@@ -44,6 +57,7 @@ ob_start();
     <div class="panel__grid">
         <div class="form-main">
             <div class="form-card">
+                <?php if ($c['list'] !== []): ?>
                 <div class="form-card__section">
                     <?= panel_title('Orders', 'orders') ?>
                     <?php // `--bleed`: the list is the whole of its section, so
@@ -74,6 +88,61 @@ ob_start();
                         <?php endforeach; ?>
                     </div>
                 </div>
+                <?php endif; ?>
+
+                <?php if ($c['rental_list'] !== []): ?>
+                    <div class="form-card__section">
+                        <?= panel_title('Rentals', 'rentals') ?>
+                        <div class="list list--bleed entry-list customer-orders" data-customer-rentals>
+                            <?php foreach ($c['rental_list'] as $r): ?>
+                                <?php $href = Url::admin('rentals/' . (int) $r['id']); ?>
+                                <div class="list__row" data-row-href="<?= h($href) ?>">
+                                    <div class="entry-list__main">
+                                        <a class="list__row-link list__row-title" href="<?= h($href) ?>">Rental #<?= (int) $r['id'] ?></a>
+                                        <div class="list__row-sub">
+                                            <?= h(implode(' · ', array_filter([(string) ($r['items'] ?? ''),
+                                                Basket::spanWords((string) $r['pickup_on'], (string) $r['return_on']),
+                                                !empty($r['delivery']) ? 'delivery' : '']))) ?>
+                                        </div>
+                                    </div>
+                                    <div><?= RentalStatus::render((string) $r['status']) ?></div>
+                                    <div class="list__row-meta">
+                                        <span><?= $r['under_way'] ? 'Under way' : 'Over' ?></span>
+                                    </div>
+                                    <div class="list__row-actions">
+                                        <a class="btn btn--sm" href="<?= h($href) ?>">Open</a>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
+                <?php if ($c['booking_list'] !== []): ?>
+                    <div class="form-card__section">
+                        <?= panel_title('Bookings', 'bookings') ?>
+                        <div class="list list--bleed entry-list customer-orders" data-customer-bookings>
+                            <?php foreach ($c['booking_list'] as $bk): ?>
+                                <?php $href = Url::admin('bookings/' . (int) $bk['id']); ?>
+                                <div class="list__row" data-row-href="<?= h($href) ?>">
+                                    <div class="entry-list__main">
+                                        <a class="list__row-link list__row-title" href="<?= h($href) ?>"><?= h((string) $bk['title']) ?></a>
+                                        <div class="list__row-sub">
+                                            <?= h(Staff::when($bk)) ?> · <?= h(Staff::people((int) $bk['party'])) ?>
+                                        </div>
+                                    </div>
+                                    <div><?= BookingStatus::render((string) $bk['status']) ?></div>
+                                    <div class="list__row-meta">
+                                        <span>#<?= (int) $bk['id'] ?></span>
+                                    </div>
+                                    <div class="list__row-actions">
+                                        <a class="btn btn--sm" href="<?= h($href) ?>">Open</a>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
 
                 <?php if ($c['places'] !== []): ?>
                     <div class="form-card__section">
@@ -119,6 +188,7 @@ ob_start();
                         </div>
                     </div>
                 </div>
+                <?php if ($c['orders'] > 0): ?>
                 <div class="form-card__section">
                     <?= panel_title('Spending', 'payment') ?>
                     <div class="kv-list" data-customer-spending>
@@ -141,6 +211,7 @@ ob_start();
                     </div>
                     <p class="form-help">Paid orders, less what was refunded: an order waiting for its money, cancelled or failed is not spending.</p>
                 </div>
+                <?php endif; ?>
                 <div class="form-card__section" data-customer-privacy>
                     <?= panel_title('Their data', 'customer') ?>
                     <p class="form-help">What a customer may ask to see, or to have erased.</p>
@@ -155,7 +226,7 @@ ob_start();
             </div>
             <form method="post" id="erase-customer" action="<?= h(Url::admin('customers/' . $c['key'] . '/erase')) ?>"
                   data-confirm="Erase <?= h($c['name'] !== '' ? $c['name'] : $c['email']) ?>'s personal details?"
-                  data-confirm-detail="Their name, email, telephone, addresses and notes come off all <?= $c['orders'] ?> of their orders, and they are taken off any waiting list. What was sold, and for how much, is kept for the books. This cannot be undone."
+                  data-confirm-detail="<?= h($eraseDetail) ?>"
                   data-confirm-verb="Erase them">
                 <?= Csrf::field() ?>
             </form>

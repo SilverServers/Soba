@@ -8,6 +8,7 @@ use Cms\ContentType\Registry;
 use Cms\Database\Database;
 use Cms\Models\Meta;
 use Cms\Models\Post;
+use Cms\Rentals\Item;
 use PDO;
 
 /**
@@ -82,15 +83,26 @@ final class Product
     /**
      * HOW MANY PLACES A PRICE FIELD TAKES, for its box on the entry editor:
      * the shop currency's (`Money::exponent()`) for the regular and the sale
-     * price, which the shop reads as money (`Money::parse()`, which refuses
-     * more places than the currency has); null for any other field.
+     * price, and for an item's rates and deposit (`MONEY_FIELDS`), which the
+     * shop reads as money (`Money::parse()`, which refuses more places than
+     * the currency has), under its own key or one a type registered in code
+     * keeps it in (`_stands_for`, `ContentTypeSchema::codeFields()`); null for
+     * any other field.
      *
      * @param array<string, mixed> $field
      */
     public static function pricePlaces(array $field): ?int
     {
-        return in_array((string) ($field['key'] ?? ''), [self::PRICE, self::SALE_PRICE], true) ? Money::exponent() : null;
+        return in_array((string) ($field['_stands_for'] ?? $field['key'] ?? ''), self::MONEY_FIELDS, true) ? Money::exponent() : null;
     }
+
+    /**
+     * THE ARCHETYPE FIELDS READ AS MONEY: a product's price and sale price,
+     * and an item's day, week and month rates, its extra-hour and late rates
+     * and its deposit (`Rentals\Item::KEYS`).
+     */
+    public const MONEY_FIELDS = [self::PRICE, self::SALE_PRICE, Item::KEYS['day'], Item::KEYS['week'], Item::KEYS['month'],
+        Item::KEYS['hour'], Item::KEYS['late'], Item::KEYS['deposit']];
 
     /** Content type keys that can be sold. */
     public static function sellableTypes(): array
@@ -189,8 +201,12 @@ final class Product
             return null;
         }
 
+        // WHAT ITS TYPE LEAVES OUT IS READ AS NEVER SET (`ContentTypeSchema::
+        // kept()`): a course that names delivery and stock among the fields it
+        // has no use for is never posted and never counted, whatever one of
+        // its entries kept from before.
         $id   = (int) ($post['id'] ?? 0);
-        $meta = $meta ?? Meta::getAll($id);
+        $meta = \Cms\ContentType\ContentTypeSchema::kept($type, $meta ?? Meta::getAll($id));
 
         $regular = Money::parse((string) ($meta[self::PRICE] ?? ''));
         if ($regular === null) {

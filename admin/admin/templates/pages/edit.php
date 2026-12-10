@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Cms\ContentType\FieldRenderer;
 use Cms\Helpers\Asset;
 use Cms\Helpers\Url;
+use Cms\Helpers\Words;
 use Cms\SEO\Head;
 use Cms\Security\Csrf;
 use Cms\Ui\Status;
@@ -145,8 +146,11 @@ ob_start();
                     // a URL, not a field; see partials/title-card.php.
                     $titleLabel = 'Page title';
                     $titleValue = $val('title');
-                    // Under its language's prefix, for a translation (/fr/).
-                    $slugPrefix = rtrim(Url::public((string) ($page['lang'] ?? '')), '/') . '/';
+                    // Under its language's prefix, for a translation (/fr/), and
+                    // under each page above it (`Page::pathOf()`), as saved: a
+                    // Parent chosen here moves the address when the page is saved.
+                    $slugAbove  = !empty($page['parent_id']) ? \Cms\Models\Page::pathOf(['slug' => '', 'id' => 0, 'parent_id' => (int) $page['parent_id']]) : '';
+                    $slugPrefix = rtrim(Url::public((string) ($page['lang'] ?? '')), '/') . '/' . ltrim($slugAbove, '/');
                     $slugValue  = $val('slug');
                     // The address's own end: the preview is the address, so it
                     // ends the way the site's addresses do.
@@ -204,7 +208,7 @@ ob_start();
                                     <p class="alert__text">The <?= h(mb_strtolower((string) $pageList['plural'])) ?> on this page come from <?= h((string) $pageList['plural']) ?>.</p>
                                     <div class="alert__actions">
                                         <a class="btn btn--sm" href="<?= h((string) $pageList['open']) ?>">Open <?= h((string) $pageList['plural']) ?></a>
-                                        <a class="btn btn--sm" href="<?= h((string) $pageList['add']) ?>">Add <?= preg_match('/^[aeiou]/', $listSingle) === 1 ? 'an' : 'a' ?> <?= h($listSingle) ?></a>
+                                        <a class="btn btn--sm" href="<?= h((string) $pageList['add']) ?>">Add <?= Words::a($listSingle) ?> <?= h($listSingle) ?></a>
                                     </div>
                                 </div>
                             </div>

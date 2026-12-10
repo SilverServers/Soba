@@ -9,6 +9,7 @@ use Cms\ContentType\Children;
 use Cms\ContentType\FieldRenderer;
 use Cms\ContentType\Registry;
 use Cms\Helpers\Url;
+use Cms\Helpers\Words;
 use Cms\Models\Meta;
 use Cms\Models\Post;
 
@@ -72,7 +73,7 @@ final class ChildRows
                . '<p class="empty__title">No ' . View::escape(mb_strtolower($label)) . ' yet</p></div>';
         $html .= '<div class="form-actions form-actions--bare">'
                . '<button type="button" class="btn" data-child-add>' . Icons::render('plus', 'icon icon--sm')
-               . 'Add ' . View::escape(self::article($single)) . ' ' . View::escape(mb_strtolower($single)) . '</button></div>';
+               . 'Add ' . View::escape(Words::a($single)) . ' ' . View::escape(mb_strtolower($single)) . '</button></div>';
         $html .= '<template data-child-template>' . self::row($child, null, [], '__ROW__') . '</template>';
 
         return $html . '</div>';
@@ -179,11 +180,5 @@ final class ChildRows
         return '<span class="child-row__move"><select class="select" data-child-move data-was="' . $here . '"'
              . ' aria-label="Move to another ' . View::escape(mb_strtolower((string) ($moduleType['label_single'] ?? 'module'))) . '">'
              . $options . '</select></span>';
-    }
-
-    /** "a" or "an" before a word, by its first letter. */
-    private static function article(string $word): string
-    {
-        return preg_match('/^[aeiou]/i', $word) === 1 ? 'an' : 'a';
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Controllers\Admin;
 
 use Cms\Auth\Auth;
+use Cms\Commerce\CustomerPrivacy;
 use Cms\Content\Courses;
 use Cms\Helpers\Url;
 use Cms\Members\Access;
@@ -216,9 +217,9 @@ class MemberController
         Auth::requireRole(self::ROLE);
         $member = $this->find($vars);
         $user   = Auth::user();
-        $erased = Member::delete((int) $member['id'], (string) ($user['name'] ?? $user['username'] ?? ''));
-        $this->say(($member['name'] !== '' ? $member['name'] : $member['email']) . '\'s account is deleted'
-            . ($erased > 0 ? '; their personal details are erased from ' . $erased . ($erased === 1 ? ' order' : ' orders') . ', and what was sold is kept.' : '.'));
+        $done = Member::delete((int) $member['id'], (string) ($user['name'] ?? $user['username'] ?? ''));
+        $this->say(($member['name'] !== '' ? $member['name'] : $member['email']) . '\'s account is deleted.'
+            . (array_sum($done) > 0 ? ' ' . CustomerPrivacy::said($done) : ''));
         $this->redirect(Url::admin('members'));
     }
 

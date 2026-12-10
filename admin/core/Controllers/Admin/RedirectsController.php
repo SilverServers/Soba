@@ -361,6 +361,13 @@ class RedirectsController
                 : 'That is the same page as ' . $from . ', which is a loop the browser will refuse. Whether addresses end with a slash is set under Settings → Permalinks.';
         }
 
+        // AND THE PAGE THAT IS AT THE OLD ADDRESS: an address that ends in a
+        // page's own part is sent to that page, so a rule from the page's
+        // address to one of them comes straight back (`Redirects::leadsBack()`).
+        if ($errors === [] && !str_ends_with($from, '/*') && Redirects::leadsBack($from, $to)) {
+            $errors[] = 'A page is at ' . $from . ', and ' . $to . ' already leads to it. A redirect between them is a loop the browser will refuse.';
+        }
+
         // AND AS `match()` ASKS: its collation ignores case, and a full address
         // on this site — with or without www., either scheme — is a path here.
         // A `/*` rule whose destination is UNDER its own section catches its

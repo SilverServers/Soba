@@ -6,12 +6,14 @@ use Cms\ContentType\FieldRenderer;
 use Cms\Helpers\Asset;
 use Cms\Helpers\Url;
 use Cms\Security\Csrf;
+use Cms\Ui\Branding;
 use Cms\Ui\Theme;
 
 /**
  * SETTINGS → BRANDING (`Ui\Branding`): one sheet. The site's logo, in a version
- * for light backgrounds and one for dark, shown on the admin's top bar and on
- * the sign-in pages; and the theme the sign-in pages wear.
+ * for light backgrounds and one for dark, shown on the admin's top bar, on the
+ * sign-in pages and at the top of every email; and the theme the sign-in pages
+ * wear. A logo that cannot head an email says so under it.
  *
  * @var list<string>         $errors
  * @var bool                 $saved
@@ -26,7 +28,7 @@ use Cms\Ui\Theme;
     <div class="page__header">
         <div class="page__header-main">
             <h1 class="page__title">Branding</h1>
-            <p class="page__subtitle">The site's logo on the admin's top bar and its sign-in pages, and the look of those sign-in pages.</p>
+            <p class="page__subtitle">The site's logo on the admin's top bar, its sign-in pages and its emails, and the look of those sign-in pages.</p>
         </div>
     </div>
 
@@ -57,14 +59,18 @@ use Cms\Ui\Theme;
             <div class="form-card">
                 <div class="form-card__section">
                     <?= panel_title('Logo', 'branding-logo') ?>
-                    <p class="form-help">Shown on the admin's top bar and on the sign-in pages, each in the version that reads on its background. With one version set, it is used everywhere; with none, the Site title is shown.</p>
+                    <p class="form-help form-help--lead">Shown on the admin's top bar, on the sign-in pages and at the top of every email, each in the version that reads on its background. With one version set, it is used everywhere; with none, the Site title is shown.</p>
+                    <?php // A LOGO NO EMAIL CAN CARRY SAYS SO, under its picture: the admin and the sign-in pages still show it. ?>
+                    <?php $unsent = '<p class="form-help" data-branding-unsent>Emails show the Site title in place of this logo: mail programs do not all show a picture of its kind, and this server cannot make a PNG of it. Upload the logo as a PNG or a JPEG and emails show it.</p>'; ?>
                     <div class="field" data-branding-logo="light">
                         <span class="label">For light backgrounds</span>
                         <?= FieldRenderer::renderImage('logo_light', $form['logo_light'], false) ?>
+                        <?= Branding::mails((int) $form['logo_light']) ? '' : $unsent ?>
                     </div>
                     <div class="field" data-branding-logo="dark">
                         <span class="label">For dark backgrounds</span>
                         <?= FieldRenderer::renderImage('logo_dark', $form['logo_dark'], false) ?>
+                        <?= Branding::mails((int) $form['logo_dark']) ? '' : $unsent ?>
                     </div>
                 </div>
 
@@ -74,7 +80,7 @@ use Cms\Ui\Theme;
                         <label class="label" for="f-signin-theme">Theme</label>
                         <select class="select" id="f-signin-theme" name="signin_theme">
                             <?php foreach (Theme::offered() as $t): ?>
-                                <option value="<?= h($t['key']) ?>"<?= $t['key'] === $form['signin_theme'] ? ' selected' : '' ?>><?= h($t['label']) ?><?= $t['key'] === Theme::defaultKey() ? ' (default)' : '' ?></option>
+                                <option value="<?= h($t['key']) ?>"<?= $t['key'] === $form['signin_theme'] ? ' selected' : '' ?>><?= h($t['label']) ?><?= $t['key'] === Theme::defaultKey() ? ' (the site\'s theme)' : '' ?></option>
                             <?php endforeach; ?>
                         </select>
                         <p class="form-help">The admin theme every page at the sign-in address wears.</p>

@@ -408,8 +408,8 @@ final class OrderMail
         ] + $words);
 
         // WHOSE RECEIPT IT IS, under its closing words: the business's name,
-        // address and GST/HST number when Settings → Shop has them, else the
-        // site's name.
+        // address and tax registration numbers when Settings → Shop has them,
+        // else the site's name.
         return ['subject' => $filled['subject'], 'heading' => $filled['heading'], 'text' => Emails::text($filled, $middle, self::footer())];
     }
 

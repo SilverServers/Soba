@@ -247,6 +247,7 @@ class ContentTypeDefinitionController
 
         $newId = ContentTypeDefinition::create($data);
         ContentTypeDefinition::setPaging($newId, $data['per_page'], $data['first_page_extra']);
+        ContentTypeDefinition::setArchiveAt($newId, $data['archive_at']);
         ContentTypeDefinition::setDefaultStatus($newId, $data['default_status']);
         ContentTypeDefinition::setCopyRules($newId, $data['copy']);
         ContentTypeDefinition::setTitleLabel($newId, $data['title_label']);
@@ -350,6 +351,7 @@ class ContentTypeDefinitionController
 
         ContentTypeDefinition::update((int) $vars['id'], $data);
         ContentTypeDefinition::setPaging((int) $vars['id'], $data['per_page'], $data['first_page_extra']);
+        ContentTypeDefinition::setArchiveAt((int) $vars['id'], $data['archive_at']);
         ContentTypeDefinition::setDefaultStatus((int) $vars['id'], $data['default_status']);
         ContentTypeDefinition::setCopyRules((int) $vars['id'], $data['copy']);
         ContentTypeDefinition::setTitleLabel((int) $vars['id'], $data['title_label']);
@@ -375,6 +377,16 @@ class ContentTypeDefinitionController
 
         foreach ($removed as $archetype) {
             FieldGroup::forgetArchetype($typeKey, $archetype);
+        }
+        // AN ARCHETYPE THE TYPE KEEPS keeps the fields ticked under it
+        // (`FieldGroup::keepChosen()`): unticked, one leaves the editor and is
+        // read as never set (`ContentTypeSchema::leftOut()`); ticked again, it
+        // comes back with what its entries kept.
+        foreach (array_intersect($newArchetypes, $oldArchetypes) as $archetype) {
+            $group = isset($chosen[$archetype]) ? FieldGroup::findArchetypeGroup($typeKey, $archetype) : null;
+            if ($group !== null) {
+                FieldGroup::keepChosen((int) $group['id'], ArchetypeDefaults::getFields($archetype), $chosen[$archetype]);
+            }
         }
         if (in_array('course', $added, true)) {
             $this->makeCurriculumTypes((int) $vars['id'], $data);
@@ -654,6 +666,20 @@ class ContentTypeDefinitionController
             $extra = (int) $extraRaw;
         }
 
+        // ITS OWN LIST PAGE, OR NONE (migration 170, `Registry::hasArchive()`):
+        // null for its own archive; '' for none; or the path of the page that
+        // lists its entries in its archive's place, a page of this site.
+        $archiveAt = null;
+        if (($post['archive'] ?? 'own') === 'none') {
+            $typedAt   = is_scalar($post['archive_at'] ?? '') ? trim((string) ($post['archive_at'] ?? '')) : '';
+            $archiveAt = trim($typedAt, ' /') === '' ? '' : '/' . trim($typedAt, ' /');
+            if (str_contains($typedAt, '://') || str_starts_with($typedAt, '//') || preg_match('/[\s<>"\'\\\\\x00-\x1f]/', $typedAt) === 1 || strlen($archiveAt) > 500) {
+                $errors['archive_at'] = 'The page that lists its entries is named by its address on this site, such as /workshops.';
+            } elseif (strcasecmp($archiveAt, '/' . $publicSlug) === 0) {
+                $errors['archive_at'] = 'The address /' . htmlspecialchars($publicSlug) . ' is this type\'s own list page. Choose At its Public URL, or name another page.';
+            }
+        }
+
         // ITS OWN WORD FOR THE TITLE (migration 150), such as Name: as typed,
         // its ends trimmed, and refused by name past the column's hundred.
         $titleLabel = is_scalar($post['title_label'] ?? null) ? trim((string) $post['title_label']) : '';
@@ -759,6 +785,7 @@ class ContentTypeDefinitionController
             'is_active'      => $isActive,
             'per_page'         => $perPage,
             'first_page_extra' => $extra,
+            'archive_at'       => $archiveAt,
             // THE STATUS A NEW ENTRY STARTS AT (migration 131): Published or
             // Members when chosen; anything else, a hand-made value included,
             // Private.

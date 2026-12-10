@@ -20,7 +20,9 @@ namespace Cms\Commerce;
  * ── AND IT IS THE SEAM EVERY FIGURE PLUGS INTO ──────────────────────────────
  * Shipping and discount — `orders.shipping_total` and `orders.discount_total`,
  * from migration 041 — are one argument each here, and every screen that
- * prints a total gets them, because every screen asks this.
+ * prints a total gets them, because every screen asks this. So are fees, each
+ * its own line of the order's own (`order_fees`, `Rentals\Fees`): one the site
+ * taxes is taxed with the goods, and one it does not goes on after the tax.
  *
  * ── THE ORDER OF OPERATIONS IS A DECISION, NOT AN ACCIDENT ──────────────────
  * Discount comes off the goods BEFORE tax, and shipping goes on before tax too.
@@ -51,9 +53,12 @@ final class Totals
      *        goes; null before an address is known, which taxes it for the
      *        shop's own place and marks the tax as an estimate when the rates
      *        depend on where an order goes
+     * @param list<array{label: string, amount: int, taxed: bool}> $fees each
+     *        fee on its own line, in minor units
      * @return array{
      *     subtotal: int, discount: int, shipping: int, taxable: int, tax: int,
      *     taxLines: list<array{label: string, rate: int, amount: int}>,
+     *     fees: list<array{label: string, amount: int, taxed: bool}>, fee: int,
      *     total: int, taxIncluded: bool, taxPlace: string, coupon: string
      * }
      */
@@ -62,7 +67,8 @@ final class Totals
         int $shipping = 0,
         int $discount = 0,
         string $couponCode = '',
-        ?array $place = null
+        ?array $place = null,
+        array $fees = []
     ): array {
         $rows     = TaxRates::all();
         $estimate = $place === null;
@@ -76,7 +82,8 @@ final class Totals
             $discount,
             TaxRates::forPlace($rows, $country, $region),
             Tax::isInclusive(),
-            $couponCode
+            $couponCode,
+            $fees
         );
         if ($estimate && TaxRates::dependOnPlace($rows)) {
             $totals['taxPlace'] = TaxRates::placeName($country, $region);
@@ -103,7 +110,8 @@ final class Totals
             self::cartShipping($place, $method),
             self::cartDiscount(),
             Cart::coupon(),
-            $pickup ? TaxRates::home() : $place
+            $pickup ? TaxRates::home() : $place,
+            \Cms\Rentals\Fees::forCart()
         );
 
         // THE LINE UNDER THE FIGURES about delivery to this place, and the
@@ -168,6 +176,7 @@ final class Totals
      *
      * @param list<array{label: string, rate: int}> $rates the place's rates,
      *        in thousandths of a percent (`TaxRates::forPlace()`)
+     * @param list<array{label: string, amount: int, taxed: bool}> $fees
      */
     public static function compute(
         int $subtotal,
@@ -175,21 +184,33 @@ final class Totals
         int $discount,
         array $rates,
         bool $taxInclusive,
-        string $couponCode = ''
+        string $couponCode = '',
+        array $fees = []
     ): array {
         // A discount can take the goods to nothing and no further: a $30 code
         // on a $20 basket is a free basket, not a $10 credit.
         $discount = max(0, min($discount, $subtotal));
         $shipping = max(0, $shipping);
 
-        // Discount off the goods, delivery on, then each tax on what is left.
-        $taxable = $subtotal - $discount + $shipping;
+        // EACH FEE ON ITS OWN LINE, one of nothing left out. No discount
+        // reaches a fee: a code takes off the goods it names.
+        $fees = array_values(array_filter(array_map(static fn (array $f): array => [
+            'label'  => (string) ($f['label'] ?? ''),
+            'amount' => max(0, (int) ($f['amount'] ?? 0)),
+            'taxed'  => !empty($f['taxed']),
+        ], $fees), static fn (array $f): bool => $f['amount'] > 0));
+        $taxedFees = (int) array_sum(array_column(array_filter($fees, static fn (array $f): bool => $f['taxed']), 'amount'));
+        $otherFees = (int) array_sum(array_column($fees, 'amount')) - $taxedFees;
+
+        // Discount off the goods, delivery and the taxed fees on, then each
+        // tax on what is left.
+        $taxable = $subtotal - $discount + $shipping + $taxedFees;
         $lines   = Tax::lines($taxable, $rates, $taxInclusive);
         $tax     = (int) array_sum(array_column($lines, 'amount'));
 
         // Included in the prices, the tax is already in `$taxable`; added, it
-        // goes on top.
-        $total = $taxInclusive ? $taxable : $taxable + $tax;
+        // goes on top. A fee the site does not tax goes on after it.
+        $total = ($taxInclusive ? $taxable : $taxable + $tax) + $otherFees;
 
         return [
             'subtotal'    => $subtotal,
@@ -198,6 +219,8 @@ final class Totals
             'taxable'     => $taxable,
             'tax'         => $tax,
             'taxLines'    => $lines,
+            'fees'        => $fees,
+            'fee'         => $taxedFees + $otherFees,
             'total'       => $total,
             'taxIncluded' => $taxInclusive,
             'taxPlace'    => '',
@@ -235,6 +258,11 @@ final class Totals
             ]];
         }
 
+        // ITS FEES AS STORED, each named as it was the day it was placed.
+        $fees = is_array($order['fees'] ?? null)
+            ? $order['fees']
+            : \Cms\Models\Order::fees((int) ($order['id'] ?? 0));
+
         return [
             'subtotal'    => (int) ($order['subtotal'] ?? 0),
             'discount'    => (int) ($order['discount_total'] ?? 0),
@@ -242,6 +270,8 @@ final class Totals
             'taxable'     => 0,
             'tax'         => (int) ($order['tax_total'] ?? 0),
             'taxLines'    => $lines,
+            'fees'        => $fees,
+            'fee'         => (int) ($order['fee_total'] ?? 0),
             'total'       => (int) ($order['total'] ?? 0),
             'taxIncluded' => !empty($order['tax_inclusive']),
             'taxPlace'    => '',
@@ -285,6 +315,13 @@ final class Totals
         if ((int) $t['shipping'] > 0) {
             $where  = trim((string) ($t['shippingPlace'] ?? ''));
             $rows[] = [$where !== '' ? 'Delivery, estimated for ' . $where : 'Delivery', (int) $t['shipping'], false];
+        }
+
+        // EACH FEE BY ITS OWN NAME, after delivery and before the tax on it.
+        foreach ((array) ($t['fees'] ?? []) as $fee) {
+            if ((int) ($fee['amount'] ?? 0) > 0) {
+                $rows[] = [(string) $fee['label'], (int) $fee['amount'], false];
+            }
         }
 
         $estimate = trim((string) ($t['taxPlace'] ?? ''));

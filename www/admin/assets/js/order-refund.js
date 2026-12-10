@@ -23,7 +23,7 @@
     var asked  = 0;
 
     function counts(el) {
-        return el.name === 'refund_shipping' || el.name.indexOf('refund_qty[') === 0;
+        return el.name === 'refund_shipping' || el.name.indexOf('refund_qty[') === 0 || el.name.indexOf('refund_fee[') === 0;
     }
 
     function ask() {

@@ -8,6 +8,8 @@
  *                            only: a type has pages unless that box is cleared
  *   5. [data-archetype-alone] a kind with no page (an announcement): while it is
  *                            ticked, the Public URL box gives way to that fact
+ *   6. [data-starts-without] a starter field a type made with another archetype
+ *                            starts without: unticked while that one is ticked
  *
  * ── WHY THE PREVIEW SWAPS REAL MARKUP ───────────────────────────────────────
  * The server renders every candidate glyph into a `<template data-icon-set>`,
@@ -138,10 +140,22 @@
             box.addEventListener('change', function () {
                 if (seed) { seed.hidden = !box.checked; }
                 if (box.checked) { bring(box); }
+                without(box);
                 pages();
             });
         }(boxes[i]));
     }
+
+    /* ═══ 4b. NO LIST PAGE OF ITS OWN ═════════════════════════════════════ */
+    /* Under Archive, None for the type's own list page brings the box for the
+       page that lists its entries in its place; At its Public URL takes it
+       away. Only `hidden` is toggled: what was typed stays in the form. */
+    (function () {
+        var own = doc.querySelector('[data-type-archive-own]');
+        var at  = doc.querySelector('[data-type-archive-at]');
+        if (!own || !at) { return; }
+        own.addEventListener('change', function () { at.hidden = own.value !== 'none'; });
+    }());
 
     /* ═══ 5. A KIND WITH NO PAGE ══════════════════════════════════════════ */
     /* An announcement shows on the pages it names and has none of its own, so
@@ -161,6 +175,20 @@
         field.hidden = none;
         fact.hidden  = !none;
         if (archive) { archive.hidden = none; }
+    }
+
+    /* ═══ 6. WHAT A TYPE STARTS WITHOUT ═══════════════════════════════════ */
+    /* A course is not posted and its places are not stock, so ticking Course
+       unticks a product's delivery and stock fields under Product, which the
+       owner can tick again; unticking Course ticks them back
+       (`ArchetypeDefaults::STARTS_WITHOUT`). Only on an archetype the type
+       does not have yet: what an existing type has, it keeps. */
+    function without(box) {
+        var fields = doc.querySelectorAll('[data-starts-without]');
+        for (var w = 0; w < fields.length; w++) {
+            var names = fields[w].getAttribute('data-starts-without').split(' ');
+            if (names.indexOf(box.value) !== -1) { fields[w].checked = !box.checked; }
+        }
     }
 
     /* AND WHAT IT BRINGS TO THE ENTRY FORM. A product has a photo, so ticking

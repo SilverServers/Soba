@@ -13,7 +13,8 @@ use Cms\Bookings\Terms;
  * (`Bookings\Book`): the days it has a time open, each a link; that day's
  * times with the places each has left, a full one shown and not offered and
  * one whose booking online has closed (Settings → Bookings) not shown; the
- * party's size; the offering's own questions (`Bookings\Questions`); and the
+ * party's size; the offering's own questions (`Bookings\Questions`), one
+ * shown only for an answer to another as its rule says (`logic.js`); and the
  * cancellation terms and the waiver to agree to, each sent with the version
  * shown, so a booking is refused if either changed while the page was open.
  * Without JavaScript a day is a link and the rest is one form.
@@ -34,6 +35,8 @@ $terms      = Terms::terms();
 $waiver     = Terms::waiver();
 $errors     = (array) ($kept['errors'] ?? []);
 $typed      = (array) ($kept['typed'] ?? []);
+$answers    = array_map('strval', array_filter((array) ($typed['answers'] ?? []), 'is_scalar'));
+$shown      = BookForm::shown($questions, $answers);
 $chosen     = (int) ($kept['time_id'] ?? 0);
 $most       = max([1, ...array_column($times, 'left')]);
 $e          = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES);
@@ -55,7 +58,7 @@ $e          = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES);
             <?php endforeach; ?>
         </nav>
 
-        <form class="book__form" method="post" action="<?= $e(\Cms\Helpers\Url::page('cart/book')) ?>" data-book-form><?php /* audit-ok: a route on this site */ ?>
+        <form class="book__form" method="post" action="<?= $e(\Cms\Helpers\Url::page('cart/book')) ?>" data-book-form data-logic-prefix="answers["><?php /* audit-ok: a route on this site */ ?>
             <?= \Cms\Security\Csrf::field() ?>
             <input type="hidden" name="product_id" value="<?= $offeringId ?>">
             <input type="hidden" name="day" value="<?= $e((string) $day) ?>">
@@ -81,7 +84,7 @@ $e          = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES);
             </div>
 
             <?php foreach ($questions as $q): ?>
-                <?= BookForm::question($q, (string) (($typed['answers'] ?? [])[(string) $q['key']] ?? ''), (string) ($errors['answers'][(string) $q['key']] ?? '')) ?>
+                <?= BookForm::question($q, $answers[(string) $q['key']] ?? '', (string) ($errors['answers'][(string) $q['key']] ?? ''), $shown[(string) $q['key']] ?? true) ?>
             <?php endforeach; ?>
 
             <?php if ($terms['wording'] !== ''): ?>
@@ -104,5 +107,8 @@ $e          = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES);
 
             <button type="submit" class="shop-btn" data-book-add><?= $e(\Cms\Commerce\Words::of('add')) ?></button>
         </form>
+        <?php if (array_filter($questions, static fn (array $q): bool => \Cms\Forms\Logic::parse($q['logic'] ?? null) !== null) !== []): ?>
+            <script src="<?= $e(\Cms\Helpers\Asset::site('assets/js/logic.js')) ?>" defer></script><?php /* audit-ok: an asset path */ ?>
+        <?php endif; ?>
     <?php endif; ?>
 </section>

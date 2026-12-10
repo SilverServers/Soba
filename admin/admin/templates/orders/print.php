@@ -19,7 +19,7 @@ use Cms\Models\Order;
  * slip is what to pack and where it goes, with no prices on it: it goes in
  * the parcel. The invoice is the same with every figure the order charged,
  * each tax on its own line, anything refunded and what the order nets, under
- * the business's name, address and GST/HST number.
+ * the business's name, address and tax registration numbers.
  *
  * EVERY FIGURE OFF THE ORDER, as the order screen and the receipt take them:
  * `Totals::ofOrder()` and the order's own lines, in its own currency.

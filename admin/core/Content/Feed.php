@@ -38,7 +38,9 @@ final class Feed
         foreach (Registry::all() as $key => $type) {
             $archetypes = array_values(array_diff((array) ($type['archetypes'] ?? []), ['product']));
             $onlySells  = $archetypes === [] && Product::isSellableType((string) $key);
-            if (Registry::hasPages((string) $key) && !$onlySells) {
+            // A type with no archive of its own has no feed: the feed is the
+            // archive's, its channel linking there (`Registry::hasArchive()`).
+            if (Registry::hasArchive((string) $key) && !$onlySells) {
                 $out[] = (string) $key;
             }
         }

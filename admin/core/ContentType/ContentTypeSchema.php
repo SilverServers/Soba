@@ -32,6 +32,9 @@ use Cms\Models\FieldGroup;
  */
 class ContentTypeSchema
 {
+    /** @var array<string, list<string>> what each type leaves out, once asked (`leftOut()`) */
+    private static array $leftOut = [];
+
     /**
      * Resolve a Content Type definition with its full, merged field list.
      *
@@ -87,6 +90,14 @@ class ContentTypeSchema
      * in fields of its own takes the archetype with its entries' values where
      * they are. Named but not declared, the archetype's field is drawn under
      * the type's key (`Registry::fieldKey()` is the one reader of the names).
+     * Either way it carries the archetype's key as `_stands_for`, so its box
+     * is drawn as the archetype's is (`Commerce\Product::pricePlaces()`).
+     *
+     * AN ARCHETYPE'S FIELD THE TYPE HAS NO USE FOR is not brought: the type
+     * names it (`'without' => ['product_sku']`, `Registry::without()`), and
+     * its editor shows the archetype's card without it. A field the type
+     * declares itself, or one of the site's field groups holds, is drawn
+     * whatever the type leaves out.
      *
      * @param array<string, mixed>             $contentType the Registry definition
      * @param array<int, array<string, mixed>> $groups      its active field groups
@@ -109,6 +120,8 @@ class ContentTypeSchema
             array_push($inGroups, ...array_column((array) ($group['fields'] ?? []), 'key'));
         }
 
+        $without = Registry::without((string) ($contentType['key'] ?? ''));
+
         $brought = [];
         $placed  = [];
         foreach ((array) ($contentType['archetypes'] ?? []) as $archetype) {
@@ -117,8 +130,13 @@ class ContentTypeSchema
                 if (isset($placed[$key]) || in_array($key, $inGroups, true)) {
                     continue;
                 }
+                if (in_array((string) $field['key'], $without, true)) {
+                    continue;
+                }
+                $stands = (string) $field['key'];
                 $field = $ownByKey[$key] ?? (['key' => $key] + $field);
                 $field['_from_archetype'] = true;
+                $field['_stands_for']     = $stands;
                 $field['_archetype_key']  = (string) $archetype;
                 $field['_group_title']    = ArchetypeDefaults::getGroupTitle((string) $archetype);
                 $brought[]    = $field;
@@ -129,6 +147,65 @@ class ContentTypeSchema
         $rest = array_values(array_filter($own, static fn (array $f): bool => !isset($placed[(string) ($f['key'] ?? '')])));
 
         return array_merge($rest, $brought);
+    }
+
+    /**
+     * The archetype fields a type leaves out, by their keys: the ones its
+     * registration names (`Registry::without()`), or for a type made on the
+     * Content Types screen every field of an archetype whose group it has,
+     * less any that one of the site's field groups holds for the type, which
+     * is the site's own field and is drawn, saved and read. The field groups
+     * are asked for only where there is something to leave out, and once.
+     *
+     * @return list<string>
+     */
+    public static function leftOut(string $contentTypeKey): array
+    {
+        $named = Registry::without($contentTypeKey);
+        $type  = Registry::get($contentTypeKey);
+        $made  = $type !== null && ($type['source'] ?? 'code') !== 'code';
+        if ($named === [] && !$made) {
+            return [];
+        }
+        if (!isset(self::$leftOut[$contentTypeKey])) {
+            // A TYPE MADE ON THE CONTENT TYPES SCREEN keeps each archetype's
+            // fields in that archetype's field group, and leaves one out by
+            // taking it from the group (`FieldGroup::keepChosen()`): of an
+            // archetype that has its group, a field none of the type's groups
+            // holds is left out as a registration's `'without'` leaves it.
+            if ($made) {
+                foreach ((array) ($type['archetypes'] ?? []) as $archetype) {
+                    $group = FieldGroup::findArchetypeGroup($contentTypeKey, (string) $archetype);
+                    if ($group !== null) {
+                        array_push($named, ...array_column(ArchetypeDefaults::getFields((string) $archetype), 'key'));
+                    }
+                }
+            }
+            $held = [];
+            foreach (FieldGroup::getActiveGroupsForContentType($contentTypeKey) as $group) {
+                array_push($held, ...array_column((array) ($group['fields'] ?? []), 'key'));
+            }
+            self::$leftOut[$contentTypeKey] = array_values(array_diff($named, $held));
+        }
+
+        return self::$leftOut[$contentTypeKey];
+    }
+
+    /**
+     * An entry's stored values as its type has them: a field the type leaves
+     * out (`leftOut()`) is read as never set, so its default stands whatever
+     * the entry kept from before the type left it out. A product's price,
+     * delivery and stock (`Commerce\Product::fromPost()`, `Commerce\Stock`),
+     * an entry's page and its card read them through this.
+     *
+     * @param  array<string, mixed> $meta the entry's values by key
+     * @return array<string, mixed>
+     */
+    public static function kept(string $contentTypeKey, array $meta): array
+    {
+        $out = self::leftOut($contentTypeKey);
+
+        return $out === [] ? $meta : array_diff_key($meta, array_flip($out));
     }
 
     /**

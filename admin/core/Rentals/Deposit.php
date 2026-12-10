@@ -37,7 +37,8 @@ use Cms\Helpers\Url;
  * charged   charged on the card, to be refunded at check-in
  * taken     taken in person (`rental_payments`)
  * released  the hold let go, or an in-person deposit given back
- * kept      part or all kept for damage, the rest released or refunded
+ * kept      part or all kept, for damage or the charges at return
+ *           (`Charges`), the rest released or refunded
  * refunded  a charged deposit refunded in full
  */
 final class Deposit
@@ -51,7 +52,7 @@ final class Deposit
         'charged'  => 'Charged on the card',
         'taken'    => 'Taken in person',
         'released' => 'Released',
-        'kept'     => 'Kept in part for damage',
+        'kept'     => 'Kept in part',
         'refunded' => 'Refunded',
     ];
 
@@ -230,13 +231,14 @@ final class Deposit
     }
 
     /**
-     * KEEP PART OF IT FOR DAMAGE, once, with a reason: that much of a hold is
-     * taken and the rest released, or that much of a charge kept and the rest
-     * refunded. Null when done, else why not.
+     * KEEP PART OF IT, once, with a reason: that much of a hold is taken and
+     * the rest released, or that much of a charge kept and the rest refunded.
+     * For damage, or what `$for` says (the charges at return, `Charges`).
+     * Null when done, else why not.
      *
      * @param array<string, mixed> $rental
      */
-    public static function keep(array $rental, int $amount, string $reason, ?int $userId): ?string
+    public static function keep(array $rental, int $amount, string $reason, ?int $userId, string $for = 'for damage'): ?string
     {
         $id     = (int) $rental['id'];
         $total  = (int) $rental['deposit_total'];
@@ -271,7 +273,7 @@ final class Deposit
         }
         $pdo->prepare('UPDATE rentals SET deposit_kept = ?, deposit_reason = ? WHERE id = ?')->execute([$amount, $reason, $id]);
         self::set($id, ['held', 'charged', 'taken'], 'kept', (string) ($rental['deposit_intent'] ?? ''),
-            Money::format($amount) . ' of the deposit kept for damage: ' . $reason, $userId);
+            Money::format($amount) . ' of the deposit kept ' . $for . ': ' . $reason, $userId);
 
         return null;
     }

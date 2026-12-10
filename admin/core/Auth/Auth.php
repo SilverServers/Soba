@@ -27,9 +27,9 @@ class Auth
     private const DEFAULT_IDLE = 7200;
 
     /**
-     * The columns a session carries. radius_pref rides along with theme_preset:
-     * both are read on every admin render by Ui\Theme, straight out of the
-     * session. A column that exists but is not selected here is a preference
+     * The columns a session carries. radius_pref rides along with
+     * theme_preset: each is read on every admin render, by Ui\Theme, straight
+     * out of the session. A column that exists but is not selected here is a preference
      * the user can set and never see applied.
      */
     private const SESSION_COLUMNS = 'id, username, email, role, theme_preset, radius_pref, session_version, must_change_password, suspended_at, last_seen_at';

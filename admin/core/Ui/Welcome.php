@@ -7,6 +7,7 @@ namespace Cms\Ui;
 use Cms\ContentType\Registry;
 use Cms\Helpers\Modules;
 use Cms\Helpers\Url;
+use Cms\Helpers\Words;
 use Cms\Models\Option;
 use Cms\Models\Page;
 
@@ -55,8 +56,9 @@ final class Welcome
         $feed  = Registry::withArchetype('post');
         if ($feed !== []) {
             $type    = reset($feed);
+            $one     = mb_strtolower((string) ($type['label_single'] ?? 'post'));
             $steps[] = [
-                'label' => 'Write a ' . mb_strtolower((string) ($type['label_single'] ?? 'post')),
+                'label' => 'Write ' . Words::a($one) . ' ' . $one,
                 'text'  => 'It joins the list on the front page.',
                 'href'  => Url::admin(trim((string) ($type['admin_slug'] ?? ''), '/') . '/new'),
                 'icon'  => Sidebar::iconFor((string) ($type['menu_icon'] ?? 'file')),

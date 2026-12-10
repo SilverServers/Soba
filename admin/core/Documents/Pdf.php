@@ -358,6 +358,34 @@ final class Pdf
         return $this;
     }
 
+    /**
+     * INITIALS WHERE THE WORDING ASKED FOR THEM (`Marks`): a ruled box at the
+     * left margin with the initials in bold inside it, and the mark's words
+     * beside it, wrapped to the rest of the line. Kept on one page.
+     */
+    public function initials(string $label, string $initials): self
+    {
+        $box   = 64.0;
+        $words = $this->wrap($this->encode($label), false, self::BODY, self::LINE - $box - self::COLUMN_GAP);
+        $tall  = max(22.0, count($words) * self::BODY_LEADING + 8.0);
+        $this->gap(self::ROW_GAP);
+        $this->room($tall);
+        $top = $this->y;
+        $this->draw('q 0.75 w 0.3 G ' . self::num(self::MARGIN) . ' ' . self::num($top - $tall) . ' ' . self::num($box) . ' ' . self::num($tall) . ' re S Q');
+        $mark  = $this->encode($initials);
+        $this->y = $top - ($tall - self::BODY_LEADING) / 2;
+        $this->draw(self::text($mark, true, self::BODY, self::MARGIN + ($box - self::width($mark, true, self::BODY)) / 2, $this->baseline(self::BODY, self::BODY_LEADING)));
+        $this->y = $top - ($tall - count($words) * self::BODY_LEADING) / 2;
+        foreach ($words as $line) {
+            $this->draw(self::text($line, false, self::BODY, self::MARGIN + $box + self::COLUMN_GAP, $this->baseline(self::BODY, self::BODY_LEADING)));
+            $this->y -= self::BODY_LEADING;
+        }
+        $this->y = $top - $tall;
+        $this->gap(self::PARAGRAPH_GAP);
+
+        return $this;
+    }
+
     /** Whether a character could not be printed and became "?", in the title or the text so far. */
     public function lossy(): bool
     {

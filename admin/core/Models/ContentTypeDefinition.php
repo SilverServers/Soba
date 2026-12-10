@@ -301,6 +301,18 @@ class ContentTypeDefinition
     }
 
     /**
+     * Where its entries are listed when not in an archive of its own
+     * (migration 170): NULL for its own archive, '' for none, or the path of
+     * the page used in its place. One caller, the Content Type form.
+     */
+    public static function setArchiveAt(int $id, ?string $at): void
+    {
+        Database::getInstance()
+            ->prepare('UPDATE content_types SET archive_at = :a WHERE id = :id')
+            ->execute([':a' => $at, ':id' => $id]);
+    }
+
+    /**
      * Where its fields go on its editor (migration 149): 'high', or NULL for
      * after the text. One caller, the Content Type form.
      */

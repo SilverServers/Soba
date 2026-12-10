@@ -114,6 +114,7 @@ final class AdminMenu
         'tools/email-log'           => ['Email log', 'email-log', 'exact'],
         'settings/general'          => ['General', 'settings', 'exact'],
         'settings/branding'         => ['Branding', 'branding', 'exact'],
+        'settings/admin-themes'     => ['Admin themes', 'admin-themes', 'under'],
         'settings/business'         => ['Business details', 'business', 'exact'],
         'settings/seo'              => ['SEO', 'seo', 'exact'],
         'settings/permalinks'       => ['Permalinks', 'permalinks', 'exact'],
@@ -1007,6 +1008,8 @@ final class AdminMenu
             self::row('settings/general', $here),
             // The site's logo on the top bar and the sign-in pages, and their look (`Ui\Branding`).
             self::row('settings/branding', $here),
+            // Every admin theme, and the site's own made, copied, edited and deleted (`Ui\ThemeFile`).
+            self::row('settings/admin-themes', $here),
             self::row('settings/business', $here),
             self::row('settings/seo', $here),
             self::row('settings/permalinks', $here),

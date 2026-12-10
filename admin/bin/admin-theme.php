@@ -3,10 +3,17 @@
 declare(strict_types=1);
 
 /**
- * admin-theme — a site's own admin themes, from the command line.
+ * admin-theme — a site's admin themes, from the command line.
  *
  *   php admin/bin/admin-theme.php list
  *   php admin/bin/admin-theme.php check www/site/admin-themes/<key>.css
+ *   php admin/bin/admin-theme.php create <key> <name> [<from>]
+ *   php admin/bin/admin-theme.php duplicate <from> <key> <name>
+ *   php admin/bin/admin-theme.php show <key>
+ *   php admin/bin/admin-theme.php set <key> <field> <value> [<field> <value> ...]
+ *   php admin/bin/admin-theme.php use <key>
+ *   php admin/bin/admin-theme.php delete <key>
+ *   php admin/bin/admin-theme.php put-back <key>
  *   php admin/bin/admin-theme.php --self-test
  *
  * A site's own admin theme is one stylesheet in `www/site/admin-themes/`,
@@ -14,16 +21,20 @@ declare(strict_types=1);
  * `www/admin/assets/css/tokens/signature-styles.css` is: a
  * `:root[data-theme="<key>"]` block with every token, blocks scoped to
  * `.nav-top` and to the sidebar (`.nav-rail`, `.sb`) for chrome of its own,
- * and a comment line `Name: <name>`. A comment line `Corners: rounded` (or
- * `square`, as a theme with none is) names its corners: an account that has
- * not chosen its own wears them, and so do the sign-in pages when Settings →
- * Branding gives them this theme.
+ * and a comment line `Name: <name>`. A file named for a theme the CMS ships
+ * is the site's changes to that theme: it need hold only what it changes,
+ * and the theme as shipped stays beneath it. A theme is its colours and its
+ * logos, and those are all the builder sets: no typeface, no corners, no
+ * sizes or effects, and no light or dark, which it works out from each
+ * background. Whatever else a file written by hand holds is left as it is
+ * found. No theme names corners: Square or Rounded is each account's own
+ * choice, made on its page, and a `Corners:` line in a file does nothing,
+ * which `check` says.
  *
- *   list   every theme, the CMS's and the site's own, its corners, and which
- *          the site offers: all of them, or the ones config.php names in
- *          'admin_themes', the first of them the default
- *   check  whether a theme is ready: its file name is a plain key that is not
- *          a theme the CMS ships; a Corners line says rounded or square; it
+ *   list   every theme, the CMS's and the site's own, which is in use, and
+ *          which the site offers: all of them, or the ones config.php names
+ *          in 'admin_themes'; then the shipped themes the site deleted
+ *   check  whether a theme is ready: its file name is a plain key; it
  *          holds its `:root[data-theme]` block with
  *          every token Tuxedo's has; a top bar or sidebar block of its own
  *          sets every token Tuxedo's do, and a sidebar block covers the rail,
@@ -36,6 +47,17 @@ declare(strict_types=1);
  *          inset's, a primary button's text (`--ink-on-strong`, white unless
  *          the theme sets it) on the accent, and the ink of its top bar and
  *          sidebar on their own backgrounds and on a selected row
+ *   create, duplicate, show, set, use, delete, put-back
+ *          the admin theme builder's own work (Settings → Admin themes),
+ *          through the same code (`Ui\ThemeFile`), on any theme, the ones
+ *          the CMS ships included: a new theme is a copy of any theme, made
+ *          as it is; `show` prints its fields as JSON and `set` takes the
+ *          same names (USAGE lists them), checked as the screen checks them,
+ *          so a refusal writes nothing; `use` makes a theme the one in use,
+ *          which every account that has not chosen its own wears; `delete`
+ *          removes any theme but the one in use, and accounts that wore it
+ *          wear the one in use; `put-back` returns a shipped theme the site
+ *          deleted, as shipped
  *
  * Exit status: 0 ready (or listed), 1 not ready, 2 bad usage.
  *
@@ -44,6 +66,7 @@ declare(strict_types=1);
  */
 
 use Cms\Ui\Theme;
+use Cms\Ui\ThemeFile;
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -54,159 +77,48 @@ define('ROOT_PATH', dirname(__DIR__));
 define('PUBLIC_PATH', dirname(__DIR__, 2) . '/www');
 require ROOT_PATH . '/vendor/autoload.php';
 
+// THE SITE'S DATABASE, which a theme's logos are checked against (pictures
+// in its library): connected only when a command asks it, which check and
+// the self-test never do, so they run on a copy with no site set up.
+if (is_file(ROOT_PATH . '/config/config.php')) {
+    \Cms\Database\Database::init(require ROOT_PATH . '/config/config.php');
+}
+
 const USAGE = "Usage:\n"
-    . "  php admin/bin/admin-theme.php list           every theme, and which the site offers\n"
-    . "  php admin/bin/admin-theme.php check <file>   whether a site's own theme is ready\n";
+    . "  php admin/bin/admin-theme.php list                       every theme, and which the site offers\n"
+    . "  php admin/bin/admin-theme.php check <file>               whether a site's own theme is ready\n"
+    . "  php admin/bin/admin-theme.php create <key> <name> [<from>]   a new theme, a copy of <from> (default: the theme in use)\n"
+    . "  php admin/bin/admin-theme.php duplicate <from> <key> <name>  the same, from any theme\n"
+    . "  php admin/bin/admin-theme.php show <key>                 a theme's fields, as JSON\n"
+    . "  php admin/bin/admin-theme.php set <key> <field> <value> [<field> <value> ...]\n"
+    . "        fields: name, logo, logo_dark (library ids), logo_place, signin_place\n"
+    . "        (logo-and-name|logo|name), logo_height (px), and any colour as root.--bg,\n"
+    . "        nav.--surface (the top bar's background), rail.--bg (the sidebar's),\n"
+    . "        rail.--surface-2, ... A theme has no other field.\n"
+    . "  php admin/bin/admin-theme.php use <key>                  make a theme the one in use\n"
+    . "  php admin/bin/admin-theme.php delete <key>               remove any theme but the one in use\n"
+    . "  php admin/bin/admin-theme.php put-back <key>             return a shipped theme the site deleted\n";
 
-/** Every token Tuxedo's `:root[data-theme]` block defines: a theme without one takes Tuxedo's, from the bare `:root`. */
-const TOKENS = [
-    '--bg', '--surface', '--surface-2', '--ink', '--ink-2', '--ink-3', '--ink-disabled', '--border', '--border-strong',
-    '--accent', '--accent-strong', '--accent-soft', '--hover', '--active', '--focus', '--danger', '--danger-soft',
-    '--warning', '--warning-soft', '--shadow', '--color-scheme', '--picker-invert', '--surface-hero', '--ink-hero',
-    '--surface-inset', '--ink-inset',
-];
+/** The page's tokens, every one a theme's :root block sets (`Ui\ThemeFile`), as the self-test samples them. */
+const TOKENS = ThemeFile::TOKENS;
 
-/** Every token Tuxedo's top bar and sidebar blocks set again: a block without one lets the page's show through. */
-const CHROME = [
-    '--bg', '--surface', '--surface-2', '--ink', '--ink-2', '--ink-3', '--ink-disabled', '--border', '--border-strong',
-    '--hover', '--active', '--color-scheme', '--picker-invert',
-];
-
-/** The places a sidebar block covers, as Tuxedo's does: the rail, the sidebar, an entry's side column, the drawer on a phone. */
-const SIDEBAR = ['.nav-rail', '.sb', '.entity-rail-col', '.nav-drawer'];
-
-/** The namespace an SVG names: an address in form only, never fetched. */
-const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-
-/** A `data:` address in `url()`, quoted or not: a picture drawn in one, as Carton's select chevrons are, loads nothing. */
-const DATA_ADDRESS = '/url\(\s*(?:"data:(?:[^"\\\\]|\\\\.)*"|\'data:(?:[^\'\\\\]|\\\\.)*\'|data:[^)\s"\']*)\s*\)/is';
-
-/**
- * Each rule's selectors and custom properties, comments removed.
- *
- * @return list<array{selectors: list<string>, props: array<string, string>}>
- */
-function rules(string $css): array
-{
-    $css = (string) preg_replace('/\/\*.*?\*\//s', '', $css);
-    preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $found, PREG_SET_ORDER);
-    $rules = [];
-    foreach ($found as $rule) {
-        preg_match_all('/(--[a-z0-9-]+)\s*:\s*([^;]+);/i', $rule[2], $props, PREG_SET_ORDER);
-        $map = [];
-        foreach ($props as $p) {
-            $map[strtolower($p[1])] = trim($p[2]);
-        }
-        $rules[] = [
-            'selectors' => array_map(static fn (string $s): string => (string) preg_replace('/\s+/', ' ', trim($s)), explode(',', $rule[1])),
-            'props'     => $map,
-        ];
-    }
-    return $rules;
-}
-
-/** @return array<string, string>|null the properties of the first rule naming `$selector` */
-function block(array $rules, string $selector): ?array
-{
-    foreach ($rules as $rule) {
-        if (in_array($selector, $rule['selectors'], true)) {
-            return $rule['props'];
-        }
-    }
-    return null;
-}
-
-/**
- * Why a theme is not ready, or [] when it is.
- *
- * @return list<string>
- */
+/** Why a theme is not ready, or [] when it is (`Ui\ThemeFile::problems()`, which the builder also asks). */
 function problems(string $key, string $css): array
 {
-    $out = [];
-    if (preg_match('/^[a-z0-9][a-z0-9-]{0,40}$/', $key) !== 1) {
-        $out[] = 'Its file name must be its key: lower-case letters, digits and dashes, ending .css.';
-    }
-    if (in_array($key, Theme::SHIPPED, true)) {
-        $out[] = "\"{$key}\" is a theme the CMS ships; give the site's own theme a name of its own.";
-    }
-    $said = Theme::cornersSaid($css);
-    if ($said !== null && !in_array($said, ['rounded', 'square'], true)) {
-        $out[] = "Its Corners line says \"{$said}\": it must be rounded or square.";
-    }
-    if (Theme::read($key, $css) === null) {
-        $out[] = "It has no :root[data-theme=\"{$key}\"] block.";
-        return $out;
-    }
+    return ThemeFile::problems($key, $css);
+}
 
-    // Read as a browser would: comments gone, escapes decoded. Between the
-    // two, each data: address loses the SVG namespace, the one place it may
-    // stand, and anything else in it is checked as the rest of the file is.
-    $flat = (string) preg_replace('/\/\*.*?\*\//s', '', $css);
-    $flat = (string) preg_replace_callback(DATA_ADDRESS, static fn (array $m): string => str_replace(SVG_NAMESPACE, '', $m[0]), $flat);
-    $flat = (string) preg_replace_callback('/\\\\([0-9a-fA-F]{1,6})\s?/', static fn (array $m): string => (string) mb_chr((int) hexdec($m[1])), $flat);
-    $flat = strtolower((string) preg_replace('/\\\\(.)/su', '$1', $flat));
-    if (str_contains($flat, '@import')) {
-        $out[] = 'It uses @import: everything it needs must be in the file, or beside it.';
+/** Say a refusal's reasons and leave with 1, or go on. */
+function refused(array $problems): void
+{
+    if ($problems === []) {
+        return;
     }
-    if (str_contains($flat, '://') || preg_match('#(\(|["\'\s,])//#', $flat) === 1) {
-        $out[] = 'An address in it is another site\'s: a font or picture must be a file beside it, named by a relative path.';
+    echo "NOT SAVED\n";
+    foreach ($problems as $problem) {
+        echo "  - {$problem}\n";
     }
-
-    $rules = rules($css);
-    $root  = block($rules, ':root[data-theme="' . $key . '"]') ?? [];
-    $missing = array_values(array_diff(TOKENS, array_keys($root)));
-    if ($missing !== []) {
-        $out[] = 'Its :root block leaves out ' . implode(', ', $missing) . '; each would be the default theme\'s.';
-    }
-
-    // A TOP BAR OR SIDEBAR OF ITS OWN, as Tuxedo's: each block sets every
-    // token Tuxedo's does, or the page's light ones show through in it (a
-    // selected row's --surface-2 behind the sidebar's light ink), and a
-    // sidebar block covers all four places. A theme with neither, as Pearl,
-    // has the page's colours there.
-    $scoped = static fn (string $selector): ?array => block($rules, ':root[data-theme="' . $key . '"] ' . $selector);
-    $places = array_combine(SIDEBAR, array_map($scoped, SIDEBAR));
-    $found  = array_filter($places, static fn (?array $props): bool => $props !== null);
-    if ($found !== [] && count($found) < count(SIDEBAR)) {
-        $out[] = 'Its sidebar block leaves out ' . implode(', ', array_keys(array_diff_key($places, $found)))
-            . ': the sidebar\'s block covers ' . implode(', ', SIDEBAR) . ', as Tuxedo\'s does.';
-    }
-    $chrome = ['the top bar' => $scoped('.nav-top'), 'the sidebar' => $found === [] ? null : reset($found)];
-    foreach ($chrome as $where => $props) {
-        $missing = $props === null ? [] : array_values(array_diff(CHROME, array_keys($props)));
-        if ($missing !== []) {
-            $out[] = ucfirst($where) . "'s block leaves out " . implode(', ', $missing) . "; each would be the page's.";
-        }
-    }
-
-    $pairs = [
-        ['root', '--ink', '--bg', 'the ink on the page'],
-        ['root', '--ink', '--surface', 'the ink on a card'],
-        ['root', '--ink-2', '--surface', 'the second ink on a card'],
-        ['root', '--ink-hero', '--surface-hero', "the hero's ink on its background"],
-        ['root', '--ink-inset', '--surface-inset', "the inset's ink on its background"],
-        ['root', '--ink-on-strong', '--accent', "a primary button's text on the accent"],
-    ];
-    foreach ($chrome as $where => $props) {
-        if ($props !== null) {
-            $pairs[] = [$where, '--ink', '--bg', "{$where}'s ink on its background"];
-            $pairs[] = [$where, '--ink', '--surface-2', "{$where}'s ink on a selected row"];
-        }
-    }
-    foreach ($pairs as [$scope, $fg, $bg, $what]) {
-        // A primary button's text is white (`tokens-base.css`) unless the theme sets its own.
-        $props = ($scope === 'root' ? $root : ($chrome[$scope] ?? []) + $root) + ['--ink-on-strong' => '#ffffff'];
-        $a = str_starts_with($fg, '#') ? $fg : (string) ($props[$fg] ?? '');
-        $b = (string) ($props[$bg] ?? '');
-        $ratio = Theme::contrast($a, $b);
-        if ($ratio === null) {
-            $out[] = "To measure {$what}, " . (str_starts_with($fg, '#') ? $bg : "{$fg} and {$bg}") . ' must be #hex colours.';
-        } elseif ($ratio < 4.5) {
-            $out[] = sprintf('%s is %.1f:1; text needs 4.5:1.', ucfirst($what), $ratio);
-        }
-    }
-    return $out;
+    exit(1);
 }
 
 /** Tuxedo's blocks under another key, its accent the darker green its buttons need: a theme that is ready. */
@@ -232,6 +144,17 @@ function sample(string $key): string
         . "  --bg: #0d1218; --surface: #0d1218; --surface-2: #161c25;" . $chrome . "}\n";
 }
 
+/**
+ * What `check` adds about a stylesheet's `Corners:` line, or '' when it has
+ * none: no theme names corners, so the line does nothing.
+ */
+function cornersNote(string $css): string
+{
+    return preg_match('/^\s*(?:\/\*+|\*+)?\s*Corners\s*:/mi', $css) === 1
+        ? "  Its Corners line does nothing: no theme names corners. Square or Rounded is each account's own choice, on its page.\n"
+        : '';
+}
+
 /** `$css` with `$old`, which must be in it exactly once, made `$new`: a case whose change no longer applies fails, not passes. */
 function swap(string $css, string $old, string $new): string
 {
@@ -246,8 +169,12 @@ $args = array_slice($argv, 1);
 
 if ($args === ['--self-test']) {
     // EVERY RULE MUST BE ABLE TO FAIL: Tuxedo under another key is ready, and
-    // each sabotage of it must be refused.
+    // each sabotage of it must be refused. The site's own settings (the theme
+    // in use, the shipped themes it deleted) are set here and never read, so
+    // the test says the same on every site and on a copy with none set up.
+    Theme::keep('', []);
     $good = sample('selftest');
+    $rounded = swap($good, "/* Name: Self test */\n", "/* Name: Self test\n   Corners: rounded */\n");
     $pageOnly = strstr($good, ':root[data-theme="selftest"] .nav-rail', true);
     if ($pageOnly === false) {
         fwrite(STDERR, "self-test: the sample has no sidebar block\n");
@@ -270,7 +197,7 @@ if ($args === ['--self-test']) {
         'a select\'s chevron drawn in a data: address, as Carton\'s, is ready' => ['selftest', $good . $chevron, false],
         'the same in single quotes is ready'          => ['selftest', $good . strtr($chevron, ['"' => "'", "'" => '"']), false],
         'the same unquoted is ready'                  => ['selftest', $good . $bare, false],
-        'the SVG namespace as an address of its own'  => ['selftest', $good . "@font-face { src: url(" . SVG_NAMESPACE . "); }\n", true],
+        'the SVG namespace as an address of its own'  => ['selftest', $good . "@font-face { src: url(" . ThemeFile::SVG_NAMESPACE . "); }\n", true],
         'another address inside a data: address'      => ['selftest', $good . str_replace('<path', "<image href='https://pictures.example/x.png'/><path", $chevron), true],
         'grey ink on the page'                        => ['selftest', swap($good, '--ink: #0c1219;', '--ink: #c0c4c8;'), true],
         'white on a pale accent'                      => ['selftest', swap($good, '--accent: #167a3e;', '--accent: #9fe0b8;'), true],
@@ -280,14 +207,24 @@ if ($args === ['--self-test']) {
         'a top bar block without the whole set'       => ['selftest', swap($good, ' --surface: #0d1218;', ''), true],
         'a sidebar block that leaves out the drawer'  => ['selftest', swap($good, ",\n:root[data-theme=\"selftest\"] .nav-drawer {", ' {'), true],
         'a pale selected row in the dark sidebar'     => ['selftest', swap($good, '--surface-2: #1d2530;', '--surface-2: #e1e6eb;'), true],
-        'a key the CMS ships'                         => ['tuxedo', sample('tuxedo'), true],
-        'the default\'s key, which the CMS ships'      => ['carton', sample('carton'), true],
+        'a shipped theme\'s key, every token set, is ready' => ['tuxedo', sample('tuxedo'), false],
+        'a shipped theme\'s key with one colour changed is ready' => ['carton', ":root[data-theme=\"carton\"] { --accent: #2A2620; }\n", false],
+        'a shipped theme\'s key with a top bar colour changed is ready' => ['carton', ":root[data-theme=\"carton\"] .nav-top { --ink-2: #C9C1B4; }\n", false],
+        'a shipped theme\'s key with ink the page\'s colour' => ['carton', ":root[data-theme=\"carton\"] { --ink: #F6F1E8; }\n", true],
+        'a shipped theme\'s key that loads from another site' => ['carton', ":root[data-theme=\"carton\"] { --accent: #2A2620; }\n@import url(https://themes.example/x.css);\n", true],
+        'one colour alone under a key the CMS does not ship' => ['selftest', ":root[data-theme=\"selftest\"] { --accent: #167a3e; }\n", true],
+        // Tuxedo ships white button text on its green at 3.9:1: the CMS's own
+        // choice, and no bar to what a site changes beside it.
+        'a shipped theme\'s own pair under 4.5:1, left as shipped, is ready' => ['tuxedo', ":root[data-theme=\"tuxedo\"] { --border: #D0D6DD; }\n", false],
+        'the same pair with the site\'s own button text under 4.5:1' => ['tuxedo', ":root[data-theme=\"tuxedo\"] { --ink-on-strong: #F5F5F6; }\n", true],
+        'the same pair with the site\'s own accent under 4.5:1' => ['tuxedo', ":root[data-theme=\"tuxedo\"] { --accent: #1C9A4E; }\n", true],
         'a file name that is not a plain key'         => ['Self_Test', sample('Self_Test'), true],
         'a file name that is not its key'             => ['other', $good, true],
         'a colour that cannot be measured'            => ['selftest', swap($good, '--ink: #0c1219;', '--ink: var(--x);'), true],
-        'Corners: rounded is ready'                   => ['selftest', swap($good, "/* Name: Self test */\n", "/* Name: Self test\n   Corners: rounded */\n"), false],
-        'Corners: square is ready'                    => ['selftest', swap($good, "/* Name: Self test */\n", "/* Name: Self test */\n/* Corners: Square */\n"), false],
-        'Corners that are neither is refused'         => ['selftest', swap($good, "/* Name: Self test */\n", "/* Name: Self test */\n/* Corners: soft */\n"), true],
+        // A theme names no corners, so a line that does is a note: ready
+        // whatever it says, and `check` says the line does nothing.
+        'a Corners line beside its Name is ready'     => ['selftest', $rounded, false],
+        'a Corners line with any word is ready'       => ['selftest', swap($good, "/* Name: Self test */\n", "/* Name: Self test */\n/* Corners: soft */\n"), false],
     ];
     $wrong = 0;
     foreach ($cases as $case => [$key, $css, $refused]) {
@@ -298,61 +235,353 @@ if ($args === ['--self-test']) {
         }
     }
 
-    // THE CORNERS A THEME NAMES: rounded is Rounded, anything else Square.
-    $cornersOf = static fn (string $css): string => (string) (Theme::read('selftest', $css)['corners'] ?? '');
-    foreach ([
-        'Corners: rounded is Rounded'      => [swap($good, "/* Name: Self test */\n", "/* Name: Self test\n   Corners: rounded */\n"), 'modern'],
-        'Corners: Rounded, capitalised'    => [swap($good, "/* Name: Self test */\n", "/* Name: Self test */\n/* Corners: Rounded */\n"), 'modern'],
-        'Corners: square is Square'        => [swap($good, "/* Name: Self test */\n", "/* Name: Self test */\n/* Corners: square */\n"), 'classic'],
-        'no Corners line is Square'        => [$good, 'classic'],
-    ] as $case => [$css, $want]) {
-        if ($cornersOf($css) !== $want) {
+    // CORNERS ARE AN ACCOUNT'S OWN AND NO THEME NAMES THEM: a stylesheet
+    // with a Corners line reads as the same theme without it, a page's
+    // corners are worked out from its viewer alone, and the builder keeps
+    // the line as the note it is.
+    $corners = [
+        'a theme with a Corners line reads as the same theme without it' => static fn (): bool =>
+            Theme::read('selftest', $rounded) === Theme::read('selftest', $good) && !array_key_exists('corners', (array) Theme::read('selftest', $rounded)),
+        'a page\'s corners are its viewer\'s own: Rounded once chosen, Square until then and with nobody signed in' => static fn (): bool =>
+            [Theme::resolveRadius(['radius_pref' => 'modern']), Theme::resolveRadius(['radius_pref' => 'classic']), Theme::resolveRadius(['radius_pref' => null]),
+                Theme::resolveRadius(['radius_pref' => 'rounded']), Theme::resolveRadius(null)] === ['modern', 'classic', 'classic', 'classic', 'classic'],
+        'and nothing but the viewer is asked: no theme has a say' => static fn (): bool =>
+            (new ReflectionMethod(Theme::class, 'resolveRadius'))->getNumberOfParameters() === 1
+            && !method_exists(Theme::class, 'corners') && !method_exists(Theme::class, 'cornersSaid'),
+        'the builder has no corners to hold, and keeps a Corners line as a note' => static fn (): bool =>
+            !array_key_exists('corners', ThemeFile::parse('selftest', $rounded))
+            && ThemeFile::parse('selftest', $rounded)['notes'] === 'Corners: rounded'
+            && substr_count(ThemeFile::css('selftest', ThemeFile::parse('selftest', $rounded)), 'Corners') === 1,
+        'and one written as a comment of its own under the name is kept the same, through any number of saves' => static function () use ($good): bool {
+            $apart = swap($good, "/* Name: Self test */\n", "/* Name: Self test */\n/* Corners: rounded */\n");
+            $once  = ThemeFile::css('selftest', ThemeFile::parse('selftest', $apart));
+            return ThemeFile::parse('selftest', $apart)['notes'] === 'Corners: rounded' && ThemeFile::parse('selftest', $apart)['name'] === 'Self test'
+                && substr_count($once, 'Corners: rounded') === 1 && ThemeFile::css('selftest', ThemeFile::parse('selftest', $once)) === $once
+                && ThemeFile::parse('selftest', $apart)['root'] === ThemeFile::parse('selftest', $good)['root'];
+        },
+        'check says a Corners line does nothing, and says nothing of corners without one' => static fn (): bool =>
+            str_contains(cornersNote($rounded), 'does nothing') && cornersNote($good) === '' && cornersNote("/* Name: X */\n/* corners: Rounded */\n") !== '',
+    ];
+    foreach ($corners as $case => $holds) {
+        if (!$holds()) {
             $wrong++;
-            echo "  FAIL  {$case}: " . $cornersOf($css) . "\n";
+            echo "  FAIL  {$case}\n";
+        }
+    }
+
+    // A THEME IS ITS COLOURS AND ITS LOGOS, AND IT HAS NO OTHER FIELD: no
+    // typeface, no corners, no size or effect, no switch for light or dark,
+    // no box of CSS. The lists written out here are that rule, not a copy of
+    // the code's: a field added to the builder, on the screen or at a
+    // terminal, turns a case red until the rule itself is changed.
+    $colours = ['--bg', '--surface', '--surface-2', '--border', '--border-strong', '--ink', '--ink-2', '--ink-3', '--ink-disabled',
+        '--accent', '--accent-strong', '--accent-soft', '--ink-on-strong', '--focus', '--hover', '--active',
+        '--danger', '--danger-soft', '--warning', '--warning-soft', '--surface-hero', '--ink-hero', '--surface-inset', '--ink-inset'];
+    $chrome = ['--bg', '--surface', '--surface-2', '--ink', '--ink-2', '--ink-3', '--ink-disabled', '--border', '--border-strong', '--hover', '--active'];
+    $sorted = static function (array $list): array {
+        sort($list);
+        return $list;
+    };
+    $fieldsOf = static fn (string $part): array => $sorted(array_keys(array_filter(ThemeFile::names($part), static fn (string $name): bool => $name !== '')));
+    $parsed  = ThemeFile::parse('selftest', $good);
+    $written = static fn (array $def): string => ThemeFile::css('selftest', $def);
+    $sent    = static fn (array $post, ?array $def = null): string => $written(\Cms\Controllers\Admin\AdminThemeController::fromPost($def ?? $parsed, $post));
+    $block   = static fn (string $css, string $scope): array => ThemeFile::blockOf(ThemeFile::rules($css), ':root[data-theme="selftest"]' . $scope) ?? [];
+    $hasEach = static fn (string $css, array $each): bool => array_filter($each, static fn (string $text): bool => substr_count($css, $text) !== 1) === [];
+
+    // The editor's own source: the colours it draws, and every control it names.
+    $screen = (string) file_get_contents(ROOT_PATH . '/admin/templates/settings/admin-theme.php');
+    $drawn  = ['root' => [], 'nav' => [], 'rail' => []];
+    preg_match_all('/\$group\(\'(root|nav|rail)\',\s*\[([^\]]*)\]/', $screen, $groups, PREG_SET_ORDER);
+    foreach ($groups as $call) {
+        preg_match_all('/\'(--[a-z0-9-]+)\'/', $call[2], $tokens);
+        $drawn[$call[1]] = array_merge($drawn[$call[1]], $tokens[1]);
+    }
+    preg_match_all('/\bname="([^"]*)"/', $screen, $named);
+    preg_match_all('/FieldRenderer::(\w+)\(\'([a-z_]+)\'/', $screen, $pickers, PREG_SET_ORDER);
+    $controls = $sorted(array_merge($named[1], array_map(static fn (array $call): string => $call[1] . ':' . $call[2], $pickers)));
+
+    // A stylesheet written by hand, with what the builder has no field for.
+    $byHand = swap($good, "/* Name: Self test */\n", "/* Name: Self test\n   Made by hand for a client. */\n/* Its colours are the style guide's. */\n");
+    $byHand = swap($byHand, '--picker-invert: 0; --surface-hero', '--picker-invert: 0; --font-sans: Georgia, serif; --surface-hero');
+    $byHand = swap($byHand, '--bg: #0d1218; --surface: #0d1218;', 'border-bottom-width: 3px; --bg: #0d1218; --surface: #0d1218;')
+        . ":root[data-theme=\"selftest\"] .btn { letter-spacing: 0.02em; }\n";
+    $itsOwn = ['Made by hand for a client.', "Its colours are the style guide's.", '--font-sans: Georgia, serif;', 'border-bottom-width: 3px;',
+        '--shadow: 0 4px 12px rgba(0, 0, 0, 0.10);', ':root[data-theme="selftest"] .btn { letter-spacing: 0.02em; }'];
+
+    // Every declaration a stylesheet makes under a key, each rule's selectors
+    // taken one by one and a later one over an earlier: read here on its own,
+    // not through the builder's reader.
+    $declared = static function (string $css, string $key): array {
+        $css = (string) preg_replace('/\/\*.*?\*\//s', '', $css);
+        $out = [];
+        preg_match_all('/([^{}]+)\{((?:[^{}"\']|"[^"]*"|\'[^\']*\')*)\}/', $css, $found, PREG_SET_ORDER);
+        foreach ($found as [, $selectors, $body]) {
+            preg_match_all('/([a-z0-9-]+)\s*:\s*((?:[^;"\'()]|"[^"]*"|\'[^\']*\'|\((?:[^()"\']|"[^"]*"|\'[^\']*\')*\))+)/i', $body, $decls, PREG_SET_ORDER);
+            foreach (explode(',', $selectors) as $selector) {
+                $selector = (string) preg_replace('/\s+/', ' ', trim($selector));
+                if (!str_starts_with($selector, ':root[data-theme="' . $key . '"]')) {
+                    continue;
+                }
+                foreach ($decls as [, $property, $value]) {
+                    $out[$selector . ' | ' . strtolower($property)] = trim($value);
+                }
+            }
+        }
+        return $out;
+    };
+
+    // Each theme the CMS ships, through the builder with no word of light or dark.
+    $asShipped = static function (string $key) use ($written, $block): bool {
+        $t    = Theme::shippedTokens($key);
+        $bare = static fn (?array $tokens): array => array_diff_key($tokens ?? [], ['--color-scheme' => 1, '--picker-invert' => 1]);
+        $css  = $written(['key' => 'selftest', 'name' => $key, 'root' => $bare($t['root']), 'nav' => $bare($t['nav']), 'rail' => $bare($t['rail'])]);
+        foreach (['root' => '', 'nav' => ' .nav-top', 'rail' => ' .sb'] as $part => $scope) {
+            $ships = ($t[$part] ?? []) + $t['root'];
+            $got   = $block($css, $scope);
+            if (($got['--color-scheme'] ?? '') !== $ships['--color-scheme'] || (float) ($got['--picker-invert'] ?? -1) !== (float) $ships['--picker-invert']) {
+                return false;
+            }
+        }
+        return true;
+    };
+    $shippedColours = static function () use ($fieldsOf): bool {
+        foreach (Theme::SHIPPED as $key) {
+            $t = Theme::shippedTokens($key);
+            foreach (['root', 'nav', 'rail'] as $part) {
+                foreach ($fieldsOf($part) as $token) {
+                    if (!ThemeFile::isColour((string) (($t[$part] ?? [])[$token] ?? $t['root'][$token] ?? ''))) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    };
+
+    $fields = [
+        'the fields that are no colour are the name and the logos' => static fn (): bool =>
+            ThemeFile::FIELDS === ['name', 'logo', 'logo_dark', 'logo_place', 'signin_place', 'logo_height'],
+        'the page\'s other fields are its colours' => static fn (): bool => $fieldsOf('root') === $sorted($colours),
+        'the top bar\'s and the sidebar\'s are theirs' => static fn (): bool =>
+            $fieldsOf('nav') === $sorted(array_values(array_diff($chrome, ['--bg']))) && $fieldsOf('rail') === $sorted(array_merge($chrome, ['--accent'])),
+        'the sidebar\'s accent is its own when its block names one, the page\'s when it does not, and a top bar\'s is no field' => static function () use ($good): bool {
+            $rail = '--bg: #06090c; --surface: #161c25;';
+            $own  = ThemeFile::parse('selftest', swap($good, $rail, '--accent: #abcdef; ' . $rail));
+            $bar  = ThemeFile::parse('selftest', swap($good, '--bg: #0d1218; --surface: #0d1218;', '--accent: #fedcba; --bg: #0d1218; --surface: #0d1218;'));
+            return ThemeFile::parse('selftest', $good)['rail']['--accent'] === '#167a3e' && $own['rail']['--accent'] === '#abcdef' && $own['rail_extra'] === ''
+                && !isset($bar['nav']['--accent']) && $bar['nav_extra'] === '--accent: #fedcba;' && problems('selftest', $good) === [];
+        },
+        'every one of them is a colour in each theme the CMS ships' => $shippedColours,
+        'the screen draws each of them, and no other colour' => static fn (): bool =>
+            $sorted($drawn['root']) === $fieldsOf('root') && $sorted($drawn['nav']) === $fieldsOf('nav') && $sorted($drawn['rail']) === $fieldsOf('rail'),
+        'the screen has no other field' => static fn (): bool => $controls === $sorted(
+            ['name', 'logo_place', 'logo_height', 'signin_place', 'renderImage:logo', 'renderImage:logo_dark', "' . h(\$part) . '[' . h(\$token) . ']"]
+        ) && !str_contains($screen, '<textarea'),
+        'a form that sends anything else changes nothing' => static fn (): bool => $sent([
+            'font' => 'fira-sans', 'bar_edge' => '3', 'rules' => 'body { display: none; }', 'corners' => 'rounded', 'notes' => 'A note.', 'key' => 'other',
+            'root_extra' => '--font-sans: serif;', 'nav_extra' => 'border-bottom-width: 9px;', 'rail_extra' => 'width: 9px;',
+            'root' => ['--shadow' => '0 0 9px #ff0000', '--color-scheme' => 'dark', '--picker-invert' => '1', '--font-sans' => 'serif', '--radius' => '9px'],
+            'nav'  => ['--color-scheme' => 'light', '--picker-invert' => '0', '--bg' => '#ffffff', 'border-bottom-width' => '9px'],
+            'rail' => ['--color-scheme' => 'light', '--picker-invert' => '0', '--shadow' => 'none'],
+        ]) === $written($parsed),
+        'and one that sends its fields changes each' => static fn (): bool => $hasEach($sent([
+            'name' => 'Renamed', 'logo' => '12', 'logo_dark' => '13', 'logo_place' => 'name', 'signin_place' => 'logo-and-name', 'logo_height' => '40',
+            'root' => ['--border' => '#123456'], 'nav' => ['--border' => '#234567'], 'rail' => ['--border' => '#345678'],
+        ]), ['Name: Renamed', 'Logo: 12', 'Logo on dark: 13', 'Logo placement: name alone', 'Sign-in placement: logo and name', 'Logo height: 40',
+            '--brand-mark-h: 40px;', '--border: #123456;', '--border: #234567;', '--border: #345678;']),
+        'light or dark is worked out from each background, whatever was said' => static function () use ($sent, $block): bool {
+            $css = $sent(['root' => ['--bg' => '#101418', '--color-scheme' => 'light'], 'nav' => ['--surface' => '#f4f4f4'], 'rail' => ['--bg' => '#fafafa']]);
+            return [$block($css, '')['--color-scheme'], $block($css, '')['--picker-invert'], $block($css, ' .nav-top')['--color-scheme'],
+                $block($css, ' .nav-top')['--picker-invert'], $block($css, ' .sb')['--color-scheme']] === ['dark', '0.6', 'light', '0', 'light'];
+        },
+        'each theme the CMS ships comes out light or dark as it ships' => static fn (): bool =>
+            array_filter(Theme::SHIPPED, static fn (string $key): bool => !$asShipped($key)) === [],
+        'what else a stylesheet holds is kept as it is found' => static fn (): bool =>
+            $hasEach($written(ThemeFile::parse('selftest', $byHand)), $itsOwn)
+            && $hasEach($sent(['root' => ['--border' => '#123456']], ThemeFile::parse('selftest', $byHand)), array_merge($itsOwn, ['--border: #123456;'])),
+        'a block written as two rules is one block: the later rule wins, and nothing of either is lost' => static function () use ($good): bool {
+            $first = swap($good, '--bg: #0d1218; --surface: #0d1218;', 'border-bottom-width: 3px; --bg: #0d1218; --surface: #0d1218;');
+            $def   = ThemeFile::parse('selftest', $first . ":root[data-theme=\"selftest\"] .nav-top { border-bottom-color: #123456; --ink-2: #c0c8d0; }\n");
+            $css   = ThemeFile::css('selftest', $def);
+            return $def['nav']['--surface'] === '#0d1218' && $def['nav']['--ink-2'] === '#c0c8d0'
+                && $def['nav_extra'] === "border-bottom-width: 3px;\nborder-bottom-color: #123456;"
+                && substr_count($css, '.nav-top {') === 1 && substr_count($css, 'border-bottom-color: #123456;') === 1
+                && substr_count($css, 'border-bottom-width: 3px;') === 1 && problems('selftest', $css) === [];
+        },
+        'a theme the CMS ships, written out whole, holds every declaration its own sheet makes under its key' => static function () use ($declared): bool {
+            $sheet = (string) file_get_contents(PUBLIC_PATH . '/admin/assets/css/tokens/signature-styles.css');
+            foreach (Theme::SHIPPED as $key) {
+                $ships = $declared($sheet, $key);
+                if (array_diff_assoc($ships, $declared(ThemeFile::css($key, ThemeFile::asShipped($key)), $key)) !== [] || ($key === 'carton' && count($ships) < 80)) {
+                    return false;
+                }
+            }
+            return true;
+        },
+        'the builder writes no typeface, edge or corners of its own' => static fn (): bool =>
+            array_filter(['font', 'Font', 'border-bottom-width', 'edge', 'Corners', 'radius'], static fn (string $text): bool => str_contains($written($parsed), $text)) === [],
+    ];
+    foreach ($fields as $case => $holdsTrue) {
+        if (!$holdsTrue()) {
+            $wrong++;
+            echo "  FAIL  {$case}\n";
         }
     }
 
     // THE SITE'S LIST, config.php's 'admin_themes', tried on the four
     // themes the CMS ships.
     $offered = static fn (): string => implode(',', array_column(Theme::offered(), 'key'));
+    // Each case: config.php's list, the theme the site put in use, the
+    // shipped themes it deleted, and what must then hold.
+    $shippedHere = static fn (): array => array_values(array_intersect(array_column(Theme::all(), 'key'), Theme::SHIPPED));
     $lists = [
-        'without the key, every theme is offered, Carton the default' => [[],
+        'without the key, every theme is offered, Carton in use' => [[], '', [],
             static fn (): bool => array_slice(array_column(Theme::offered(), 'key'), 0, 4) === ['carton', 'tuxedo', 'midnight', 'pearl'] && Theme::defaultKey() === 'carton'],
-        'a list offers its themes alone, in its order, the first the default' => [['pearl', 'tuxedo'],
+        'a list offers its themes alone, in its order, the first in use' => [['pearl', 'tuxedo'], '', [],
             static fn (): bool => $offered() === 'pearl,tuxedo' && Theme::defaultKey() === 'pearl'],
-        'a choice the list leaves out is not offered, and wears the default' => [['pearl', 'tuxedo'],
+        'a choice the list leaves out is not offered, and wears the one in use' => [['pearl', 'tuxedo'], '', [],
             static fn (): bool => !Theme::offers('midnight') && Theme::resolve(['theme_preset' => 'midnight']) === 'pearl'],
-        'a choice the list keeps is worn, and no choice wears the default' => [['pearl', 'tuxedo'],
+        'a choice the list keeps is worn, and no choice wears the one in use' => [['pearl', 'tuxedo'], '', [],
             static fn (): bool => Theme::resolve(['theme_preset' => 'tuxedo']) === 'tuxedo' && Theme::resolve(null) === 'pearl'],
-        'a key that names no theme is passed over' => [['nosuch', 'midnight'],
+        'a key that names no theme is passed over' => [['nosuch', 'midnight'], '', [],
             static fn (): bool => $offered() === 'midnight' && Theme::defaultKey() === 'midnight'],
-        'a list that names no theme offers every theme' => [['nosuch'],
+        'a list that names no theme offers every theme' => [['nosuch'], '', [],
             static fn (): bool => Theme::defaultKey() === 'carton' && count(Theme::offered()) === count(Theme::all())],
-        'a theme named twice is offered once' => [['pearl', 'pearl', 'tuxedo'],
+        'a theme named twice is offered once' => [['pearl', 'pearl', 'tuxedo'], '', [],
             static fn (): bool => $offered() === 'pearl,tuxedo'],
+        'the theme the site put in use is worn by an account with no choice' => [[], 'midnight', [],
+            static fn (): bool => Theme::defaultKey() === 'midnight' && Theme::resolve(null) === 'midnight' && Theme::resolve(['theme_preset' => 'pearl']) === 'pearl'],
+        'a theme in use that the list leaves out gives way to the list\'s first' => [['pearl', 'tuxedo'], 'midnight', [],
+            static fn (): bool => Theme::defaultKey() === 'pearl'],
+        'a theme in use that is no theme gives way to the first' => [[], 'nosuch', [],
+            static fn (): bool => Theme::defaultKey() === 'carton'],
+        'a shipped theme the site deleted is not on the list or offered, and can be put back' => [[], '', ['tuxedo'],
+            static fn (): bool => $shippedHere() === ['carton', 'midnight', 'pearl'] && !Theme::has('tuxedo') && !Theme::offers('tuxedo') && Theme::removed() === ['tuxedo']],
+        'an account that wore a deleted theme wears the one in use' => [[], 'pearl', ['tuxedo'],
+            static fn (): bool => Theme::resolve(['theme_preset' => 'tuxedo']) === 'pearl' && Theme::get('tuxedo')['key'] === 'pearl'],
+        'with the first deleted and none put in use, the next is in use' => [[], '', ['carton'],
+            static fn (): bool => Theme::defaultKey() === 'tuxedo'],
+        'a deleted theme put in use is not in use' => [[], 'carton', ['carton'],
+            static fn (): bool => Theme::defaultKey() === 'tuxedo'],
+        'a site is never left with no theme' => [[], '', Theme::SHIPPED,
+            static fn (): bool => Theme::all() !== [] && Theme::offers(Theme::defaultKey())],
     ];
-    foreach ($lists as $case => [$keys, $holds]) {
+    foreach ($lists as $case => [$keys, $inUse, $deleted, $holds]) {
         Theme::configure($keys);
+        Theme::keep($inUse, $deleted);
         if (!$holds()) {
             $wrong++;
-            echo "  FAIL  {$case}: offered " . $offered() . ', default ' . Theme::defaultKey() . "\n";
+            echo "  FAIL  {$case}: offered " . $offered() . ', in use ' . Theme::defaultKey() . "\n";
         }
     }
     Theme::configure(null);
+    Theme::keep(null);
 
-    $total = count($cases) + count($lists);
+    $total = count($cases) + count($corners) + count($fields) + count($lists);
     echo $wrong === 0
         ? "admin-theme self-test: {$total} cases, each as it must be.\n"
         : "admin-theme self-test: {$wrong} of {$total} cases wrong.\n";
     exit($wrong === 0 ? 0 : 1);
 }
 
+if (count($args) >= 3 && $args[0] === 'create') {
+    // A NEW THEME made at a terminal, by a person or a script: the same as Make theme on the screen.
+    [, $key, $name] = $args;
+    $from = $args[3] ?? Theme::defaultKey();
+    refused(ThemeFile::create($key, $name, $from));
+    echo "MADE  {$key}: \"{$name}\", a copy of {$from}, in www/" . Theme::SITE_DIR . "/{$key}.css\n";
+    exit(0);
+}
+
+if (count($args) === 4 && $args[0] === 'duplicate') {
+    [, $from, $key, $name] = $args;
+    refused(ThemeFile::create($key, $name, $from));
+    echo "MADE  {$key}: \"{$name}\", a copy of {$from}, in www/" . Theme::SITE_DIR . "/{$key}.css\n";
+    exit(0);
+}
+
+if (count($args) === 2 && $args[0] === 'show') {
+    $def = ThemeFile::load($args[1]);
+    if ($def === null) {
+        fwrite(STDERR, "No theme {$args[1]}.\n");
+        exit(2);
+    }
+    // Its fields, as `set` names them: its name, its logos and its colours.
+    // Whatever else its stylesheet holds is the file's own, and no field.
+    $shown = ['key' => $def['key']];
+    foreach (ThemeFile::FIELDS as $field) {
+        $shown[$field] = $def[$field];
+    }
+    foreach (['root', 'nav', 'rail'] as $part) {
+        $shown[$part] = array_filter((array) $def[$part], static fn (string $token): bool => ThemeFile::isField($part, $token), ARRAY_FILTER_USE_KEY);
+    }
+    echo json_encode($shown, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+if (count($args) >= 4 && $args[0] === 'set' && count($args) % 2 === 0) {
+    // FIELDS SET AND SAVED, checked as the screen checks them: nothing is written on a refusal.
+    $key = $args[1];
+    $def = ThemeFile::load($key);
+    if ($def === null) {
+        refused(["There is no theme {$key}."]);
+    }
+    $post = [];
+    for ($n = 2; $n < count($args); $n += 2) {
+        [$field, $value] = [$args[$n], $args[$n + 1]];
+        if ($field === 'nav.--bg') {
+            refused(['The top bar is painted with nav.--surface; its --bg is written the same.']);
+        }
+        if (preg_match('/^(root|nav|rail)\.(--[a-z0-9-]+)$/', $field, $m) === 1 && ThemeFile::isField($m[1], $m[2])) {
+            $post[$m[1]][$m[2]] = $value;
+        } elseif (in_array($field, ThemeFile::FIELDS, true)) {
+            $post[$field] = $value;
+        } else {
+            refused(["There is no field \"{$field}\"."]);
+        }
+    }
+    refused(ThemeFile::save($key, \Cms\Controllers\Admin\AdminThemeController::fromPost($def, $post)));
+    echo "SAVED {$key}\n";
+    exit(0);
+}
+
+if (count($args) === 2 && $args[0] === 'delete') {
+    $error = ThemeFile::delete($args[1]);
+    if ($error !== null) {
+        refused([$error]);
+    }
+    echo "DELETED {$args[1]}" . (in_array($args[1], Theme::SHIPPED, true) ? ', which ships with the CMS: put-back returns it' : '') . "\n";
+    exit(0);
+}
+
+if (count($args) === 2 && $args[0] === 'use') {
+    $error = Theme::useNow($args[1]);
+    if ($error !== null) {
+        refused([$error]);
+    }
+    echo "IN USE {$args[1]}: every account that has not chosen its own wears it\n";
+    exit(0);
+}
+
+if (count($args) === 2 && $args[0] === 'put-back') {
+    $error = ThemeFile::putBack($args[1]);
+    if ($error !== null) {
+        refused([$error]);
+    }
+    echo "PUT BACK {$args[1]}, as the CMS ships it\n";
+    exit(0);
+}
+
 if ($args === ['list']) {
     $offered = array_column(Theme::offered(), 'key');
     foreach (Theme::all() as $t) {
-        printf("%-14s %-24s %-5s %-7s %-36s %s\n", $t['key'], $t['label'], $t['kind'], $t['corners'] === 'modern' ? 'rounded' : 'square',
+        printf("%-14s %-24s %-5s %-36s %s\n", $t['key'], $t['label'], $t['kind'],
             $t['href'] === null ? 'ships with the CMS' : Theme::SITE_DIR . '/' . $t['key'] . '.css',
-            $t['key'] === Theme::defaultKey() ? 'default' : (in_array($t['key'], $offered, true) ? 'offered' : 'not offered'));
+            $t['key'] === Theme::defaultKey() ? 'in use' : (in_array($t['key'], $offered, true) ? 'offered' : 'not offered'));
+    }
+    foreach (Theme::removed() as $key) {
+        printf("%-14s %-24s %-5s %-36s %s\n", $key, ucfirst($key), '', 'ships with the CMS', 'deleted here');
     }
     if (Theme::named() !== []) {
         echo "\nconfig.php's 'admin_themes': " . implode(', ', Theme::named()) . "\n";
@@ -376,7 +605,8 @@ if (count($args) === 2 && $args[0] === 'check') {
     }
     if ($out === []) {
         $theme = Theme::read($key, (string) file_get_contents($file));
-        echo "READY  {$key}: \"{$theme['label']}\", {$theme['kind']}, " . ($theme['corners'] === 'modern' ? 'rounded' : 'square') . ". Set it on an account's Admin theme, or as the sign-in page's on Settings → Branding.\n";
+        echo "READY  {$key}: \"{$theme['label']}\", {$theme['kind']}. Set it on an account's Admin theme, or as the sign-in page's on Settings → Branding.\n";
+        echo cornersNote((string) file_get_contents($file));
         exit(0);
     }
     echo "NOT READY  {$key}\n";

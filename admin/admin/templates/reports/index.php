@@ -134,10 +134,12 @@ ob_start();
                     </div>
                     <?php // THE WHOLE STRETCH, under its days. ?>
                     <div class="kv-list report-totals" data-report-totals>
-                        <?php foreach ([
+                        <?php // FEES ONLY WHERE THE STRETCH HAD ANY, each order's beside its delivery (`order_fees`). ?>
+                        <?php foreach (array_filter([
                             'Goods' => $summary['goods'], 'Discounts' => -$summary['discount'], 'Delivery' => $summary['delivery'],
+                            'Fees' => $summary['fees'] !== 0 ? $summary['fees'] : null,
                             'Tax' => $summary['tax'], 'Total' => $summary['total'], 'Refunded' => -$summary['refunded'], 'Net' => $summary['net'],
-                        ] as $label => $amount): ?>
+                        ], static fn (?int $n): bool => $n !== null) as $label => $amount): ?>
                             <div class="kv-list__row">
                                 <span class="kv-list__key"><?= h($label) ?></span>
                                 <span class="kv-list__val"><?= h($money($amount)) ?></span>

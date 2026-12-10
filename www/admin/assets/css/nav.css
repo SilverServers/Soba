@@ -84,7 +84,7 @@
   color: var(--ink);
 }
 .nav-top__brand-mark {
-  height: 28px;
+  height: var(--brand-mark-h, 28px);   /* a theme sizes its logo */
   width: auto;
   display: block;
   flex: none;

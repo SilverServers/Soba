@@ -11,13 +11,13 @@ use Cms\Helpers\Url;
 use Cms\Http\Cache;
 
 /**
- * SHOP → CUSTOMERS: who has bought, how often, how much, and how to reach them
- * (`Commerce\Customers`).
+ * SHOP → CUSTOMERS: who has bought, rented or booked, how often, how much, and
+ * how to reach them (`Commerce\Customers`).
  *
  * Read here, and changed here only to give a customer what is kept about them
  * or to erase their personal details at their request (`CustomerPrivacy`): a
- * customer is their orders, and an order is changed on its own screen. The
- * shop manager's, as the orders are.
+ * customer is their orders, rentals and bookings, and each is changed on its
+ * own screen. The shop manager's, as the orders are.
  */
 class CustomerController
 {
@@ -41,7 +41,7 @@ class CustomerController
         require ROOT_PATH . '/admin/templates/customers/index.php';
     }
 
-    /** GET /admin/customers/{key} — one customer: their orders, the addresses they used, how to reach them. */
+    /** GET /admin/customers/{key} — one customer: their orders, rentals and bookings, the addresses they used, how to reach them. */
     public function show(array $vars = []): void
     {
         Auth::requireRole('shop_manager');
@@ -83,8 +83,10 @@ class CustomerController
 
     /**
      * POST /admin/customers/{key}/erase — their personal details taken off
-     * every order, the books kept (`CustomerPrivacy::erase()`). The page's own
-     * confirm says what goes and what stays before this is reached.
+     * every order, rental and booking, the books and what they signed kept,
+     * and what is still under way left until it is over
+     * (`CustomerPrivacy::erase()`). The page's own confirm says what goes and
+     * what stays before this is reached, and the list says what was done.
      */
     public function erase(array $vars = []): void
     {
@@ -93,7 +95,8 @@ class CustomerController
         $email = Customers::emailFor((string) ($vars['key'] ?? ''));
         if ($email !== null) {
             $user = Auth::user();
-            $_SESSION['customer_erased'] = CustomerPrivacy::erase($email, (string) ($user['name'] ?? $user['username'] ?? ''));
+            $_SESSION['customer_erased'] = CustomerPrivacy::erase($email, (string) ($user['name'] ?? $user['username'] ?? ''),
+                isset($user['id']) ? (int) $user['id'] : null);
         }
         header('Location: ' . Url::admin('customers'), true, 303);
         exit;

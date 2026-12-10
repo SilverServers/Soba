@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\ContentType;
 
 use Cms\Auth\Auth;
+use Cms\Helpers\Words;
 
 /**
  * WHAT STAFF SEE ON A TYPE'S SCREENS, by role: the panels of an entry's
@@ -266,7 +267,7 @@ final class StaffView
         }
         $name = strtolower(Auth::ROLE_LABELS[$role] ?? $role);
 
-        return (preg_match('/^[aeiou]/', $name) === 1 ? 'an ' : 'a ') . $name;
+        return Words::a($name) . ' ' . $name;
     }
 
     /**

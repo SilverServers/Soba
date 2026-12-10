@@ -9,8 +9,9 @@ use Cms\Security\Csrf;
 /**
  * SIGNING AT THE COUNTER (`Controllers\Admin\RentalController::sign()`), on a
  * tablet or a phone handed to the renter: each document the rental still has
- * to sign, its wording, the renter's typed full name, a signature drawn with
- * a finger (`signature.js`, the form builder's pad) and I agree. All are
+ * to sign, its wording with the renter's initials in each mark it has
+ * (`documents/wording.php`), the renter's typed full name, a signature drawn
+ * with a finger (`signature.js`, the form builder's pad) and I agree. All are
  * signed at once, or none, saying what is missing.
  *
  * @var array<string, mixed>       $rental
@@ -61,7 +62,10 @@ ob_start();
                         <div class="form-card__section" data-sign-document="<?= $did ?>">
                             <h2 class="form-card__title"><?= icon('file-pdf', 'icon icon--sm') ?><?= h((string) $doc['title']) ?></h2>
                             <input type="hidden" name="doc[<?= $did ?>][version]" value="<?= h((string) $doc['version']) ?>">
-                            <div class="sign__wording" tabindex="0" aria-label="<?= h((string) $doc['title']) ?>"><?= nl2br(h((string) $doc['wording'])) ?></div>
+                            <div class="sign__wording" tabindex="0" aria-label="<?= h((string) $doc['title']) ?>"><?php
+                                $parts = \Cms\Documents\Marks::parts((string) $doc['wording']); $idBase = 'f-sign-' . $did; $posted = 'doc[' . $did . ']';
+                                $typed = is_array($in['initials'] ?? null) ? $in['initials'] : [];
+                                require ROOT_PATH . '/admin/templates/documents/wording.php'; ?></div>
                             <div class="field">
                                 <label class="label" for="f-sign-name-<?= $did ?>">Full name</label>
                                 <input class="input" type="text" id="f-sign-name-<?= $did ?>" name="doc[<?= $did ?>][name]" autocomplete="name" value="<?= h((string) ($in['name'] ?? $rental['name'])) ?>" data-sign-name>

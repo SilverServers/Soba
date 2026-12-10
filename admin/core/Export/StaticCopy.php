@@ -494,15 +494,19 @@ final class StaticCopy
             if (\Cms\Helpers\Modules::enabled('search')) {
                 $keys[] = Url::inLanguage('search', $lang);
             }
-            foreach ($pdo->query('SELECT slug FROM pages WHERE ' . \Cms\Models\Page::live('', $lang) . ' ORDER BY id')->fetchAll(PDO::FETCH_COLUMN) as $slug) {
-                $keys[] = Url::inLanguage((string) $slug, $lang);
+            // Each page at its address, under the pages above it (`Url::pageOfPath()`).
+            foreach ($pdo->query('SELECT id, parent_id, slug, lang FROM pages WHERE ' . \Cms\Models\Page::live('', $lang) . ' ORDER BY id')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $keys[] = Url::pageOfPath($row);
             }
             foreach (Registry::all() as $key => $type) {
                 $slug = (string) Registry::publicSlug((string) $key);
                 if ($slug === '' || ($lang !== '' && !\Cms\Content\Translation::translates((string) $key))) {
                     continue;
                 }
-                $keys[] = Url::inLanguage($slug, $lang);
+                // Its archive, unless it has none of its own (`Registry::hasArchive()`).
+                if (Registry::hasArchive((string) $key)) {
+                    $keys[] = Url::inLanguage($slug, $lang);
+                }
                 // NO SAMPLE ENTRY: these are read here, outside the pages the
                 // copy draws, and a static copy is the published site's
                 // wherever it is made (`Post::samplesShown()`).

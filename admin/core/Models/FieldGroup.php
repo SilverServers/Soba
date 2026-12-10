@@ -274,6 +274,62 @@ class FieldGroup
     }
 
     /**
+     * AN ARCHETYPE'S GROUP KEEPS THE FIELDS CHOSEN under it on the type's
+     * screen (`ContentTypeDefinitionController::update()`). Of the
+     * archetype's own fields, one ticked that the group lacks is added with
+     * the archetype's definition, in the archetype's order among the rest;
+     * one unticked is taken out. A field the owner added, and one they kept
+     * and changed, stay as they are.
+     *
+     * @param  list<array<string, mixed>> $archetypeFields `ArchetypeDefaults::getFields()`
+     * @param  list<string>               $chosen          the keys ticked
+     * @return array{added: list<string>, removed: list<string>}
+     */
+    public static function keepChosen(int $groupId, array $archetypeFields, array $chosen): array
+    {
+        $order = array_column($archetypeFields, 'key');
+        $have  = array_column(self::getRawFields($groupId), 'field_key');
+        $drop  = array_values(array_filter($have, static fn (string $k): bool => in_array($k, $order, true) && !in_array($k, $chosen, true)));
+        $add   = array_values(array_filter($archetypeFields, static fn (array $f): bool => in_array($f['key'], $chosen, true) && !in_array($f['key'], $have, true)));
+        if ($drop === [] && $add === []) {
+            return ['added' => [], 'removed' => []];
+        }
+
+        $db = Database::getInstance();
+        if ($drop !== []) {
+            $marks = implode(', ', array_fill(0, count($drop), '?'));
+            $db->prepare("DELETE FROM field_group_fields WHERE group_id = ? AND field_key IN ($marks)")->execute([$groupId, ...$drop]);
+        }
+        if ($add !== []) {
+            self::saveFields($groupId, array_combine(range(10000, 9999 + count($add)), $add));
+        }
+
+        // EACH ONE ADDED goes after the last of the archetype's fields before
+        // it that the group has, else first; the rest keep their order.
+        $rows  = self::getRawFields($groupId);
+        $added = array_column($add, 'key');
+        $list  = array_values(array_filter($rows, static fn (array $r): bool => !in_array($r['field_key'], $added, true)));
+        foreach ($added as $key) {
+            $at  = 0;
+            $pos = array_search($key, $order, true);
+            foreach ($list as $i => $r) {
+                $theirs = array_search($r['field_key'], $order, true);
+                if ($theirs !== false && $theirs < $pos) {
+                    $at = $i + 1;
+                }
+            }
+            $row = array_values(array_filter($rows, static fn (array $r): bool => $r['field_key'] === $key))[0];
+            array_splice($list, $at, 0, [$row]);
+        }
+        $stmt = $db->prepare('UPDATE field_group_fields SET sort_order = ? WHERE id = ?');
+        foreach ($list as $i => $r) {
+            $stmt->execute([$i, (int) $r['id']]);
+        }
+
+        return ['added' => $added, 'removed' => $drop];
+    }
+
+    /**
      * Activate a field group (set is_active = 1).
      */
     public static function activate(int $id): void

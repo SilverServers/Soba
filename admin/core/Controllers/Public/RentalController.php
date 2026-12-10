@@ -8,6 +8,7 @@ use Cms\Commerce\Stripe;
 use Cms\Documents\Signing;
 use Cms\Helpers\Template;
 use Cms\Helpers\Url;
+use Cms\Rentals\Agreement;
 use Cms\Rentals\Deposit;
 use Cms\Rentals\Rental;
 use Cms\SEO\Head;
@@ -25,6 +26,9 @@ use Cms\SEO\Head;
  *                                          renter alone: a private library
  *                                          file is never served by `/files`
  *                                          to someone who is not staff
+ *   GET /rental/{token}/agreements/{aid}   the renter's copy of its rental
+ *                                          agreement, as a PDF; never the
+ *                                          business's, which names serials
  *
  * Never indexed, never kept by a browser's cache.
  */
@@ -47,6 +51,7 @@ class RentalController
 
         $lines   = Rental::lines((int) $rental['id']);
         $signed  = Signing::forRental((int) $rental['id']);
+        $agreements = Agreement::forRental((int) $rental['id']);
         $depositUrl = Deposit::approvalUrl($rental);
         Head::set(['title' => 'Rental #' . (int) $rental['id'], 'robots' => 'noindex, nofollow']);
         \Cms\Http\Cache::noStore(true);
@@ -84,6 +89,21 @@ class RentalController
         }
         header('Content-Type: application/pdf');
         header('Content-Disposition: inline; filename="' . Signing::fileName($signature) . '"');
+        \Cms\Http\Cache::noStore(true);
+        header('X-Robots-Tag: noindex');
+        echo $bytes;
+    }
+
+    public function agreement(array $vars = []): void
+    {
+        $rental    = $this->rental($vars);
+        $agreement = Agreement::find((int) ($vars['aid'] ?? 0));
+        if ($agreement === null || (int) $agreement['rental_id'] !== (int) $rental['id'] || ($bytes = Agreement::pdfBytes($agreement)) === null) {
+            Template::notFound();
+            return;
+        }
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: inline; filename="' . Agreement::fileName($agreement) . '"');
         \Cms\Http\Cache::noStore(true);
         header('X-Robots-Tag: noindex');
         echo $bytes;

@@ -166,6 +166,13 @@ ob_start();
                             <span class="kv-list__key">Email</span>
                             <span class="kv-list__val"><a class="link" href="mailto:<?= h((string) $booking['email']) ?>"><?= h((string) $booking['email']) ?></a></span>
                         </div>
+                        <?php // EVERYTHING OF THEIRS, as a rental's and an order's
+                              // screen open it: where what is kept about them is
+                              // downloaded or erased. ?>
+                        <div class="kv-list__row" data-booking-customer-page>
+                            <span class="kv-list__key">All of theirs</span>
+                            <span class="kv-list__val"><a class="link" href="<?= h(Url::admin('customers/' . \Cms\Commerce\Customers::key((string) $booking['email']))) ?>">Orders, rentals and bookings</a></span>
+                        </div>
                     <?php endif; ?>
                     <?php if ((string) $booking['phone'] !== ''): ?>
                         <div class="kv-list__row">

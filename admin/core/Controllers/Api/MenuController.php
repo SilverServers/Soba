@@ -147,10 +147,13 @@ class MenuController
         header('Content-Type: application/json; charset=utf-8');
         Cache::noStore();
 
-        // Only types whose entries have pages (`Registry::hasPages()`): one
-        // without has no archive to link to.
+        // Only types with an archive of their own (`Registry::hasArchive()`):
+        // one without has no archive to link to.
         $data = [];
         foreach (Registry::withPages() as $key => $ct) {
+            if (!Registry::hasArchive((string) $key)) {
+                continue;
+            }
             $publicSlug = (string) Registry::publicSlug((string) $key);
             $data[] = [
                 'key'   => $key,

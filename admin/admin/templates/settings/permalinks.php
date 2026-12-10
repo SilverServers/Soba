@@ -13,8 +13,8 @@ use Cms\Security\Csrf;
  * settings/general.php.
  *
  * ── WHY THERE IS NO "PERMALINK STRUCTURE" INPUT ─────────────────────────────
- * The routes are static. `www/index.php` registers `/{slug}` for a page and
- * `/{public_slug}/{slug}` for an entry, and `Page::findBySlug()` takes one slug.
+ * The routes are static. `www/index.php` registers `/{slug}` for a page, the
+ * same under each page above it, and `/{public_slug}/{slug}` for an entry.
  * A structure box would therefore accept `/blog/{year}/{slug}`, save it, report
  * success, and change nothing — a control whose only effect is the words beside
  * it, and worse, because this one would look like it had reconfigured the whole

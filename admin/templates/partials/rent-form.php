@@ -9,7 +9,8 @@ use Cms\Rentals\Item;
 
 /**
  * AN ITEM RENTED BY THE DAY, ON ITS PAGE (`templates/post.php`): its rates,
- * its deposit for each unit and how it is booked; and, but in a static copy,
+ * its deposit for each unit, what an hour over and a day late cost where it
+ * sets them, and how it is booked; and, but in a static copy,
  * which has no basket, the form that puts it in the basket for a span
  * (`POST /cart/rent`): a pickup day, a return day, and how many when it has
  * more than one unit, starting from the basket's own days. What the span comes
@@ -48,6 +49,20 @@ $words  = ['day' => 'A day', 'week' => 'A week', 'month' => 'Four weeks']; /* au
             <div class="rent__rate" data-rent-rate="deposit">
                 <dt>Deposit<?= $units > 1 ? ', each' : '' ?></dt><?php /* audit-ok: the name of the item's own deposit field */ ?>
                 <dd><?= $e(Money::format((int) $rentalItem['deposit'])) ?></dd>
+            </div>
+        <?php endif; ?>
+        <?php // WHAT IS CHARGED AT RETURN beyond the days, each where the item sets it (`Rentals\Charges`). ?>
+        <?php $extra = $rentalItem['extra'] ?? ['included' => null, 'hour' => null, 'late' => null]; ?>
+        <?php if ($extra['included'] !== null && $extra['hour'] !== null): ?>
+            <div class="rent__rate" data-rent-rate="hour">
+                <dt>Each hour over <?= $e(\Cms\Rentals\Agreement::hoursCount($extra['included'])) ?> a day</dt><?php /* audit-ok: the item's own included hours and extra-hour rate fields */ ?>
+                <dd><?= $e(Money::format((int) $extra['hour'])) ?></dd>
+            </div>
+        <?php endif; ?>
+        <?php if ($extra['late'] !== null): ?>
+            <div class="rent__rate" data-rent-rate="late">
+                <dt>A day late</dt><?php /* audit-ok: the name of the item's own late rate field */ ?>
+                <dd><?= $e(Money::format((int) $extra['late'])) ?></dd>
             </div>
         <?php endif; ?>
     </dl>

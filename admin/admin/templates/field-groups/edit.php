@@ -1059,6 +1059,25 @@ $renderSubRow = static function (
                                 And asked of the party on the Book form of each bookable type ticked here: text, a number, a choice or a tick box.
                             </p>
                         <?php endif; ?>
+                        <?php // A RENTABLE TYPE'S RENTALS are a place too (`Rentals\Questions`): the
+                              // group's fields are what the checkout and a staff rental ask the renter. ?>
+                        <?php if (\Cms\Rentals\Item::types() !== []): ?>
+                            <div class="check-list" data-rental-locations>
+                                <?php foreach (\Cms\Rentals\Item::types() as $rentableType): ?>
+                                    <?php $rentalsAt = \Cms\Rentals\Questions::location($rentableType); ?>
+                                    <label class="check-list__row">
+                                        <input type="checkbox" name="content_types[]"
+                                               value="<?= h($rentalsAt) ?>"
+                                               <?= in_array($rentalsAt, $targets, true) ? 'checked' : '' ?>>
+                                        <?= icon(Sidebar::iconFor('group-rentals'), 'icon icon--sm') ?>
+                                        <span>Rentals of <?= h((string) (\Cms\ContentType\Registry::get($rentableType)['label'] ?? $rentableType)) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                            <p class="form-help">
+                                And asked of the renter at the checkout, once for a rental of any of the types ticked here, and when staff add a rental: text, a number, a choice or a tick box.
+                            </p>
+                        <?php endif; ?>
                     </div>
 
                     <?php // BOTH PANES ARE SECTIONS OF THE SAME CARD. A second

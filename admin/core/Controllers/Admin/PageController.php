@@ -48,7 +48,8 @@ class PageController
         }
 
         $id = Page::create([
-            'parent_id'         => !empty($_POST['parent_id']) ? (int) $_POST['parent_id'] : null,
+            // One of the pages Parent offers, or none (`Page::parentFrom()`).
+            'parent_id'         => Page::parentFrom($_POST['parent_id'] ?? null, null, ''),
             'title'             => trim($_POST['title']),
             'slug'              => $slug,
             'content'           => $_POST['content'] ?? '',
@@ -120,8 +121,15 @@ class PageController
         $before   = self::state((int) $vars['id']);
         $revision = Revision::snapshot(Revision::TYPE_PAGE, (int) $vars['id'], $user['id']);
 
+        // WHERE THIS PAGE AND EVERY PAGE UNDER IT ARE, before the save: a new
+        // slug or a new parent moves all of them (`leaveRedirects()`).
+        $parentId = Page::parentFrom($_POST['parent_id'] ?? null, (int) $vars['id'], (string) $page['lang'],
+            !empty($page['parent_id']) ? (int) $page['parent_id'] : null);
+        $moving   = $slug !== (string) $page['slug'] || $parentId !== (!empty($page['parent_id']) ? (int) $page['parent_id'] : null);
+        $were     = $moving ? self::addresses((int) $vars['id']) : [];
+
         Page::update((int) $vars['id'], [
-            'parent_id'         => !empty($_POST['parent_id']) ? (int) $_POST['parent_id'] : null,
+            'parent_id'         => $parentId,
             'title'             => trim($_POST['title']),
             'slug'              => $slug,
             'content'           => $_POST['content'] ?? '',
@@ -143,13 +151,11 @@ class PageController
             Revision::prune(Revision::TYPE_PAGE, (int) $vars['id']);
         }
 
-        // A LIVE PAGE, RENAMED, LEAVES A 301 BEHIND IT — the rule entries and
+        // A LIVE PAGE THAT MOVES LEAVES A 301 BEHIND IT — the rule entries and
         // terms follow (Redirects::moved(), which refuses an address a route
-        // owns). `$page` is still the row as it was before the save. Under its
-        // language's prefix, for a translation (/fr/about → /fr/a-propos).
-        if ($slug !== (string) $page['slug'] && in_array((string) $page['status'], ['published', 'password', 'members'], true)) {
-            $in = (string) $page['lang'] !== '' ? '/' . $page['lang'] : '';
-            \Cms\SEO\Redirects::moved($in . '/' . $page['slug'], $in . '/' . $slug);
+        // owns). `$page` is still the row as it was before the save.
+        if ($moving) {
+            self::leaveRedirects($were, $page, $slug);
         }
 
         $page          = Page::find((int) $vars['id']);
@@ -284,6 +290,58 @@ class PageController
         Revision::deleteFor(Revision::TYPE_PAGE, (int) $vars['id']);
         header('Location: ' . ADMIN_URL . '/pages/trash');
         exit;
+    }
+
+    /**
+     * Where a page and each live page under it are: its id to what follows
+     * its language's prefix in its address (`Url::pageTrail()`). The page
+     * itself is named whatever its status.
+     *
+     * @return array<int, string>
+     */
+    private static function addresses(int $id): array
+    {
+        $out = [];
+        foreach ([$id, ...Page::below($id)] as $at) {
+            $row = Page::find($at);
+            if ($row !== null && ($at === $id || in_array((string) $row['status'], ['published', 'password', 'members'], true))) {
+                $out[$at] = \Cms\Helpers\Url::pageTrail($row);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * A 301 FROM EACH ADDRESS A SAVE MOVED, to where its page is now: the
+     * page's own when it was live, and that of each live page under it, which
+     * moves with it. Under its language's prefix, for a translation
+     * (/fr/about → /fr/a-propos). A page that was under another and is
+     * renamed leaves one more, from its old part alone: until it was renamed
+     * that part led to it from anywhere (`Public\PageController`), and a link
+     * written before pages were under their parents is that part.
+     *
+     * @param array<int, string>   $were  `addresses()` before the save
+     * @param array<string, mixed> $page  the row as it was before the save
+     */
+    private static function leaveRedirects(array $were, array $page, string $slug): void
+    {
+        $in   = (string) $page['lang'] !== '' ? '/' . $page['lang'] : '';
+        $own  = (int) $page['id'];
+        $live = in_array((string) $page['status'], ['published', 'password', 'members'], true);
+        foreach ($were as $at => $was) {
+            $row = Page::find($at);
+            if ($row === null || ($at === $own && !$live)) {
+                continue;
+            }
+            $now = \Cms\Helpers\Url::pageTrail($row);
+            if ($now !== $was) {
+                \Cms\SEO\Redirects::moved($in . '/' . $was, $in . '/' . $now);
+            }
+            if ($at === $own && $slug !== (string) $page['slug'] && $was !== (string) $page['slug']) {
+                \Cms\SEO\Redirects::moved($in . '/' . $page['slug'], $in . '/' . $now);
+            }
+        }
     }
 
     /**

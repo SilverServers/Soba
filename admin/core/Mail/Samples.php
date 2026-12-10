@@ -30,6 +30,9 @@ final class Samples
                 ['new address' => 'alex.new@example.com']),
             $key === 'course-open'            => \Cms\Members\Access::compose(self::person(), self::course()),
             str_starts_with($key, 'booking-') => \Cms\Bookings\BookingMail::compose($key, self::booking(), \Cms\Bookings\Reminders::settings()['review']),
+            $key === 'rental-delivery-fee'    => \Cms\Rentals\RentalMail::compose($key, ['delivery' => 1, 'delivery_address' => "123 Example Street\nExample City", 'delivery_fee' => 4500] + self::rental(), [], self::rentalLines()),
+            $key === 'rental-charges'         => \Cms\Rentals\RentalMail::compose($key, ['status' => 'returned', 'charges_status' => 'settled', 'deposit_kept' => 25000, 'charges_owed' => 9000,
+                'statement' => self::statement()] + self::rental(), [], self::rentalLines()),
             str_starts_with($key, 'rental-')  => \Cms\Rentals\RentalMail::compose($key, self::rental(), ['reason' => 'The dates asked for are booked.'], self::rentalLines()),
             default                           => throw new \InvalidArgumentException('No such email: ' . $key),
         };
@@ -115,6 +118,29 @@ final class Samples
         return ['id' => 1001, 'token' => str_repeat('0', 32), 'status' => 'confirmed', 'kind' => 'online', 'name' => self::NAME, 'email' => self::EMAIL,
             'pickup_on' => $day(1), 'return_on' => $day(4), 'delivery' => 0, 'deposit_total' => 25000, 'deposit_how' => 'hold',
             'deposit_kept' => 7500, 'deposit_reason' => 'A cracked guard, replaced.'];
+    }
+
+    /**
+     * The sample rental's charges at return, as a statement lists them: three
+     * hours over, a day late, its fuel waived and cleaning, the deposit kept
+     * whole and the rest owed.
+     *
+     * @return list<array{kind: string, label: string, value: string}>
+     */
+    private static function statement(): array
+    {
+        $m    = static fn (int $minor): string => \Cms\Commerce\Money::format($minor);
+        $unit = self::rentalLines()[0]['title'] . ' 1';
+
+        return [
+            ['kind' => 'hours', 'label' => $unit . ': 3 hours over the 8 included in 1 day, at ' . $m(6000) . ' an hour', 'value' => $m(18000)],
+            ['kind' => 'late', 'label' => $unit . ': 1 day late, at ' . $m(15000) . ' a day', 'value' => $m(15000)],
+            ['kind' => 'fuel', 'label' => $unit . ': fuel back at 1/2, out at Full', 'value' => 'Waived'],
+            ['kind' => 'fee', 'label' => 'Cleaning', 'value' => $m(1000)],
+            ['kind' => 'total', 'label' => 'Total', 'value' => $m(34000)],
+            ['kind' => 'kept', 'label' => 'Kept from your deposit of ' . $m(25000), 'value' => $m(25000)],
+            ['kind' => 'owed', 'label' => 'Owed', 'value' => $m(9000)],
+        ];
     }
 
     /** The sample rental's one line: the site's first item rented by the day when it has one. @return list<array<string, mixed>> */

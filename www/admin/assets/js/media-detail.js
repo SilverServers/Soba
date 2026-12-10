@@ -114,12 +114,19 @@
         // own glyph rather than a broken <img>, which is what an `<img>` with a
         // PDF in its src renders as.
         var prev = q('[data-md-preview]');
-        prev.innerHTML = '';
+        // Everything but the focal point's dot, which the template drew.
+        Array.prototype.slice.call(prev.children).forEach(function (child) {
+            if (!child.hasAttribute('data-md-focus')) { prev.removeChild(child); }
+        });
+        focus = current.is_image && current.focus ? { x: current.focus.x, y: current.focus.y } : null;
         if (current.is_image) {
             var img = doc.createElement('img');
-            img.src = current.url;
             img.alt = current.alt || '';
-            prev.appendChild(img);
+            // Pressed and dragged to set its focal point, never dragged away.
+            img.draggable = false;
+            img.addEventListener('load', drawFocus);
+            img.src = current.url;
+            prev.insertBefore(img, prev.firstChild);
         } else {
             var kind = el.querySelector('.media-card__kind');
             if (kind) { prev.appendChild(kind.cloneNode(true)); }
@@ -134,6 +141,11 @@
         if (altField) { altField.hidden = !current.is_image; }
         var alt = q('[data-md-alt]');
         if (alt) { alt.value = current.alt || ''; }
+
+        // A FOCAL POINT IS A PICTURE'S, as its alt text is.
+        var focusField = q('[data-md-focus-field]');
+        if (focusField) { focusField.hidden = !current.is_image; }
+        drawFocus();
 
         var folder = q('[data-md-folder]');
         if (folder) { folder.value = current.folder_id === null ? '' : String(current.folder_id); }
@@ -184,6 +196,101 @@
         var msg = q('[data-md-msg]');
         if (msg) { msg.hidden = true; }
     }
+
+    /* ── Its focal point ────────────────────────────────────────────────────
+       The part of a picture that stays in view when a frame cuts it to another
+       shape (migration 169), set on the picture itself: a press on it puts the
+       dot there, the dot is dragged, and with the dot focused the arrow keys
+       move it a step (ten with Shift). It is two whole percentages, across
+       from the left and down from the top; none set is the centre, which
+       Back to centre goes back to. Save changes saves it with everything
+       else. */
+    var focus    = null;    // the point as the panel has it: {x, y}, or null for none set
+    var dragging = false;
+
+    function sameFocus(a, b) {
+        return (!a && !b) || (!!a && !!b && a.x === b.x && a.y === b.y);
+    }
+
+    function clamp(n) { return Math.max(0, Math.min(100, Math.round(n))); }
+
+    /* The dot over its point, as the preview has sized the picture, and the
+       point in words beside its label. No dot until the picture has a size. */
+    function drawFocus() {
+        var dot   = q('[data-md-focus]');
+        var where = q('[data-md-focus-where]');
+        var back  = q('[data-md-focus-centre]');
+        var at    = focus || { x: 50, y: 50 };
+        var words = focus ? at.x + '% across, ' + at.y + '% down' : 'Centre';
+        if (where) { where.value = words; }
+        if (back)  { back.disabled = !focus; }
+        if (!dot) { return; }
+
+        var prev = q('[data-md-preview]');
+        var img  = prev.querySelector('img');
+        if (!current || !current.is_image || !img || !img.clientWidth || !img.clientHeight) {
+            dot.hidden = true;
+            return;
+        }
+        var box = img.getBoundingClientRect(), frame = prev.getBoundingClientRect();
+        dot.style.left = (box.left - frame.left - prev.clientLeft + box.width  * at.x / 100) + 'px';
+        dot.style.top  = (box.top  - frame.top  - prev.clientTop  + box.height * at.y / 100) + 'px';
+        dot.setAttribute('aria-label', 'Focal point: ' + (focus ? words : 'the centre') + '. The arrow keys move it.');
+        dot.hidden = false;
+    }
+
+    /* The point under the pointer, kept inside the picture. */
+    function focusAt(clientX, clientY) {
+        var img = q('[data-md-preview] img');
+        var box = img ? img.getBoundingClientRect() : null;
+        if (!box || !box.width || !box.height) { return; }
+        focus = {
+            x: clamp((clientX - box.left) / box.width  * 100),
+            y: clamp((clientY - box.top)  / box.height * 100)
+        };
+        drawFocus();
+    }
+
+    panel.addEventListener('pointerdown', function (e) {
+        if (!current || !current.is_image || e.button > 0) { return; }
+        var dot = e.target.closest('[data-md-focus]');
+        var img = dot ? null : e.target.closest('[data-md-preview] img');
+        if (!dot && !img) { return; }
+        e.preventDefault();
+        dragging = true;
+        try { (dot || img).setPointerCapture(e.pointerId); } catch (err) { /* a pointer already gone */ }
+        if (img) { focusAt(e.clientX, e.clientY); }
+        var handle = q('[data-md-focus]');
+        if (handle && !handle.hidden) { handle.focus(); }
+    });
+    panel.addEventListener('pointermove', function (e) {
+        if (dragging) { focusAt(e.clientX, e.clientY); }
+    });
+    ['pointerup', 'pointercancel'].forEach(function (type) {
+        panel.addEventListener(type, function () { dragging = false; });
+    });
+
+    // THE ARROW KEYS MOVE THE DOT while it has the focus, and go no further:
+    // on the document they step through the library.
+    panel.addEventListener('keydown', function (e) {
+        if (!e.target.closest('[data-md-focus]') || !current) { return; }
+        var by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+        if (!by) { return; }
+        e.preventDefault();
+        e.stopPropagation();
+        var at = focus || { x: 50, y: 50 }, step = e.shiftKey ? 10 : 1;
+        focus = { x: clamp(at.x + by[0] * step), y: clamp(at.y + by[1] * step) };
+        drawFocus();
+    });
+
+    panel.addEventListener('click', function (e) {
+        if (!e.target.closest('[data-md-focus-centre]')) { return; }
+        focus = null;
+        drawFocus();
+    });
+
+    // The preview is as large as the window allows: the dot follows the picture.
+    window.addEventListener('resize', function () { if (panel.open) { drawFocus(); } });
 
     /* ── Where it is used ───────────────────────────────────────────────────
        Asked as a file opens (`Media\Usage`, the media API's usage), the one
@@ -395,6 +502,14 @@
             if (!taken.validity.valid) { say('Date taken needs a date and a time, or nothing.', true); return; }
             body.append('taken_at', taken.value);
         }
+        // ITS FOCAL POINT IS SENT ONLY WHEN IT WAS MOVED: both numbers, or
+        // both empty for the centre again.
+        var point = focus ? { x: focus.x, y: focus.y } : null;
+        var moved = !!current.is_image && !sameFocus(point, current.focus || null);
+        if (moved) {
+            body.append('focus_x', point ? String(point.x) : '');
+            body.append('focus_y', point ? String(point.y) : '');
+        }
 
         btn.disabled = true;
         CMS.post('/api/v1/media/' + current.id + '/update', body)
@@ -413,6 +528,7 @@
                 current.visibility = vis ? vis.value : current.visibility;
                 if (added) { current.added = added.value; }
                 if (taken && current.is_image) { current.taken = taken.value; }
+                if (moved) { current.focus = point; }
                 if (data && data.url) { current.url = data.url; q('[data-md-url]').value = data.url; }
                 // RENAMED: the name it was given (a taken one gains -2), and the
                 // picture shown from its new address.
@@ -431,6 +547,8 @@
                     if (img) {
                         img.alt = current.alt || '';
                         if (img.getAttribute('src') !== current.url) { img.src = current.url; }
+                        // The tile is a frame too: cut about the point just saved.
+                        img.style.objectPosition = current.focus ? current.focus.x + '% ' + current.focus.y + '%' : '';
                     }
                 }
                 q('[data-md-name]').textContent = name;

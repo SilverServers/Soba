@@ -132,16 +132,21 @@ class PostController
         $contentType = Registry::get($this->postTypeKey);
         $publicSlug  = (string) Registry::publicSlug($this->postTypeKey);
         $ctLabel     = isset($contentType['label']) ? \Cms\Site\Words::typeLabel($contentType) : ucfirst($this->postTypeKey);
-        $meta        = Meta::getAll((int) $post['id']);
+        // As its type has them: a field the type leaves out is read as never set.
+        $meta        = \Cms\ContentType\ContentTypeSchema::kept((string) $post['post_type'], Meta::getAll((int) $post['id']));
         $seo         = Head::forEntry($post, $meta);
         $canonical   = $seo['canonical'];
         $seoDesc     = $seo['description'];
 
-        $breadcrumbItems = [
+        // THE MIDDLE CRUMB IS WHERE ITS TYPE'S ENTRIES ARE LISTED: the type's
+        // archive, or the page named in its place; a type with neither has
+        // none, and the trail goes from home to the entry (`Url::archiveOf()`).
+        $listedAt        = \Cms\Helpers\Url::archiveOf($this->postTypeKey);
+        $breadcrumbItems = array_values(array_filter([
             ['label' => \Cms\Site\Words::of('home'), 'url' => \Cms\Helpers\Url::home()],
-            ['label' => $ctLabel, 'url' => \Cms\Helpers\Url::archive($publicSlug)],
+            $listedAt !== null ? ['label' => $ctLabel, 'url' => $listedAt] : null,
             ['label' => $post['title'], 'url' => $canonical],
-        ];
+        ]));
         Breadcrumbs::set($breadcrumbItems);
 
         // ── EVERY ARCHETYPE THE TYPE CARRIES, NOT THE FIRST ONE MATCHED ──────

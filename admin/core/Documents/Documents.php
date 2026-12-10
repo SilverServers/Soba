@@ -15,7 +15,9 @@ use PDO;
  * characters of their hash, and each version's wording is kept for good, so
  * a copy signed last month still says what was signed then. The checkout
  * sends the versions it showed, and a signature for one that changed while the
- * page was open is refused: nobody signs wording they never saw.
+ * page was open is refused: nobody signs wording they never saw. A line of the
+ * wording can ask for the signer's initials there (`Marks`), and a mark is
+ * wording like any other.
  *
  * ── WHAT A DOCUMENT APPLIES TO (`applies`) ──────────────────────────────────
  * Every rental, some items, or the items filed under some terms:
@@ -69,6 +71,8 @@ final class Documents
             $errors['wording'] = 'A document needs its wording.';
         } elseif (mb_strlen($wording) > self::LONGEST) {
             $errors['wording'] = 'The wording is longer than ' . number_format(self::LONGEST) . ' characters.';
+        } elseif (($mark = Marks::problem($wording)) !== null) {
+            $errors['wording'] = $mark;
         }
         $applies = self::appliesFrom($in);
         if (!$applies['rentals'] && $applies['items'] === [] && $applies['terms'] === []) {

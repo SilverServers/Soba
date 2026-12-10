@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Cms\Ui;
 
+use Cms\Media\EmailLogo;
 use Cms\Models\Media;
 use Cms\Models\Option;
 
 /**
- * SETTINGS → BRANDING: the site's logo on the admin's top bar and on the pages
- * at the sign-in address, and the theme those sign-in pages wear.
+ * SETTINGS → BRANDING: the site's logo on the admin's top bar, on the pages at
+ * the sign-in address and at the top of every email, and the theme those
+ * sign-in pages wear.
  *
  * The logo comes in two versions, one for light backgrounds and one for dark.
  * Each place shows the version that reads on its own background: the top bar
@@ -64,11 +66,16 @@ final class Branding
 
     /**
      * The logo for a background, as an address, or '' when none is set: the
-     * version for that background, else the other one.
+     * version for that background, else the other one. A theme with logos of
+     * its own (Settings → Admin themes) uses them, else Branding's are used.
      */
-    public static function logoFor(bool $dark): string
+    public static function logoFor(bool $dark, ?string $theme = null): string
     {
-        $s     = self::settings();
+        $s = self::settings();
+        $t = $theme !== null ? Theme::get($theme) : [];
+        if ((int) ($t['logo'] ?? 0) > 0 || (int) ($t['logo_dark'] ?? 0) > 0) {
+            $s = ['logo_light' => (int) ($t['logo'] ?? 0), 'logo_dark' => (int) ($t['logo_dark'] ?? 0)];
+        }
         $first = $dark ? $s['logo_dark'] : $s['logo_light'];
         $other = $dark ? $s['logo_light'] : $s['logo_dark'];
         foreach ([$first, $other] as $id) {
@@ -80,10 +87,62 @@ final class Branding
         return '';
     }
 
-    /** The top bar's logo under a theme, or ''. */
+    /**
+     * THE LOGO AT THE TOP OF AN EMAIL, on a bar of that colour: the picture
+     * `logoFor()` chooses, as one every mail program shows (`Media\EmailLogo`),
+     * with the size it is shown at. Null with no logo set, and when there is
+     * no such picture of it, where the email prints the Site title instead.
+     *
+     * @return array{url: string, width: int, height: int}|null
+     */
+    public static function emailLogo(bool $dark): ?array
+    {
+        $id = self::chosen($dark);
+        if ($id === 0) {
+            return null;
+        }
+        $logo = EmailLogo::of((array) Media::find($id));
+
+        return $logo === null ? null : ['url' => BASE_URL . $logo['address'], 'width' => $logo['width'], 'height' => $logo['height']];
+    }
+
+    /**
+     * Whether a picture chosen as a logo can head an email: false for one no
+     * mail program is sure to show and this server can make no PNG of. True
+     * for no picture, and for one that cannot be a logo at all, which
+     * `pictureProblem()` says.
+     */
+    public static function mails(int $id): bool
+    {
+        return $id === 0 || self::pictureProblem($id) !== null || EmailLogo::of((array) Media::find($id)) !== null;
+    }
+
+    /** The picture Branding has for a background, as a media id, or 0: the version for it, else the other. */
+    private static function chosen(bool $dark): int
+    {
+        $s = self::settings();
+        foreach ($dark ? [$s['logo_dark'], $s['logo_light']] : [$s['logo_light'], $s['logo_dark']] as $id) {
+            if ($id > 0 && self::pictureProblem($id) === null) {
+                return $id;
+            }
+        }
+
+        return 0;
+    }
+
+    /** The top bar's logo under a theme, or '': none when the theme shows its name alone. */
     public static function barLogo(string $theme): string
     {
-        return self::logoFor(Theme::isDark(Theme::paint($theme)['nav']));
+        if ((Theme::get($theme)['logo_place'] ?? '') === 'name') {
+            return '';
+        }
+        return self::logoFor(Theme::isDark(Theme::paint($theme)['nav']), $theme);
+    }
+
+    /** Whether the top bar shows a theme's logo alone, without the Site title beside it. */
+    public static function barLogoAlone(string $theme): bool
+    {
+        return (Theme::get($theme)['logo_place'] ?? '') === 'logo';
     }
 
     /**
@@ -93,12 +152,19 @@ final class Branding
      */
     public static function signInBrand(): string
     {
-        $site = (string) \Cms\SEO\Head::globalTokens()['site_name'];
-        $logo = self::logoFor(Theme::isDark(Theme::paint(self::signInTheme())['page']));
-        $h    = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $site  = (string) \Cms\SEO\Head::globalTokens()['site_name'];
+        $theme = self::signInTheme();
+        $place = (string) (Theme::get($theme)['signin_place'] ?? 'logo');
+        $logo  = $place === 'name' ? '' : self::logoFor(Theme::isDark(Theme::paint($theme)['page']), $theme);
+        $h     = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
+        if ($logo === '') {
+            return '<div class="auth__brand">' . $h($site) . '</div>';
+        }
         return '<div class="auth__brand">'
-            . ($logo !== '' ? '<img class="auth__logo" src="' . $h($logo) . '" alt="' . $h($site) . '">' : $h($site))
+            . ($place === 'logo-and-name'
+                ? '<img class="auth__logo auth__logo--beside" src="' . $h($logo) . '" alt=""><span>' . $h($site) . '</span>'
+                : '<img class="auth__logo" src="' . $h($logo) . '" alt="' . $h($site) . '">')
             . '</div>';
     }
 

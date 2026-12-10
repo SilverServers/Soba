@@ -438,7 +438,8 @@ ob_start();
                         //    entries. The archive sits with the entries it
                         //    lists, which is where anybody looks for it.
                         foreach ($entryGroups as $group) {
-                            $rows = [[
+                            // A type with no archive of its own offers its entries alone.
+                            $rows = (string) $group['archive_url'] === '' ? [] : [[
                                 'title' => 'All ' . $group['label'],
                                 'kind'  => 'custom',
                                 'value' => (string) $group['archive_url'],
@@ -446,7 +447,7 @@ ob_start();
                             // …AND IN THE SECOND LANGUAGE, for its menus
                             // (`Site\Language`): the archive under its prefix.
                             $menuSecond = \Cms\Site\Language::prefix();
-                            if ($menuSecond !== '' && !empty($group['translates'])) {
+                            if ($rows !== [] && $menuSecond !== '' && !empty($group['translates'])) {
                                 $rows[] = [
                                     'title' => 'All ' . $group['label'],
                                     'kind'  => 'custom',

@@ -205,6 +205,27 @@ final class Order
     }
 
     /**
+     * An order's fees, each its own line of the order's own (`order_fees`,
+     * migration 174), in the order they were charged.
+     *
+     * @return list<array{id: int, label: string, amount: int, taxed: bool}>
+     */
+    public static function fees(int $orderId): array
+    {
+        if ($orderId <= 0) {
+            return [];
+        }
+        $stmt = Database::getInstance()->prepare(
+            'SELECT id, name, amount, taxed FROM order_fees WHERE order_id = :id ORDER BY position, id'
+        );
+        $stmt->execute([':id' => $orderId]);
+
+        return array_map(static fn (array $r): array => [
+            'id' => (int) $r['id'], 'label' => (string) $r['name'], 'amount' => (int) $r['amount'], 'taxed' => (bool) $r['taxed'],
+        ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    /**
      * An order's tax lines, in the order they were charged.
      *
      * @return list<array{label: string, rate: int, amount: int}>
@@ -240,7 +261,9 @@ final class Order
      * later — a phone order typed by the owner, an import — without this method
      * learning about `$_SESSION`.
      *
-     * @param array<string, mixed> $fields  customer + totals, keys matching columns
+     * @param array<string, mixed> $fields  customer + totals, keys matching columns,
+     *                                      and `fees`, each fee's label, amount and
+     *                                      whether it is taxed (`Rentals\Fees`)
      * @param list<array{post_id: ?int, name: string, sku: string,
      *                   quantity: int, unit_price: int}> $lines
      * @return array{id: int, key: string}
@@ -278,7 +301,8 @@ final class Order
             (int) ($fields['shipping_total'] ?? 0),
             (int) ($fields['discount_total'] ?? 0),
             '',
-            $place
+            $place,
+            is_array($fields['fees'] ?? null) ? $fields['fees'] : []
         );
         $shipping = $totals['shipping'];
         $tax      = $totals['tax'];
@@ -296,6 +320,7 @@ final class Order
             'currency'             => Money::currency(),
             'subtotal'             => $subtotal,
             'shipping_total'       => $shipping,
+            'fee_total'            => $totals['fee'],
             'shipping_method'      => (string) ($fields['shipping_method'] ?? ''),
             'shipping_method_title' => mb_substr((string) ($fields['shipping_method_title'] ?? ''), 0, 255),
             'tax_total'            => $tax,
@@ -403,6 +428,21 @@ final class Order
                     ':label'    => (string) $taxLine['label'],
                     ':rate'     => (int) $taxLine['rate'],
                     ':amount'   => (int) $taxLine['amount'],
+                    ':position' => $i,
+                ]);
+            }
+
+            // EACH FEE ON ITS OWN LINE, named as it was charged.
+            $feeStmt = $db->prepare(
+                'INSERT INTO order_fees (order_id, name, amount, taxed, position)
+                 VALUES (:order_id, :name, :amount, :taxed, :position)'
+            );
+            foreach ($totals['fees'] as $i => $fee) {
+                $feeStmt->execute([
+                    ':order_id' => $orderId,
+                    ':name'     => mb_substr($fee['label'], 0, 190),
+                    ':amount'   => $fee['amount'],
+                    ':taxed'    => $fee['taxed'] ? 1 : 0,
                     ':position' => $i,
                 ]);
             }

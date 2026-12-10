@@ -231,7 +231,7 @@ final class Business
     private static function pageUrl(int $id): string
     {
         try {
-            $stmt = Database::getInstance()->prepare("SELECT slug, lang FROM pages WHERE id = ? AND status = 'published'");
+            $stmt = Database::getInstance()->prepare("SELECT id, parent_id, slug, lang FROM pages WHERE id = ? AND status = 'published'");
             $stmt->execute([$id]);
             $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         } catch (\Throwable) {

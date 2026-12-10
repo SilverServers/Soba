@@ -93,11 +93,18 @@ $navRow = function (array $it, int $depth = 0) use (&$navRow): void {
     <?php // The brand IS the dashboard link. A separate "Dashboard" item would
           // spend a slot in the drop cascade on the one destination every admin
           // already knows how to reach. ?>
-    <a class="nav-top__brand" href="<?= h(Url::admin()) ?>">
-        <?php // The site's logo (Settings → Branding), in the version for this
-              // bar's colour under the viewer's theme, and its Site title. ?>
-        <?php if (($barLogo = \Cms\Ui\Branding::barLogo(\Cms\Ui\Theme::resolve($user ?? null))) !== ''): ?>
+    <?php $barTheme = \Cms\Ui\Theme::resolve($user ?? null); ?>
+    <?php $barLogo = \Cms\Ui\Branding::barLogo($barTheme); ?>
+    <a class="nav-top__brand<?= $barLogo !== '' && \Cms\Ui\Branding::barLogoAlone($barTheme) ? ' nav-top__brand--mark-only' : '' ?>" href="<?= h(Url::admin()) ?>">
+        <?php // The site's logo (the theme's own, else Settings → Branding's),
+              // in the version for this bar's colour, and its Site title, as
+              // the theme places them. ?>
+        <?php if ($barLogo !== ''): ?>
             <img class="nav-top__brand-mark" src="<?= h($barLogo) ?>" alt="">
+        <?php else: ?>
+            <?php // WITH NO LOGO, A HOUSE in the name's place at a phone's
+                  // width (admin.css §2), the Site title kept for a screen reader. ?>
+            <?= icon('house', 'nav-top__brand-home icon icon--lg') ?>
         <?php endif; ?>
         <span><?= h((string) \Cms\SEO\Head::globalTokens()['site_name']) ?></span>
         <?php if ($env !== ''): ?>

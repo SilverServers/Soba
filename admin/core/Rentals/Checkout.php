@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Cms\Rentals;
 
+use Cms\Bookings\BookForm;
 use Cms\Commerce\PaymentMethods;
 use Cms\Commerce\Stripe;
 use Cms\Documents\Documents;
+use Cms\Documents\Marks;
 use Cms\Documents\Signing;
 
 /**
@@ -60,8 +62,52 @@ final class Checkout
     }
 
     /**
+     * The questions the basket's rentals ask (`Questions`), once each.
+     *
+     * @param list<array<string, mixed>> $items
+     * @return list<array<string, mixed>>
+     */
+    public static function questions(array $items): array
+    {
+        return Questions::fields(Questions::typesIn($items));
+    }
+
+    /**
+     * The renter's answers to them, read and checked (`Bookings\BookForm::read()`).
+     *
+     * @param list<array<string, mixed>> $items
+     * @param array<string, string>      $form `Commerce\Checkout::readForm()`
+     * @return array{answers: array<string, array{label: string, value: string}>, typed: array<string, string>, errors: array<string, string>}
+     */
+    public static function answers(array $items, array $form): array
+    {
+        $posted = json_decode((string) ($form['rental_answers'] ?? ''), true);
+
+        return BookForm::read(self::questions($items), is_array($posted) ? $posted : [], 'rent');
+    }
+
+    /**
+     * The day the basket's rentals are picked up: the first of its lines'.
+     *
+     * @param list<array<string, mixed>> $items
+     */
+    public static function pickupDay(array $items): ?string
+    {
+        $days = [];
+        foreach ($items as $line) {
+            if (isset($line['rental'])) {
+                $days[] = (string) $line['rental']['pickup'];
+            }
+        }
+
+        return $days === [] ? null : min($days);
+    }
+
+    /**
      * What is missing from a rental checkout, by field: each document signed,
-     * the terms agreed, a delivery's address.
+     * the terms agreed, a delivery's address, the answers to the rental's
+     * questions, and for a pickup its time and where it will be used, when
+     * Settings → Rentals asks them.
      *
      * @param list<array<string, mixed>> $items
      * @param array<string, string>      $form `Commerce\Checkout::readForm()`
@@ -74,8 +120,12 @@ final class Checkout
             $in   = self::signed($doc);
             $name = trim((string) ($in['name'] ?? ''));
             $why  = null;
+            $marks = Marks::read((string) $doc['wording'], is_array($in['initials'] ?? null) ? $in['initials'] : []);
             if ((string) ($in['version'] ?? '') !== (string) $doc['version']) {
                 $errors['doc_' . $doc['id']] = $doc['title'] . ' changed while the page was open: read it again and sign it.';
+            } elseif ($marks['error'] !== null) {
+                // Beside the mark it names, as a field's own message is.
+                $errors['doc_' . $doc['id'] . '_mark_' . $marks['mark']] = $marks['error'];
             } elseif ($name === '') {
                 $errors['doc_' . $doc['id']] = 'Type your full name to sign ' . $doc['title'] . '.';
             } elseif (Signing::admit((string) ($in['signature'] ?? ''), $why) === null) {
@@ -92,6 +142,23 @@ final class Checkout
                 $errors['rental_delivery'] = 'Delivery is not offered: choose pickup.';
             } elseif (trim((string) ($form['rental_delivery_address'] ?? '')) === '') {
                 $errors['rental_delivery_address'] = 'Give the address to deliver to.';
+            }
+        }
+        foreach (self::answers($items, $form)['errors'] as $key => $problem) {
+            $errors['answer_' . $key] = $problem;
+        }
+        // A PICKUP'S TIME AND WHERE IT WILL BE USED; a delivery's are staff's
+        // to arrange, and its address is where.
+        if (($form['rental_delivery'] ?? '') !== '1') {
+            $day  = self::pickupDay($items);
+            $time = trim((string) ($form['rental_pickup_time'] ?? ''));
+            if (Settings::asksTime() && $time === '') {
+                $errors['rental_pickup_time'] = 'Give the time you will pick up.';
+            } elseif (Settings::asksTime() && $day !== null && ($problem = Availability::pickupTimeProblem($day, $time)) !== null) {
+                $errors['rental_pickup_time'] = $problem;
+            }
+            if (Settings::asksJobsite() && trim((string) ($form['rental_jobsite'] ?? '')) === '') {
+                $errors['rental_jobsite'] = 'Say where it will be used.';
             }
         }
 
@@ -112,10 +179,13 @@ final class Checkout
             try {
                 $covers = Counter::covers((int) $rental['id']);
                 foreach (Documents::unsignedFor((int) $rental['id']) as $doc) {
-                    $in  = self::signed($doc);
-                    $png = Signing::admit((string) ($in['signature'] ?? ''));
-                    if ($png !== null && trim((string) ($in['name'] ?? '')) !== '' && !empty($in['agree']) && (string) ($in['version'] ?? '') === (string) $doc['version']) {
-                        Signing::sign($doc, (int) $rental['id'], null, trim((string) $in['name']), $png, $ip, 'checkout', null, $covers, 'Rental #' . (int) $rental['id']);
+                    $in    = self::signed($doc);
+                    $png   = Signing::admit((string) ($in['signature'] ?? ''));
+                    $marks = Marks::read((string) $doc['wording'], is_array($in['initials'] ?? null) ? $in['initials'] : []);
+                    if ($png !== null && $marks['error'] === null && trim((string) ($in['name'] ?? '')) !== '' && !empty($in['agree'])
+                        && (string) ($in['version'] ?? '') === (string) $doc['version']) {
+                        Signing::sign($doc, (int) $rental['id'], null, trim((string) $in['name']), $png, $ip, 'checkout', null, $covers,
+                            'Rental #' . (int) $rental['id'], $marks['marks']);
                     }
                 }
                 if ((string) $rental['status'] === 'requested') {
@@ -136,7 +206,8 @@ final class Checkout
      *
      *   id, status (`Rental::STATUSES`), status_words, request (a reservation
      *   request), pickup, return, pickup_words, return_words, delivery,
-     *   next (list of sentences), documents (list of title and url), url
+     *   next (list of sentences), details (`Questions::details()`, the time
+     *   being in next), documents (list of title and url), url
      *
      * @param array<string, mixed> $order
      * @return list<array<string, mixed>>
@@ -162,6 +233,8 @@ final class Checkout
                 'pickup_words' => Basket::dayWords((string) $rental['pickup_on']),
                 'return_words' => Basket::dayWords((string) $rental['return_on']),
                 'delivery'     => !empty($rental['delivery']),
+                // WHAT THE RENTER TOLD US (`Questions::details()`), the time being in `next`.
+                'details'      => Questions::details($rental, false),
                 'next'         => in_array((string) $rental['status'], ['declined', 'cancelled'], true)
                     ? ['This rental was ' . strtolower(Rental::STATUSES[(string) $rental['status']]) . '.'] : $next,
                 'documents'    => array_map(static fn (array $s): array => ['title' => (string) $s['title'], 'url' => $page . '/documents/' . (int) $s['id']],

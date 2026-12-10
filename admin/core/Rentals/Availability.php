@@ -242,6 +242,54 @@ final class Availability
         return $at !== false && ($week[strtolower($at->format('l'))] ?? null) !== null;
     }
 
+    /**
+     * THE HOURS A PICKUP'S TIME KEEPS TO on a day: the opening and closing
+     * Business details gives that weekday. Null when any time will do: a day
+     * open by appointment, a day with no hours (a pickup then when Settings →
+     * Rentals takes any day), or no hours set at all.
+     *
+     * @return array{opens: string, closes: string}|null each 'HH:MM'
+     */
+    public static function hoursOn(string $day): ?array
+    {
+        $at   = \DateTimeImmutable::createFromFormat('!Y-m-d', $day);
+        $span = $at !== false ? (((array) (Business::get()['hours']['week'] ?? []))[strtolower($at->format('l'))] ?? null) : null;
+
+        return is_array($span) && empty($span['appointment']) && (string) ($span['opens'] ?? '') !== '' && (string) ($span['closes'] ?? '') !== ''
+            ? ['opens' => substr((string) $span['opens'], 0, 5), 'closes' => substr((string) $span['closes'], 0, 5)]
+            : null;
+    }
+
+    /**
+     * What is wrong with a pickup's time on its day, or null: a time of day,
+     * from the day's opening to its closing (`hoursOn()`); midnight closes the
+     * day it opened.
+     */
+    public static function pickupTimeProblem(string $day, string $typed): ?string
+    {
+        $time = \Cms\Bookings\Schedule::time($typed);
+        if ($time === null) {
+            return 'Give the time you will pick up.';
+        }
+        $hours = self::hoursOn($day);
+        if ($hours !== null) {
+            $at     = substr($time, 0, 5);
+            $closes = $hours['closes'] === '00:00' ? '24:00' : $hours['closes'];
+            if (strcmp($at, $hours['opens']) < 0 || strcmp($at, $closes) > 0) {
+                return 'We are open from ' . self::timeName($hours['opens']) . ' to ' . self::timeName($hours['closes'])
+                    . ' on ' . self::dayName($day) . ': choose a time then.';
+            }
+        }
+
+        return null;
+    }
+
+    /** A time of day as the site writes times (Settings → General). */
+    public static function timeName(string $time): string
+    {
+        return \Cms\Bookings\Schedule::timeName($time);
+    }
+
     /** The weekdays the business keeps closed, for a span with closed days free (`Pricing::days()`). @return list<string> */
     public static function closedDays(): array
     {

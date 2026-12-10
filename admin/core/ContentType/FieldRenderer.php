@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms\ContentType;
 
+use Cms\Helpers\Words;
 use Cms\Html\Sanitizer;
 use Cms\Ui\FieldWidth;
 use Cms\Ui\Icons;
@@ -1045,7 +1046,7 @@ class FieldRenderer
         string $inputName,
         bool $empty
     ): string {
-        $article = preg_match('/^[aeiou]/i', $termLabel) ? 'an' : 'a';
+        $article = Words::a($termLabel);
         $tax     = \Cms\ContentType\TaxonomyRegistry::get($taxKey) ?? [];
         // THE REGISTRY'S PLURAL, not the singular with an "s" on it — which
         // would print "No categorys yet" under every empty category list.

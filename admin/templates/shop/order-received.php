@@ -187,6 +187,14 @@ $address = static function (array $order, string $prefix) use ($currency): void 
                     <li><?= htmlspecialchars((string) $step) ?></li>
                 <?php endforeach; ?>
             </ol>
+            <?php if (($rental['details'] ?? []) !== []): ?>
+                <dl class="booking__facts" data-order-rental-details>
+                    <?php foreach ($rental['details'] as $detail): ?>
+                        <dt><?= htmlspecialchars((string) $detail['label']) ?></dt>
+                        <dd><?= nl2br(htmlspecialchars((string) $detail['value'])) ?></dd>
+                    <?php endforeach; ?>
+                </dl>
+            <?php endif; ?>
             <?php if ($rental['documents'] !== []): ?>
                 <p class="shop-field__label">Your signed copies</p><?php /* audit-ok: a label over the list it names */ ?>
                 <ul class="rent-docs" data-order-rental-documents>
@@ -240,8 +248,8 @@ $address = static function (array $order, string $prefix) use ($currency): void 
         <?php endif; ?>
     </section>
 
-    <?php // WHOSE RECEIPT IT IS: the business's name, address and GST/HST
-          // number, as Settings → Shop keeps them (`Commerce\Business`). ?>
+    <?php // WHOSE RECEIPT IT IS: the business's name, address and each tax
+          // registration number, as Settings → Shop keeps them (`Commerce\Business`). ?>
     <?php $business = \Cms\Commerce\Business::lines(); ?>
     <?php if ($business !== []): ?>
         <p class="shop-business u-text-muted u-text-sm" data-business><?= implode('<br>', array_map('htmlspecialchars', $business)) ?></p>

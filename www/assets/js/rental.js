@@ -16,8 +16,10 @@
    before the pickup.
 
    At the checkout (`shop/checkout.php`), the delivery's address and notes are
-   hidden while pickup is chosen; without this file they show, and the server
-   reads them only for a delivery.
+   hidden while pickup is chosen, and a pickup's time and where it will be used
+   while delivery is; without this file they all show, and the server reads
+   each only for the one it belongs to. Same as my address copies the street
+   address typed above into where it will be used.
 
    It decides nothing. The basket and the checkout ask the server again. */
 (function () {
@@ -78,18 +80,42 @@
         ask();
     }
 
-    // THE DELIVERY'S FIELDS, shown only when delivery is chosen.
+    // THE DELIVERY'S FIELDS, shown only when delivery is chosen, and a
+    // pickup's only when it is not.
     function delivery(choice) {
         var fields = doc.querySelector('[data-rental-delivery-fields]');
-        if (!fields) { return; }
+        var pickup = doc.querySelector('[data-rental-pickup-fields]');
         function show() {
             var picked = choice.querySelector('input[name="rental_delivery"]:checked');
-            fields.hidden = !picked || picked.value !== '1';
+            var deliver = !!picked && picked.value === '1';
+            if (fields) { fields.hidden = !deliver; }
+            if (pickup) { pickup.hidden = deliver; }
         }
         choice.addEventListener('change', show);
         show();
     }
 
+    // SAME AS MY ADDRESS: the street address typed above, a line each.
+    function same(button) {
+        var form = button.form;
+        var box = doc.getElementById('co-rental_jobsite');
+        if (!form || !box) { return; }
+        function value(name) {
+            var el = form.elements[name];
+            return el && !el.disabled && el.offsetParent !== null ? String(el.value).trim() : '';
+        }
+        button.hidden = false;
+        button.addEventListener('click', function () {
+            var town = [value('billing_city'), value('billing_region') || value('billing_region_text'), value('billing_post')]
+                .filter(function (part) { return part !== ''; }).join(' ');
+            box.value = [value('billing_line1'), value('billing_line2'), town]
+                .filter(function (line) { return line !== ''; }).join('\n');
+            box.dispatchEvent(new Event('input', {bubbles: true}));
+            box.focus();
+        });
+    }
+
     each(doc.querySelectorAll('[data-rent]'), wire);
     each(doc.querySelectorAll('[data-rental-delivery]'), delivery);
+    each(doc.querySelectorAll('[data-rental-jobsite-same]'), same);
 }());

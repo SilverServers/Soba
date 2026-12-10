@@ -267,12 +267,22 @@ ob_start();
                                             <p class="form-help">Up to <?= h(Money::format($refundLeft['shipping'], $currency)) ?>, before its tax.</p>
                                         </div>
                                     <?php endif; ?>
+                                    <?php foreach (\Cms\Commerce\Totals::ofOrder($order)['fees'] as $fee): ?>
+                                        <?php $feeLeft = (int) ($refundLeft['fees'][(int) $fee['id']] ?? 0); if ($feeLeft <= 0) { continue; } ?>
+                                        <div class="field" data-refund-fee="<?= (int) $fee['id'] ?>">
+                                            <label class="label" for="refund-fee-<?= (int) $fee['id'] ?>"><?= h($fee['label']) ?> to refund</label>
+                                            <input class="input" type="text" id="refund-fee-<?= (int) $fee['id'] ?>" name="refund_fee[<?= (int) $fee['id'] ?>]"
+                                                   inputmode="decimal" autocomplete="off" placeholder="0.00"
+                                                   value="<?= h((string) ($typed['refund_fee'][(int) $fee['id']] ?? '')) ?>">
+                                            <p class="form-help">Up to <?= h(Money::format($feeLeft, $currency)) ?><?= $fee['taxed'] ? ', before its tax' : '' ?>.</p>
+                                        </div>
+                                    <?php endforeach; ?>
                                     <div class="field">
                                         <label class="label" for="refund-amount">Amount</label>
                                         <input class="input" type="text" id="refund-amount" name="refund_amount"
                                                inputmode="decimal" autocomplete="off"
                                                value="<?= h((string) ($typed['refund_amount'] ?? '')) ?>">
-                                        <p class="form-help">Blank refunds what the items and delivery come to, with their tax; up to <?= h(Money::format($refundLeft['amount'], $currency)) ?>.</p>
+                                        <p class="form-help">Blank refunds what the items, delivery and fees come to, with their tax; up to <?= h(Money::format($refundLeft['amount'], $currency)) ?>.</p>
                                     </div>
                                 </div>
 

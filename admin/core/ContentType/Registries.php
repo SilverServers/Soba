@@ -51,6 +51,10 @@ final class Registries
                     // Registry::firstPageExtra().
                     'per_page'         => isset($dbPt['per_page']) ? (int) $dbPt['per_page'] : null,
                     'first_page_extra' => (int) ($dbPt['first_page_extra'] ?? 0),
+                    // Migration 170: where its entries are listed when not in
+                    // an archive of its own. NULL is its own archive, '' none,
+                    // else the address of the page used in its place.
+                    'archive'          => $dbPt['archive_at'] ?? true,
                     // Migration 130: its entry list's columns and its order when
                     // nobody has chosen (`ListColumns`). NULL is the type's own.
                     'list_columns'     => isset($dbPt['list_columns']) ? json_decode((string) $dbPt['list_columns'], true) : null,

@@ -10,46 +10,43 @@ use PDO;
 
 /**
  * THE RENTALS AS STAFF RUN THEM, DAY BY DAY (Rentals → Calendar, the day
- * sheet, the dashboard): each unit across days, booked, out, due back,
- * overdue or out of service; a day's pickups and returns; what is overdue; and
- * what waits on staff.
+ * sheet, the dashboard): each item and its units across days, each rental a
+ * bar across the days it holds a unit; a day's pickups and returns; what is
+ * overdue; and what waits on staff.
  */
 final class Board
 {
-    /** What a unit is on a day, by the word the calendar marks it with. */
-    public const MARKS = [
-        'booked'   => 'Booked',
-        'out'      => 'Out',
-        'due'      => 'Due back',
-        'overdue'  => 'Overdue',
-        'service'  => 'Out of service',
-    ];
-
     /**
-     * EACH MARK AS A STATUS CHIP (`.status`, the order chip's component): its
-     * glyph, and its tone, the accent's for a unit out or due back today and
-     * none for the rest, so the glyph says overdue as it says every state.
+     * EACH SHAPE A BAR ON THE CALENDAR TAKES, by its kind: its glyph and its
+     * name, as the key above the calendar draws them.
      *
      * @var array<string, array{0: string, 1: string}>
      */
-    public const LOOKS = [
-        'booked'  => ['calendar', ''],
-        'out'     => ['arrow-right-arrow-left', 'status--active'],
-        'due'     => ['arrow-rotate-left', 'status--active'],
-        'overdue' => ['triangle-exclamation', ''],
-        'service' => ['power-off', 'status--archived'],
+    public const SHAPES = [
+        'requested' => ['hourglass', 'Asked for'],
+        'booked'    => ['calendar', 'Booked'],
+        'out'       => ['arrow-right-arrow-left', 'Out'],
+        'due'       => ['arrow-rotate-left', 'Due back today'],
+        'late'      => ['triangle-exclamation', 'Overdue'],
+        'service'   => ['power-off', 'Out of service'],
     ];
-
     /**
-     * EACH UNIT ACROSS `$days` DAYS FROM `$from`: its item, its number, and
-     * for each day what it is then and the rental that makes it so.
+     * THE CALENDAR AS A COUNTER PLANS ON IT: `$days` days from `$from`, each
+     * item with its units under it, and on a unit's row each rental as one bar
+     * across the days it holds the unit, and each span out of service as one.
      *
-     * @return array{days: list<string>, units: list<array{item: string, item_id: int, unit_id: int, number: string,
-     *               cells: array<string, array{mark: string, rental: ?int}>}>}
+     * A bar is a `kind` (requested, booked, out, due, late, service), where it
+     * starts among the days (`at`, 0 first), how many days it covers, whether
+     * it began before the first day shown or goes on past the last, and for a
+     * rental the rental's row. A rental out past its return day is two bars:
+     * its days, as out, and the days since as late. On each day the item's row
+     * counts its units free. A day the business does not open is closed.
+     *
+     * @return array<string, mixed>
      */
-    public static function calendar(string $from, int $days): array
+    public static function timeline(string $from, int $days, int $itemId = 0, string $find = ''): array
     {
-        $days  = max(1, min(62, $days));
+        $days  = max(7, min(28, $days));
         $list  = [];
         for ($i = 0; $i < $days; $i++) {
             $list[] = Availability::plusDays($from, $i);
@@ -57,62 +54,162 @@ final class Board
         $last  = end($list);
         $today = Dates::today();
         $pdo   = Database::getInstance();
-        $units = $pdo->query(
-            "SELECT u.id, u.number, u.post_id, p.title FROM rental_units u JOIN posts p ON p.id = u.post_id
-             WHERE u.retired_at IS NULL AND p.status <> 'trash' ORDER BY p.title, p.id, u.position, u.id"
-        )->fetchAll(PDO::FETCH_ASSOC);
+        $index = array_flip($list);
 
-        $rows = [];
-        foreach ($units as $u) {
-            $rows[(int) $u['id']] = ['item' => (string) $u['title'], 'item_id' => (int) $u['post_id'], 'unit_id' => (int) $u['id'],
-                'number' => (string) $u['number'], 'cells' => array_fill_keys($list, ['mark' => '', 'rental' => null])];
+        $where  = "u.retired_at IS NULL AND p.status <> 'trash'";
+        $params = [];
+        if ($itemId > 0) {
+            $where   .= ' AND p.id = ?';
+            $params[] = $itemId;
+        }
+        $stmt = $pdo->prepare("SELECT u.id, u.number, u.post_id, p.title, p.post_type FROM rental_units u JOIN posts p ON p.id = u.post_id
+                               WHERE $where ORDER BY p.title, p.id, u.position, u.id");
+        $stmt->execute($params);
+        $items = [];
+        $units = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $u) {
+            $post = (int) $u['post_id'];
+            $items[$post] ??= ['id' => $post, 'title' => (string) $u['title'], 'type' => (string) $u['post_type'], 'units' => [], 'free' => []];
+            $units[(int) $u['id']] = $post;
+            $items[$post]['units'][(int) $u['id']] = ['id' => (int) $u['id'], 'number' => (string) $u['number'], 'bars' => [], 'taken' => []];
         }
 
-        // RENTALS that take a unit on a day of the span: confirmed or asked for
-        // booked; out, its return day due and each day after it overdue.
+        $bar = static function (string $kind, string $a, string $z, ?array $rental, string $reason = '') use ($list, $index, $from, $last): ?array {
+            if ($z < $from || $a > $last) {
+                return null;
+            }
+            $start = $a < $from ? $from : $a;
+            $end   = $z > $last ? $last : $z;
+
+            return ['kind' => $kind, 'at' => $index[$start], 'days' => $index[$end] - $index[$start] + 1,
+                    'before' => $a < $from, 'after' => $z > $last, 'from' => $a, 'to' => $z, 'rental' => $rental, 'reason' => $reason];
+        };
+
         $stmt = $pdo->prepare(
-            "SELECT lu.unit_id, l.pickup_on, l.return_on, lu.out_at, lu.back_at, r.id AS rental, r.status
-             FROM rental_line_units lu JOIN rental_lines l ON l.id = lu.line_id JOIN rentals r ON r.id = l.rental_id
-             WHERE r.status IN ('requested', 'confirmed', 'out', 'pending') AND (r.status <> 'pending' OR r.held_until > UTC_TIMESTAMP())
-               AND l.pickup_on <= ? AND (l.return_on >= ? OR (r.status = 'out' AND lu.back_at IS NULL))"
+            "SELECT lu.unit_id, l.pickup_on, l.return_on, lu.out_at, lu.back_at, l.title AS line, r.*
+               FROM rental_line_units lu JOIN rental_lines l ON l.id = lu.line_id JOIN rentals r ON r.id = l.rental_id
+              WHERE r.status IN ('requested', 'confirmed', 'out', 'pending') AND (r.status <> 'pending' OR r.held_until > UTC_TIMESTAMP())
+                AND l.pickup_on <= ? AND (l.return_on >= ? OR (r.status = 'out' AND lu.back_at IS NULL))"
         );
         $stmt->execute([$last, $from]);
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $who  = [];
+        foreach ($rows as $r) {
+            $who[(int) $r['id']][(string) $r['line']][] = (string) ($items[$units[(int) $r['unit_id']] ?? 0]['units'][(int) $r['unit_id']]['number'] ?? '');
+        }
+        foreach ($rows as $r) {
             $unit = (int) $r['unit_id'];
-            if (!isset($rows[$unit])) {
+            if (!isset($units[$unit])) {
                 continue;
             }
+            $r['units'] = $who[(int) $r['id']] ?? [];
+            // A SEARCH CHOOSES THE BARS, never what is free: a unit is taken by every rental, found or not.
+            $shown = $find === '' || self::found($r, $find);
             $out  = $r['status'] === 'out' && $r['out_at'] !== null && $r['back_at'] === null;
+            $kind = match (true) {
+                $out && (string) $r['return_on'] === $today => 'due',
+                $out                                       => 'out',
+                $r['status'] === 'requested'               => 'requested',
+                default                                    => 'booked',
+            };
+            // HOW FAR THROUGH IT IS, for a rental out: its days gone by over all of them.
+            $span = max(1, (int) ((new \DateTimeImmutable((string) $r['return_on']))->diff(new \DateTimeImmutable((string) $r['pickup_on']))->days) + 1);
+            $gone = $out ? min($span, max(0, (int) ((new \DateTimeImmutable($today))->diff(new \DateTimeImmutable((string) $r['pickup_on']))->days) + 1)) : 0;
+            $r['done'] = (int) round(100 * $gone / $span);
+            $r['day_of'] = [$gone, $span];
+            $post = $units[$unit];
+            if ($shown && ($b = $bar($kind, (string) $r['pickup_on'], (string) $r['return_on'], $r)) !== null) {
+                // ITS LINE RUNS THROUGH TODAY across the days in view: all of a bar that ended before them, none of one after.
+                $through = $today < $from ? -1 : ($today > $last ? PHP_INT_MAX : $index[$today]);
+                $b['done'] = (int) round(100 * max(0, min($b['days'], $through - $b['at'] + 1)) / $b['days']);
+                $items[$post]['units'][$unit]['bars'][] = $b;
+            }
+            if ($shown && $out && (string) $r['return_on'] < $today
+                && ($b = $bar('late', Availability::plusDays((string) $r['return_on'], 1), $today, $r)) !== null) {
+                $items[$post]['units'][$unit]['bars'][] = $b;
+            }
+            $through = $out && (string) $r['return_on'] < $today ? $today : (string) $r['return_on'];
             foreach ($list as $day) {
-                $mark = '';
-                if ($day >= $r['pickup_on'] && $day <= $r['return_on']) {
-                    $mark = $out ? ($day === $r['return_on'] ? 'due' : 'out') : 'booked';
-                } elseif ($out && $day > $r['return_on'] && $day <= $today) {
-                    $mark = 'overdue';
-                }
-                if ($mark !== '' && $rows[$unit]['cells'][$day]['mark'] !== 'overdue') {
-                    $rows[$unit]['cells'][$day] = ['mark' => $mark, 'rental' => (int) $r['rental']];
+                if ($day >= (string) $r['pickup_on'] && $day <= $through) {
+                    $items[$post]['units'][$unit]['taken'][$day] = true;
                 }
             }
         }
 
-        // OUT OF SERVICE.
-        $stmt = $pdo->prepare('SELECT unit_id, starts_on, ends_on FROM rental_outages WHERE starts_on <= ? AND ends_on >= ?');
+        $stmt = $pdo->prepare('SELECT unit_id, starts_on, ends_on, reason FROM rental_outages WHERE starts_on <= ? AND ends_on >= ?');
         $stmt->execute([$last, $from]);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $o) {
+            $unit = (int) $o['unit_id'];
+            if (!isset($units[$unit])) {
+                continue;
+            }
+            if ($find === '' && ($b = $bar('service', (string) $o['starts_on'], (string) $o['ends_on'], null, (string) $o['reason'])) !== null) {
+                $items[$units[$unit]]['units'][$unit]['bars'][] = $b;
+            }
             foreach ($list as $day) {
-                if (isset($rows[(int) $o['unit_id']]) && $day >= $o['starts_on'] && $day <= $o['ends_on'] && $rows[(int) $o['unit_id']]['cells'][$day]['mark'] === '') {
-                    $rows[(int) $o['unit_id']]['cells'][$day] = ['mark' => 'service', 'rental' => null];
+                if ($day >= (string) $o['starts_on'] && $day <= (string) $o['ends_on']) {
+                    $items[$units[$unit]]['units'][$unit]['taken'][$day] = true;
                 }
             }
         }
 
-        return ['days' => $list, 'units' => array_values($rows)];
+        foreach ($items as &$item) {
+            $item['all'] = count($item['units']);
+            foreach ($list as $day) {
+                $item['free'][$day] = count(array_filter($item['units'], static fn (array $u): bool => empty($u['taken'][$day])));
+            }
+            foreach ($item['units'] as &$u) {
+                usort($u['bars'], static fn (array $a, array $b): int => $a['at'] <=> $b['at']);
+            }
+            unset($u);
+            $item['units'] = array_values($item['units']);
+        }
+        unset($item);
+        if ($find !== '') {
+            foreach ($items as &$item) {
+                $item['units'] = array_values(array_filter($item['units'], static fn (array $u): bool => $u['bars'] !== []));
+            }
+            unset($item);
+            $items = array_filter($items, static fn (array $i): bool => $i['units'] !== []);
+        }
+
+        $months = [];
+        foreach ($list as $day) {
+            $name = (new \DateTimeImmutable($day))->format('F Y');
+            if ($months !== [] && $months[count($months) - 1]['name'] === $name) {
+                $months[count($months) - 1]['days']++;
+            } else {
+                $months[] = ['name' => $name, 'days' => 1];
+            }
+        }
+
+        return [
+            'days'    => array_map(static fn (string $d): array => ['day' => $d, 'today' => $d === $today, 'closed' => !Availability::opensOn($d),
+                                                                     'past' => $d < $today], $list),
+            'months'  => $months,
+            'items'   => array_values($items),
+            'overdue' => self::overdue(),
+        ];
+    }
+
+    /** Whether a rental answers a search: its renter, its number or a unit it holds. */
+    private static function found(array $r, string $find): bool
+    {
+        $find = mb_strtolower(trim($find));
+        $hay  = mb_strtolower(implode(' ', [(string) $r['name'], (string) $r['phone'], (string) $r['email'], '#' . (int) $r['id'], implode(' ', array_map(static fn (string $line, array $n): string => $line . ' ' . implode(' ', $n), array_keys($r['units']), $r['units']))]));
+
+        // "#7" is that rental's number and nothing else; a bare number may be a telephone's digits as well.
+        if (preg_match('/^#\s*(\d+)$/', $find, $m) === 1) {
+            return (int) $m[1] === (int) $r['id'];
+        }
+
+        return str_contains($hay, $find) || $find === (string) (int) $r['id'];
     }
 
     /**
-     * A DAY'S SHEET: the rentals picked up or delivered that day, and those due
-     * back, each with its renter, items and units.
+     * A DAY'S SHEET: the rentals picked up or delivered that day, those picked
+     * up at a time in its order first, and those due back, each with its
+     * renter, items and units.
      *
      * @return array{pickups: list<array<string, mixed>>, returns: list<array<string, mixed>>}
      */
@@ -121,7 +218,7 @@ final class Board
         $pdo   = Database::getInstance();
         $start = $pdo->prepare(
             "SELECT DISTINCT r.* FROM rentals r JOIN rental_lines l ON l.rental_id = r.id
-             WHERE l.pickup_on = ? AND r.status IN ('requested', 'confirmed', 'out') ORDER BY r.delivery, r.name, r.id"
+             WHERE l.pickup_on = ? AND r.status IN ('requested', 'confirmed', 'out') ORDER BY r.delivery, r.pickup_time IS NULL, r.pickup_time, r.name, r.id"
         );
         $start->execute([$day]);
         $back = $pdo->prepare(

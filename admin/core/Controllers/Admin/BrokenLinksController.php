@@ -95,9 +95,11 @@ final class BrokenLinksController
     public static function editorFor(string $path): ?string
     {
         $parts = array_values(array_filter(explode('/', trim(rawurldecode($path), '/')), 'strlen'));
-        if (count($parts) === 1) {
-            $page = Page::findBySlug($parts[0]);
-            if ($page !== null) {
+        // A PAGE, at its address under the pages above it (`Page::pathOf()`):
+        // its last part finds it, and the parts before are its own.
+        if ($parts !== []) {
+            $page = Page::findBySlug((string) end($parts));
+            if ($page !== null && Page::pathOf($page) === implode('/', $parts)) {
                 return ADMIN_URL . '/pages/' . (int) $page['id'] . '/edit';
             }
         }

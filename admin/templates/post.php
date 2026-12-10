@@ -108,7 +108,8 @@ $linkText = static function (string $url): string {
                 <a class="product-thumbs__item" href="<?= htmlspecialchars($shotUrl) ?>"
                    data-photo-thumb data-full="<?= htmlspecialchars($shotUrl) ?>"<?= $n === 0 ? ' aria-current="true"' : '' ?>>
                     <?php $shotSet = \Cms\Media\Sizes::srcset($shot); ?>
-                    <img src="<?= htmlspecialchars($shotUrl) ?>"<?= $shotSet !== '' ? ' srcset="' . htmlspecialchars($shotSet) . '" sizes="64px"' : '' ?> alt="<?= htmlspecialchars((string) ($shot['alt_text'] ?? '')) ?>" loading="lazy">
+                    <?php // A SQUARE FRAME, cut about the picture's focal point (`Media::positionStyle()`). ?>
+                    <img src="<?= htmlspecialchars($shotUrl) ?>"<?= $shotSet !== '' ? ' srcset="' . htmlspecialchars($shotSet) . '" sizes="64px"' : '' ?> alt="<?= htmlspecialchars((string) ($shot['alt_text'] ?? '')) ?>" loading="lazy"<?= \Cms\Models\Media::positionStyle($shot) ?>>
                 </a>
             <?php endforeach; ?>
         </div>

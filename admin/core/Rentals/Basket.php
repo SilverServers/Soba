@@ -170,7 +170,9 @@ final class Basket
      *
      * @param array{id: int, rates: array{day: ?int, week: ?int, month: ?int}, deposit: int} $item
      * @return array{days: int, unit_fee: int, fee: int, parts: list<array{unit: string, count: int, rate: int, amount: int}>,
-     *               made: string, deposit: int, free: int}|null null when the item cannot be priced
+     *               made: string, deposit: int, free: int,
+     *               fees: list<array{label: string, amount: int, taxed: bool}>}|null null when the item cannot be priced;
+     *               `fees` the site's fees on a rental of it alone (`Fees`)
      */
     public static function quote(array $item, string $pickup, string $return, int $quantity): ?array
     {
@@ -188,6 +190,7 @@ final class Basket
             'made'     => Pricing::describe($price['parts']),
             'deposit'  => $item['deposit'] * max(1, $quantity),
             'free'     => Availability::free($item['id'], $pickup, $return),
+            'fees'     => Fees::forLines([['post_id' => (int) $item['id'], 'fee' => $price['fee'] * max(1, $quantity)]]),
         ];
     }
 
@@ -224,6 +227,7 @@ final class Basket
                 'deposit'      => $quote['deposit'],
                 'deposit_text' => Money::format($quote['deposit']),
                 'free'         => $quote['free'],
+                'fees'         => array_map(static fn (array $f): array => ['name' => $f['label'], 'amount' => $f['amount'], 'amount_text' => Money::format($f['amount'])], $quote['fees']),
             ];
         }
         $out['error'] = $why;
@@ -234,7 +238,8 @@ final class Basket
 
     /**
      * A quote in words, as the item's own form shows it: "3 days: $135.00,
-     * 3 days at $45.00. Deposit $250.00. 2 free for these days."
+     * 3 days at $45.00. Plus Environmental fee $2.70. Deposit $250.00. 2 free
+     * for these days."
      *
      * @param array<string, mixed> $quote `quote()`
      */
@@ -244,6 +249,7 @@ final class Basket
 
         return $quote['days'] . ' day' . ($quote['days'] === 1 ? '' : 's') . ($quantity > 1 ? ', ' . $quantity . ' of them' : '') . ': '
             . Money::format($quote['fee']) . ', ' . $made . ($quantity > 1 ? ' each' : '') . '.'
+            . implode('', array_map(static fn (array $f): string => ' Plus ' . $f['label'] . ' ' . Money::format($f['amount']) . '.', $quote['fees'] ?? []))
             . ($quote['deposit'] > 0 ? ' Deposit ' . Money::format($quote['deposit']) . '.' : '')
             . ' ' . $quote['free'] . ' free for these days.';
     }
@@ -407,8 +413,14 @@ final class Basket
      *   delivery        whether a renter can ask for delivery, and
      *                   `delivery_terms`, the site's words on its fee
      *   terms           the cancellation and refund terms agreed at the checkout, or ''
-     *   documents       those to sign: id, title, version, wording, and `covers`,
-     *                   the titles of the lines each is signed for
+     *   documents       those to sign: id, title, version, wording, `parts` (the
+     *                   wording with each mark for initials apart, `Documents\Marks`),
+     *                   and `covers`, the titles of the lines each is signed for
+     *   asks            what Settings → Rentals asks besides: street, time, jobsite, each a bool
+     *   pickup          the first day picked up, and `hours`, the hours its time keeps
+     *                   to (`Availability::hoursOn()`), null for any time, with
+     *                   `hours_words` saying them
+     *   questions       the rental's own questions (`Questions`), once each
      *
      * @param list<array<string, mixed>> $items `Cart::items()`
      * @return array<string, mixed>|null
@@ -434,6 +446,9 @@ final class Basket
             'title'   => (string) $d['title'],
             'version' => (string) $d['version'],
             'wording' => (string) $d['wording'],
+            // The wording in its parts, a theme drawing each mark for
+            // initials as a field: `{text}` or `{mark, label}`.
+            'parts'   => \Cms\Documents\Marks::parts((string) $d['wording']),
             'covers'  => array_values(array_map(static fn (int $id): string => $titles[$id] ?? '', $d['covers'])),
         ], Checkout::documents($items));
 
@@ -456,6 +471,12 @@ final class Basket
             'delivery_terms' => trim(Settings::get('delivery_terms')),
             'terms'          => trim(Settings::get('terms')),
             'documents'      => $documents,
+            'asks'           => ['street' => Settings::asksStreet(), 'time' => Settings::asksTime(), 'jobsite' => Settings::asksJobsite()],
+            'pickup'         => $pickup,
+            'hours'          => $hours = Availability::hoursOn($pickup),
+            'hours_words'    => $hours === null ? '' : 'We are open from ' . Availability::timeName($hours['opens']) . ' to '
+                . Availability::timeName($hours['closes']) . ' on ' . (new \DateTimeImmutable($pickup))->format('l') . 's.',
+            'questions'      => Checkout::questions($items),
         ];
     }
 

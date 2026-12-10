@@ -16,7 +16,12 @@ class PageController
 {
     public function show(array $vars = []): void
     {
-        $page = Page::findBySlug($vars['slug']);
+        // A PAGE IS ASKED FOR BY ITS ADDRESS: the part of each page above it,
+        // then its own (`Page::pathOf()`). A slug names one page in its
+        // language, so the last part finds it, and what came before that part
+        // is checked once the page is known to be the visitor's to see.
+        $asked = trim((string) ($vars['path'] ?? $vars['slug'] ?? ''), '/');
+        $page  = Page::findBySlug(substr($asked, (int) strrpos('/' . $asked, '/')));
 
         if ($page === null) {
             Template::notFound();
@@ -29,6 +34,22 @@ class PageController
         if (($page['status'] === 'private' || \Cms\Models\Post::hasEnded($page)) && !Auth::check()
             && !\Cms\Content\Share::grants('page', (int) $page['id'])) {
             Template::notFound();
+            return;
+        }
+
+        // IT HAS ONE ADDRESS. Asked for at another that ends in its own part,
+        // the one it had before it was put under a page, or under a page it
+        // has since left, a visitor is sent to where it is, query and all.
+        // Only now, after the page is known to be theirs to see: a private
+        // page is not found at any of them. Compared without case, as the
+        // database found it, so an address that differs only so is served as
+        // it was and cannot send a visitor round (`Url::settle()` says why).
+        $method = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
+        if (($method === 'GET' || $method === 'HEAD')
+            && mb_strtolower(rawurldecode($asked)) !== mb_strtolower(\Cms\Helpers\Url::pageTrail($page))) {
+            $query = (string) ($_SERVER['QUERY_STRING'] ?? '');
+            http_response_code(301);
+            header('Location: ' . \Cms\Helpers\Url::pageOf($page) . ($query !== '' ? '?' . $query : ''));
             return;
         }
 
@@ -124,10 +145,18 @@ class PageController
             $ogImage = \Cms\Models\Media::getUrl((int) $page['featured_image_id']);
         }
 
-        $breadcrumbItems = [
-            ['label' => \Cms\Site\Words::of('home'), 'url' => \Cms\Helpers\Url::home()],
-            ['label' => $page['title'], 'url' => $canonical],
-        ];
+        // HOME, EACH PAGE ABOVE IT, THEN ITSELF. A page above it that a
+        // visitor cannot open (private, in the trash, its dates gone) is left
+        // out, and so is the front page's own Page, which Home already is.
+        $breadcrumbItems = [['label' => \Cms\Site\Words::of('home'), 'url' => \Cms\Helpers\Url::home()]];
+        foreach (Page::above($page) as $above) {
+            $aboveUrl = \Cms\Helpers\Url::pageOf($above);
+            if (in_array((string) $above['status'], ['published', 'password', 'members'], true)
+                && !\Cms\Models\Post::hasEnded($above) && $aboveUrl !== $breadcrumbItems[0]['url']) {
+                $breadcrumbItems[] = ['label' => $above['title'], 'url' => $aboveUrl];
+            }
+        }
+        $breadcrumbItems[] = ['label' => $page['title'], 'url' => $canonical];
         Breadcrumbs::set($breadcrumbItems);
 
         $graph   = Schema::siteWide();

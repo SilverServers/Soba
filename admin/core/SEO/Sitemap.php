@@ -176,7 +176,7 @@ class Sitemap
         $rows = [];
         foreach (self::languages() as $lang) {
             $stmt = $pdo->query(
-                "SELECT id, slug, lang, translation_of, updated_at, featured_image_id FROM pages
+                "SELECT id, parent_id, slug, lang, translation_of, updated_at, featured_image_id FROM pages
                  WHERE " . \Cms\Models\Page::live('', $lang) . " ORDER BY menu_order ASC, title ASC"
             );
             array_push($rows, ...$stmt->fetchAll(PDO::FETCH_ASSOC));
@@ -273,6 +273,10 @@ class Sitemap
      */
     private static function archiveEntries(string $contentTypeKey, string $publicSlug): array
     {
+        // A TYPE WITH NO ARCHIVE OF ITS OWN names none (`Registry::hasArchive()`).
+        if (!\Cms\ContentType\Registry::hasArchive($contentTypeKey)) {
+            return [];
+        }
         $entries = [];
         foreach (self::languagesOf($contentTypeKey) as $lang) {
             $newest = self::newestListed($contentTypeKey, $lang);
@@ -504,6 +508,13 @@ class Sitemap
     {
         // `$head`: entries made already, named first (the front page, an archive).
         $entries = array_merge($head, array_map($mapper, $rows));
+        // NO MAP NAMES AN ADDRESS THE SITE SENDS ELSEWHERE: one a rule under
+        // Tools → Redirects is written from, exactly, answers with a
+        // redirect, which a search engine reports as a fault in the map.
+        $sent = self::redirected();
+        if ($sent !== []) {
+            $entries = array_values(array_filter($entries, static fn (array $entry): bool => !isset($sent[self::pathOf((string) ($entry['loc'] ?? ''))])));
+        }
         // THE PAGE IN EACH LANGUAGE (`alternates`, tag => address, the site's
         // own first): named only in a map with a page in two.
         $paired = array_filter($entries, static fn (array $entry): bool => !empty($entry['alternates'])) !== [];
@@ -535,6 +546,37 @@ class Sitemap
 
         $xml .= '</urlset>';
         return $xml;
+    }
+
+    /**
+     * The paths the site's own redirects are written from, each as a key, in
+     * lower case, since a rule is matched whatever its case. An address is
+     * matched to one exactly, so a rule for everything under a path
+     * (`/old/*`) names no address of its own and takes none out. A rule that
+     * leads back to the page at its own address is not followed and takes
+     * none out either (`Redirects::leadsBack()`). Read once.
+     *
+     * @return array<string, true>
+     */
+    private static function redirected(): array
+    {
+        static $paths = null;
+        if ($paths === null) {
+            $paths = [];
+            foreach (Redirects::all() as $rule) {
+                if (!Redirects::leadsBack((string) ($rule['from_path'] ?? ''), (string) ($rule['to_url'] ?? ''))) {
+                    $paths[mb_strtolower((string) ($rule['from_path'] ?? ''))] = true;
+                }
+            }
+        }
+
+        return $paths;
+    }
+
+    /** An address of a map as a redirect's rule names it: its path on this site, with no slash at its end. */
+    private static function pathOf(string $loc): string
+    {
+        return '/' . trim(substr($loc, strlen(defined('BASE_URL') ? (string) BASE_URL : '')), '/');
     }
 
     private static function emptyUrlSet(): string

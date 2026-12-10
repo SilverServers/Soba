@@ -318,6 +318,8 @@ ob_start();
                     'width'      => $file['width']  !== null ? (int) $file['width']  : null,
                     'height'     => $file['height'] !== null ? (int) $file['height'] : null,
                     'alt'        => (string) ($file['alt_text'] ?? ''),
+                    // ITS FOCAL POINT (`Media::focus()`): null for none set.
+                    'focus'      => $isImage ? Media::focus($file) : null,
                     'folder_id'  => isset($file['folder_id']) ? (int) $file['folder_id'] : null,
                     'visibility' => (string) ($file['visibility'] ?? 'public'),
                     'file'       => (string) $file['filename'],
@@ -349,10 +351,14 @@ ob_start();
                                   // the filename. A screen reader announcing
                                   // "IMG_4021.jpg" is noise standing in for a
                                   // description; empty alt on a tile whose
-                                  // caption already says the name is correct. ?>
+                                  // caption already says the name is correct.
+                                  //
+                                  // THE TILE IS A SQUARE FRAME, so it is cut
+                                  // about the picture's focal point, as every
+                                  // frame is (`Media::positionStyle()`). ?>
                             <img src="<?= h($url) ?>" alt="<?= h((string) ($file['alt_text'] ?? '')) ?>"
                                  loading="lazy" width="<?= (int) ($file['width'] ?: 0) ?>"
-                                 height="<?= (int) ($file['height'] ?: 0) ?>">
+                                 height="<?= (int) ($file['height'] ?: 0) ?>"<?= Media::positionStyle($file) ?>>
                         <?php else: ?>
                             <span class="media-card__kind">
                                 <?= icon(str_contains((string) $file['mime_type'], 'pdf') ? 'file-pdf' : 'file', 'icon', '', 24) ?>
@@ -443,7 +449,14 @@ ob_start();
             <?php // TWO COLUMNS: the file, then everything you can say about it.
                   // The preview takes the room because it is the subject. ?>
             <div class="media-detail__body">
-            <div class="media-detail__preview" data-md-preview></div>
+            <?php // THE PICTURE'S FOCAL POINT IS SET ON THE PICTURE (migration
+                  // 169): a click on it puts the dot there, and the dot is
+                  // dragged, or moved with the arrow keys. The dot is drawn
+                  // here and placed by the script, over the picture as the
+                  // preview has sized it. ?>
+            <div class="media-detail__preview" data-md-preview>
+                <button type="button" class="media-detail__focus" data-md-focus hidden></button>
+            </div>
 
             <div class="media-detail__side">
             <?php // THE FIELDS SCROLL; THE VERBS DO NOT. Everything a person can
@@ -526,6 +539,24 @@ ob_start();
                         Read out by screen readers, and used by the gallery
                         shortcode. Leave empty for a decorative image.
                         <?php endif; ?>
+                    </p>
+                </div>
+
+                <?php // ITS FOCAL POINT IN WORDS, and the way back to the
+                      // centre. The claim holds: a gallery's tiles
+                      // (`Shortcode::galleryHtml()`), a product's thumbnails
+                      // and this library's own tiles are cut about it, and a
+                      // theme has it from `Media::image()`. ?>
+                <div class="field" data-md-focus-field>
+                    <label class="label" for="md-focus">Focal point</label>
+                    <div class="input-row">
+                        <input class="input" type="text" id="md-focus" data-md-focus-where readonly>
+                        <button type="button" class="btn btn--sm" data-md-focus-centre>Back to centre</button>
+                    </div>
+                    <p class="form-help">
+                        Click the picture, or drag its dot, to choose the part
+                        that stays in view where the picture is cut to fit a
+                        frame, as a gallery's tiles are.
                     </p>
                 </div>
 

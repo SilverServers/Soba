@@ -369,6 +369,7 @@ final class Sections
             'rental-request'      => 'bell',
             'rental-checkout'     => 'arrow-right-from-bracket',
             'rental-checkin'      => 'arrow-right-to-bracket',
+            'rental-charges'      => 'arrow-rotate-left',
             'rental-deposit'      => 'lock',
             'rental-payments'     => 'tag',
             'rental-delivery-fee' => 'location-arrow',
@@ -382,17 +383,22 @@ final class Sections
             'rental-days-new'     => 'calendar',
             'rental-items-new'    => 'box-open',
             'rental-renter-new'   => 'user',
+            'rental-questions-new' => 'list-check',
             // Rentals → Day sheet: what goes out, what comes back.
             'rental-pickups'      => 'arrow-right-from-bracket',
             'rental-returns'      => 'arrow-right-to-bracket',
-            // Settings → Rentals: the days, the deposits, delivery, what a Shop
-            // manager may do at the counter, the requests and the terms.
+            // Settings → Rentals: the days, the deposits, the fees, the charges
+            // at return, delivery, what a Shop manager may do at the counter,
+            // the requests, the terms, and what the checkout asks.
             'rental-days'         => 'calendar',
             'rental-deposits'     => 'lock',
+            'rental-fees'         => 'tag',
+            'rental-return-fees'  => 'arrow-rotate-left',
             'rental-delivery'     => 'location-arrow',
             'rental-counter'      => 'user-gear',
             'rental-requests'     => 'bell',
             'rental-terms'        => 'quote-right',
+            'rental-asks'         => 'list-check',
             // A document to sign (`Documents\*`): its wording, and what it is for.
             'document-wording'    => 'file',
             'document-applies'    => 'list-check',

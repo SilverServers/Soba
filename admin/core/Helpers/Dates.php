@@ -92,6 +92,20 @@ final class Dates
     }
 
     /**
+     * THE SITE'S OFFSET FROM UTC at a stored moment, where a signature or an
+     * email says when something happened: "UTC-07:00". A zone's abbreviation
+     * is not the same thing everywhere (zone data names British Columbia's
+     * year-round time MST, which reads as Mountain time), and an offset is.
+     * '' for no moment.
+     */
+    public static function offset(string|int|null $when): string
+    {
+        $offset = self::render($when, 'P');
+
+        return $offset === '' ? '' : 'UTC' . $offset;
+    }
+
+    /**
      * A WALL-CLOCK TIME AS TYPED (an event's start, a field's value) in
      * `$format`, with no zone applied: it is the site's local time already,
      * and converting it as `format()` converts a stored moment would move it.

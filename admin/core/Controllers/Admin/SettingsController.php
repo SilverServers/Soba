@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Controllers\Admin;
 
 use Cms\Auth\Auth;
+use Cms\Commerce\Business;
 use Cms\Commerce\Countries;
 use Cms\Commerce\Money;
 use Cms\Commerce\PaymentMethods;
@@ -338,12 +339,21 @@ class SettingsController
             $this->renderBranding($errors, false, $posted);
             return;
         }
+        $was = \Cms\Ui\Branding::settings();
         Option::setMany([
             \Cms\Ui\Branding::LOGO_LIGHT_KEY   => (string) $posted['logo_light'],
             \Cms\Ui\Branding::LOGO_DARK_KEY    => (string) $posted['logo_dark'],
             \Cms\Ui\Branding::SIGNIN_THEME_KEY => $posted['signin_theme'],
         ]);
         \Cms\Ui\Branding::reset();
+        // THE PNG AN EMAIL SHOWS (`Media\EmailLogo`) is deleted for a
+        // picture that is no longer a logo. The sheet, drawn next, makes the
+        // PNG of each picture chosen and says when there is none to be had.
+        foreach ([$was['logo_light'], $was['logo_dark']] as $id) {
+            if ($id > 0 && !in_array($id, [$posted['logo_light'], $posted['logo_dark']], true)) {
+                \Cms\Media\EmailLogo::forget(['id' => $id]);
+            }
+        }
         header('Location: ' . ADMIN_URL . '/settings/branding?saved=1', true, 303);
         exit;
     }
@@ -499,7 +509,6 @@ class SettingsController
         // WHOSE RECEIPT IT IS, AND WHAT THE CUSTOMER AGREES TO.
         'commerce_business_name'    => '',
         'commerce_business_address' => '',
-        'commerce_tax_number'       => '',
         'commerce_terms_page'       => '0',
         'commerce_offer_signup'     => '0',
         // THE EMAILS AN ORDER SENDS ITS CUSTOMER AS IT MOVES: on, as a
@@ -612,6 +621,12 @@ class SettingsController
         [$taxRates, $taxErrors] = self::postedTaxRates($_POST['tax_rates'] ?? []);
         array_push($errors, ...$taxErrors);
 
+        // ── EACH TAX REGISTRATION NUMBER, ROW BY ROW: a number with no name,
+        // or a name with no number, is refused naming its row, since a
+        // receipt would print half of it. A row with neither is dropped.
+        [$taxNumbers, $numberErrors] = self::postedTaxNumbers($_POST['tax_numbers'] ?? []);
+        array_push($errors, ...$numberErrors);
+
         // ── RUNNING LOW: a whole number, so a count can be compared with it.
         $lowStock = trim((string) ($_POST['commerce_low_stock'] ?? '2'));
         if (!preg_match('/^\d{1,4}$/', $lowStock)) {
@@ -660,7 +675,8 @@ class SettingsController
                 self::taxRowsForForm(TaxRates::canada()),
                 self::typedShipRows($_POST['ship_rates'] ?? []),
                 'Canada\'s GST and HST are filled in below, in place of the rates that were there. Check them, '
-                . 'add any provincial tax you are registered for, and save.'
+                . 'add any provincial tax you are registered for, and save.',
+                self::typedTaxNumbers($_POST['tax_numbers'] ?? [])
             );
             return;
         }
@@ -677,7 +693,9 @@ class SettingsController
                 $errors,
                 $user,
                 self::typedTaxRows($_POST['tax_rates'] ?? []),
-                self::typedShipRows($_POST['ship_rates'] ?? [])
+                self::typedShipRows($_POST['ship_rates'] ?? []),
+                '',
+                self::typedTaxNumbers($_POST['tax_numbers'] ?? [])
             );
             return;
         }
@@ -710,7 +728,7 @@ class SettingsController
             'commerce_thanks'        => trim((string) ($_POST['commerce_thanks'] ?? '')),
             'commerce_business_name'    => trim((string) ($_POST['commerce_business_name'] ?? '')),
             'commerce_business_address' => trim((string) ($_POST['commerce_business_address'] ?? '')),
-            'commerce_tax_number'       => trim((string) ($_POST['commerce_tax_number'] ?? '')),
+            'commerce_tax_numbers'      => (string) json_encode(Business::clean($taxNumbers)),
             'commerce_terms_page'       => (string) max(0, $termsPage),
             'commerce_offer_signup'     => !empty($_POST['commerce_offer_signup']) ? '1' : '0',
             'commerce_mail_paid'        => !empty($_POST['commerce_mail_paid']) ? '1' : '0',
@@ -735,6 +753,10 @@ class SettingsController
         }
 
         Option::setMany($save);
+        // THE ONE NUMBER KEPT BEFORE THE LIST is in the list from this save on
+        // (`Business::numbers()` carried it over and the screen drew it), so it
+        // goes: one store, not two that can disagree.
+        Option::delete('commerce_tax_number');
 
         $this->renderCommerce(Option::getMany($this->commerceKeys()), true, [], $user);
     }
@@ -780,7 +802,6 @@ class SettingsController
             'commerce_thanks'      => trim((string) ($_POST['commerce_thanks'] ?? '')),
             'commerce_business_name'    => trim((string) ($_POST['commerce_business_name'] ?? '')),
             'commerce_business_address' => trim((string) ($_POST['commerce_business_address'] ?? '')),
-            'commerce_tax_number'       => trim((string) ($_POST['commerce_tax_number'] ?? '')),
             'commerce_terms_page'       => (string) (int) ($_POST['commerce_terms_page'] ?? 0),
             'commerce_offer_signup'     => !empty($_POST['commerce_offer_signup']) ? '1' : '0',
             'commerce_mail_paid'        => !empty($_POST['commerce_mail_paid']) ? '1' : '0',
@@ -860,6 +881,64 @@ class SettingsController
                 'region'  => strtoupper(trim((string) ($row['region'] ?? ''))),
                 'label'   => trim((string) ($row['label'] ?? '')),
                 'rate'    => trim((string) ($row['rate'] ?? '')),
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The tax registration numbers as posted, read for saving, each refusal
+     * numbered as the owner sees the rows, blank rows not counted.
+     *
+     * @return array{0: list<array{name: string, number: string}>, 1: list<string>}
+     */
+    private static function postedTaxNumbers(mixed $posted): array
+    {
+        $rows   = [];
+        $errors = [];
+        $n      = 0;
+        foreach (self::typedTaxNumbers($posted) as $row) {
+            if ($row['name'] === '' && $row['number'] === '') {
+                continue;
+            }
+            $n++;
+            if ($row['name'] === '') {
+                $errors[] = 'Tax registration number ' . $n . ': give the name it goes by on a receipt, GST or PST.';
+                continue;
+            }
+            if ($row['number'] === '') {
+                $errors[] = 'Tax registration number ' . $n . ': type the number ' . $row['name'] . ' is registered under, '
+                          . 'or remove the row.';
+                continue;
+            }
+            if (mb_strlen($row['name']) > Business::NAME_MAX || mb_strlen($row['number']) > Business::NUMBER_MAX) {
+                $errors[] = 'Tax registration number ' . $n . ': the name is at most ' . Business::NAME_MAX
+                          . ' characters and the number at most ' . Business::NUMBER_MAX . '.';
+                continue;
+            }
+            $rows[] = $row;
+        }
+
+        return [$rows, $errors];
+    }
+
+    /**
+     * The tax registration number rows exactly as typed, for redrawing a
+     * refused form.
+     *
+     * @return list<array{name: string, number: string}>
+     */
+    private static function typedTaxNumbers(mixed $posted): array
+    {
+        $out = [];
+        foreach (is_array($posted) ? $posted : [] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $out[] = [
+                'name'   => trim((string) ($row['name'] ?? '')),
+                'number' => trim((string) ($row['number'] ?? '')),
             ];
         }
 
@@ -965,6 +1044,8 @@ class SettingsController
      *        Canada button, or null for the stored ones
      * @param list<array{country: string, region: string, rate: string, free_over: string}>|null $shipRows
      *        the delivery rows to draw, the same way
+     * @param list<array{name: string, number: string}>|null $numberRows
+     *        the tax registration numbers to draw, the same way
      */
     private function renderCommerce(
         array $options,
@@ -973,10 +1054,12 @@ class SettingsController
         ?array $user,
         ?array $taxRows = null,
         ?array $shipRows = null,
-        string $notice = ''
+        string $notice = '',
+        ?array $numberRows = null
     ): void {
-        $taxRows  ??= self::taxRowsForForm(TaxRates::all());
-        $shipRows ??= self::shipRowsForForm(Shipping::rates());
+        $taxRows    ??= self::taxRowsForForm(TaxRates::all());
+        $shipRows   ??= self::shipRowsForForm(Shipping::rates());
+        $numberRows ??= Business::numbers();
         $pageTitle   = 'Shop Settings';
         $currentPage = 'settings-commerce';
 
@@ -1109,7 +1192,7 @@ class SettingsController
             $who  = $user !== null ? \Cms\Models\User::displayName($user) : 'an administrator';
             $now  = time();
             $body = "This is a test email from {$site}, sent from Settings → Email by {$who} at "
-                . \Cms\Helpers\Dates::stamp($now) . ' ' . \Cms\Helpers\Dates::format($now, 'T') . ".\n\n"
+                . \Cms\Helpers\Dates::stamp($now) . ' ' . \Cms\Helpers\Dates::offset($now) . ".\n\n"
                 . "It went through {$how}. If it arrived, the site's mail works: form notifications and order emails go out the same way.\n";
             // A TEST GOES EVEN WHILE SENDING IS PAUSED, so the settings can be tried first.
             $ok = \Cms\Mail\Mailer::send([$to], 'Test email from ' . $site, $body, ['test' => true]);

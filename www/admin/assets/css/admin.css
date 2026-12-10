@@ -77,6 +77,8 @@
 
 /* The site's logo in place of its name (Settings → Branding, `Ui\Branding`):
    no taller than a line and a half of the heading, never wider than the card. */
+/* A theme's logo beside the Site title on the sign-in page (Settings → Admin themes). */
+.auth__brand > .auth__logo--beside { display: inline-block; max-height: 2.5rem; margin: 0; }
 .auth__logo { display: block; max-width: 100%; max-height: 4rem; width: auto; height: auto; margin: 0 auto; }
 
 
@@ -84,14 +86,23 @@
 
 /* `nav.css` §6 drops the wordmark below 560px, on the reasoning that "the mark
    identifies the app on its own". With a logo from Settings → Branding the bar
-   has that mark (`.nav-top__brand-mark`), and the name drops as nav.css says:
-   kept beside the logo, it was cut to its first letters. With no logo the
-   wordmark is all there is: dropped, the brand link measured 0px wide and
-   rendered as an empty, clickable nothing in the corner of every phone-width
-   page, so it stays. Measured, not assumed: at 480px without a logo, at 390px
-   with one. */
+   has that mark (`.nav-top__brand-mark`): kept beside the logo, the name was
+   cut to its first letters. With no logo the bar draws a house there
+   (`.nav-top__brand-home`, the dashboard's mark), where the name was cut to a
+   sliver of its first letter at 320px and to eight letters at 390px. Either
+   way the name leaves the bar's sight but not the link: hidden as nav.css
+   hides it (`display: none`) it named nothing, and the link a screen reader
+   reached was an empty one. */
+.nav-top__brand-home { display: none; }
 @media (max-width: 560px) {
-  .nav-top__brand:not(:has(.nav-top__brand-mark)) > span:not(.nav-top__env-badge) { display: inline; }
+  .nav-top__brand-home { display: block; flex: none; }
+  .nav-top__brand > span:not(.nav-top__env-badge) {
+    display: inline; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  /* THE HOUSE KEEPS ITS SIZE: at 320px the menu button, Find at its least and
+     the account left the brand 5px, so the empty spacer gives up its gap for
+     it. Find grows to the account, so nothing needs the spacer's push. */
+  .nav-top__brand:has(.nav-top__brand-home) ~ .nav-top__spacer { display: none; }
 }
 
 /* THE NAME IS THE ONE THING IN THE BAR THAT SHRINKS. nav.css §1 holds every
@@ -105,6 +116,11 @@
    With room to spare nothing shrinks: the spacer is empty, so the brand is
    the only child with anything to give, and only when the bar is full. */
 .nav-top > .nav-top__brand { flex: 0 1 auto; min-width: 0; }
+/* A THEME THAT SHOWS ITS LOGO ALONE (Settings → Admin themes): the Site title
+   stays in the link for a screen reader, out of sight. */
+.nav-top__brand--mark-only > span:not(.nav-top__env-badge) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
 .nav-top__brand > span:not(.nav-top__env-badge) {
   min-width: 0;
   overflow: hidden;
@@ -815,6 +831,9 @@ a.entry-list__author:hover { color: var(--ink); text-decoration: underline; }
    the tonal ladder is what makes a block inside a card legible without a second
    border. The remove control is a fixed rail so it does not jog between rows. */
 .repeater { display: flex; flex-direction: column; gap: var(--sp-2); }
+/* THE ROWS APART BY THE SAME 8px: each row is its own box, and two boxes
+   touching read as one with a doubled rule through it. */
+.repeater__rows { display: flex; flex-direction: column; gap: var(--sp-2); }
 .repeater__row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 28px;
@@ -1224,10 +1243,11 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .gtile__has-link[hidden] + .gtile__edit { margin-left: auto; }
 .gtile__has-link[hidden] { display: none; }
 
-/* BOTH OF THESE ARE INTERACTIVE, SO BOTH REACT. A control that does not
-   respond to the pointer reads as decoration; the rule this admin keeps
+/* ALL THREE OF THESE ARE INTERACTIVE, SO ALL THREE REACT. A control that does
+   not respond to the pointer reads as decoration; the rule this admin keeps
    breaking in the other direction is a hover on something that is not
-   clickable, and these two are. */
+   clickable, and these three are.
+
    THE SAME LIFT THE MEDIA DETAIL HEAD USES — `.media-detail__head .icon-btn`
    is an icon button on `--surface-hero` too, and there is no `--hover` that
    reads on the dark. Matching its value rather than picking a second one keeps
@@ -1613,7 +1633,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
    to separate it from the controls under it. With a band the shout is
    redundant — and `--ink-3` on that band is grey on near-black, which is the
    grey-on-grey rule with the tones reversed: the panel's NAME would be the
-   least legible text in the panel.
+   least legible text in the panel. */
 
 
 /* ═══ 8. THE CONTENT TYPES LIST ═══════════════════════════════════════════ */
@@ -3218,7 +3238,31 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   width: auto;
   height: auto;
   object-fit: contain;
+  /* A PRESS ON THE PICTURE SETS ITS FOCAL POINT, so the pointer says it marks a
+     spot, and a finger pressing it marks one rather than scrolling. */
+  cursor: crosshair;
+  touch-action: none;
 }
+/* THE FOCAL POINT'S DOT (media-detail.js places it, over the picture as the
+   preview sized it): the preview is what it is placed in, and its margins
+   centre it on its point. A circle BY SHAPE, as a toggle's knob is, so
+   --r-full and never the radius preference. Ringed with the surface and then
+   the ink, so it shows on a light picture and on a dark one. */
+.media-detail__preview { position: relative; }
+.media-detail__focus {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  padding: 0;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  border-radius: var(--r-full);
+  box-shadow: 0 0 0 1px var(--ink);
+  cursor: grab;
+  touch-action: none;
+}
+.media-detail__focus:active { cursor: grabbing; }
 .media-detail__preview .icon { color: var(--ink-3); }
 
 .media-detail__facts { padding: var(--sp-3); border-bottom: 1px solid var(--border); }
@@ -6777,20 +6821,262 @@ html.is-dragging-menu { cursor: grabbing; }
 }
 
 /* ── RENTALS (`Rentals\*`) ─────────────────────────────────────────────────
-   THE CALENDAR is each unit across the days, a row each: its days are status
-   chips (`Rentals\Board::LOOKS`) carrying their glyph alone, the key above
-   naming each once; today's column wears the hover surface. On a phone the
-   table scrolls sideways in its wrap, the unit's name staying put. */
-.rental-calendar__key { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0 0 var(--sp-4); }
+   THE CALENDAR (`rentals/calendar.php`, `Rentals\Board::timeline()`) is each
+   item with its units under it, across one, two or four weeks. A rental is
+   one bar across its days on each unit it holds, as a counter's planner draws
+   it, so who has what, from when to when, is read without opening anything.
+
+   ITS SHAPE IS ITS STATE, never a colour of its own: every bar is the accent's
+   tint, asked for has a dashed edge on the surface, out has a line along its
+   foot as far through its days as it is (`--done`), due back today has it run
+   to the end with the return glyph, the days late are the tint hatched with
+   the overdue glyph, and out of service is a neutral hatching. The key above
+   draws each with its name. Pips on the item's row are units free that day,
+   filled for each one free: a pip is one of the marks saturated fill is for.
+
+   EVERY DAY IS THE SAME WIDTH (`table-layout: fixed`), so a bar placed in the
+   cell of its first day reaches across the next `--span` cells by sum alone:
+   each cell is its column less its 1px rule. The unit's column stays put as
+   the days scroll under it, its rule down its edge, two fifths of the wrap at
+   most (`cqi`, the wrap's own width, not the window's, which the sidebar
+   shares). Its borders are separate under Square too: a collapsed table draws
+   its cells' borders itself, and they would scroll away with the days. */
+.rental-calendar__late { margin: var(--sp-1) 0 0; padding-left: 1.1em; }
+.rental-calendar__filter .select { max-width: 15rem; }
+.rental-calendar__late li + li { margin-top: 2px; }
+.rental-calendar__key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-5);
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+}
+.rental-calendar__key li { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.table-wrap:has(> .rental-calendar) { container-type: inline-size; }
+.rental-calendar {
+  --unit-w: min(12rem, 40cqi);
+  --day-w: 3.5rem;
+  width: max(100%, calc(var(--unit-w) + var(--days) * var(--day-w)));
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.rental-calendar__col-unit { width: var(--unit-w); }
+
+/* THE HEAD: the month over its days, then each day as its weekday, its date
+   and a word where it needs one (Today, Closed), the whole head the link to
+   that day's sheet. Today's is the accent's tint; a closed day's is shaded,
+   and so is its column below. */
+.rental-calendar thead th { text-transform: none; letter-spacing: 0; }
+.rental-calendar__corner { vertical-align: bottom; text-transform: uppercase !important; letter-spacing: 0.04em !important; }
+.rental-calendar__months th {
+  padding-top: var(--sp-2);
+  padding-bottom: 2px;
+  border-bottom: none;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
+  color: var(--ink-2);
+  text-align: left;
+}
+.rental-calendar__months th + th { border-left: 1px solid var(--border); }
+.rental-calendar__days th { padding: 0; text-align: center; border-right: 1px solid var(--border); }
+.rental-calendar__days th:last-child { border-right: none; }
+.rental-calendar__days a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: var(--sp-1) 2px var(--sp-2);
+  color: inherit;
+  text-decoration: none;
+}
+.rental-calendar__days a:hover { background: var(--hover); }
+.rental-calendar__dow { font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--ink-3); }
+.rental-calendar__date { font-size: var(--fs-lg); font-weight: var(--fw-semi); color: var(--ink); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.rental-calendar__note { min-height: 1.3em; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--ink-3); }
+.rental-calendar__days .is-past .rental-calendar__date { color: var(--ink-3); }
+.rental-calendar__days [aria-current="date"] { background: var(--accent-soft); }
+.rental-calendar__days [aria-current="date"] :is(.rental-calendar__dow, .rental-calendar__date, .rental-calendar__note) { color: var(--accent-strong); }
+/* A CLOSED DAY is a little of the ink in the ground, darker on a light theme and lighter on a dark one. */
+.rental-calendar__days .is-closed:not([aria-current]) { background: color-mix(in srgb, var(--ink) 6%, var(--surface-2)); }
+
+/* THE STICKY COLUMN: the item's name over its units, each unit's number set
+   in under it. */
+.rental-calendar thead tr:first-child th:first-child,
 .rental-calendar th[scope="row"] {
   position: sticky;
   left: 0;
-  white-space: nowrap;
-  background: var(--surface);
+  z-index: 2;
+  border-right: 1px solid var(--border);
 }
-.rental-calendar th[scope="col"] { white-space: nowrap; text-align: center; }
-.rental-calendar td { text-align: center; }
-.rental-calendar [aria-current="date"] { background: var(--hover); }
+.rental-calendar th[scope="row"] {
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  font-weight: var(--fw-medium);
+}
+.rental-calendar__count { display: block; font-size: var(--fs-xs); font-weight: var(--fw-regular); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.rental-calendar__unit { padding-left: var(--sp-5) !important; font-variant-numeric: tabular-nums; }
+
+/* THE ITEM'S ROW heads its units, shaded as a group's head is, its days the
+   units free. Each item begins under a stronger rule. */
+.rental-calendar tbody + tbody tr:first-child > * { border-top: 1px solid var(--border-strong); }
+.rental-calendar__item > * { background: var(--surface-2); }
+.rental-calendar__item th[scope="row"] { background: var(--surface-2); font-weight: var(--fw-semi); }
+.rental-calendar tbody .rental-calendar__item:hover { background: var(--surface-2); }
+.rental-calendar__item td { padding: 6px 2px; text-align: center; border-right: 1px solid var(--border); }
+.rental-calendar__pips { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 3px; vertical-align: middle; }
+.rental-calendar__pip {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--r-full);
+}
+.rental-calendar__pip--free { background: var(--accent); border-color: var(--accent); }
+
+/* A UNIT'S DAYS hold its bars; a closed day is shaded down its column, today
+   tinted. An empty day from today on shows New rental's plus where the
+   pointer is. */
+.rental-calendar tbody tr:not(.rental-calendar__item) td {
+  position: relative;
+  height: 2.75rem;
+  padding: 0;
+  border-right: 1px solid var(--border);
+}
+.rental-calendar td:last-child { border-right: none !important; }
+/* The table's last row leaves its foot to the table's own rule, its name as its days do. */
+.rental-calendar tbody:last-child tr:last-child th { border-bottom: none; }
+.rental-calendar tbody tr:not(.rental-calendar__item):hover { background: transparent; }
+.rental-calendar tbody tr:not(.rental-calendar__item):hover th[scope="row"] { background: var(--hover); }
+.rental-calendar td.is-closed { background: color-mix(in srgb, var(--ink) 4%, var(--surface)); }
+.rental-calendar__item td.is-closed { background: color-mix(in srgb, var(--ink) 6%, var(--surface-2)); }
+.rental-calendar tbody tr:not(.rental-calendar__item) td.is-today { background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
+.rental-calendar__add {
+  position: absolute;
+  inset: 5px 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-3);
+  border-radius: var(--r-sm);
+  opacity: 0;
+}
+.rental-calendar__add:hover,
+.rental-calendar__add:focus-visible { opacity: 1; background: var(--hover); color: var(--accent-strong); }
+
+/* A BAR: from its first day's cell across its days, square at an edge it runs
+   past, its glyph, time, renter and number in that order, cut short with an
+   ellipsis where its days are too few. */
+.rental-bar {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 3px;
+  z-index: 1;
+  width: calc(var(--span) * (100% + 1px) - 7px);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 var(--sp-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  line-height: 1.2;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--accent-strong);
+  background-color: var(--accent-soft);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  text-decoration: none;
+  cursor: pointer;
+  container: rental-bar / inline-size;
+}
+.rental-bar:hover { border-color: var(--accent); }
+.rental-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rental-bar .icon { flex: none; }
+.rental-bar__time { flex: none; font-weight: var(--fw-semi); font-variant-numeric: tabular-nums; }
+.rental-bar__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.rental-bar__no { flex: none; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.rental-bar__glyph { margin-left: auto; }
+/* A BAR OF TWO DAYS keeps its glyph, the renter's name as far as it fits and
+   the rental's number; one of a day its glyph and number. Its panel has the rest. */
+@container rental-bar (max-width: 8.5rem) {
+  .rental-bar__time, .rental-bar__glyph { display: none; }
+}
+@container rental-bar (max-width: 4.5rem) {
+  .rental-bar__name { display: none; }
+}
+.rental-bar--before { left: 0; width: calc(var(--span) * (100% + 1px) - 4px); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.rental-bar--after { width: calc(var(--span) * (100% + 1px) - 2px); border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.rental-bar--before.rental-bar--after { width: calc(var(--span) * (100% + 1px)); }
+.rental-bar--requested { background-color: var(--surface); border: 1px dashed var(--accent); }
+.rental-bar--out,
+.rental-bar--due {
+  background-image: linear-gradient(var(--accent), var(--accent));
+  background-size: var(--done, 0%) 3px;
+  background-position: left bottom;
+  background-repeat: no-repeat;
+}
+.rental-bar--due { --done: 100% !important; }
+.rental-bar--late {
+  background-image: repeating-linear-gradient(135deg, var(--accent-soft) 0 5px, var(--surface) 5px 9px);
+  border-color: var(--accent);
+}
+.rental-bar--late .rental-bar__name { color: var(--accent-strong); }
+.rental-bar--service {
+  color: var(--ink-2);
+  background-color: var(--surface-2);
+  background-image: repeating-linear-gradient(135deg, transparent 0 5px, var(--surface) 5px 9px);
+  border-color: var(--border-strong);
+}
+.rental-bar--service .rental-bar__name { color: var(--ink-2); font-weight: var(--fw-regular); }
+.rental-bar--service:hover { border-color: var(--ink-3); }
+span.rental-bar { cursor: default; }
+span.rental-bar--service:hover { border-color: var(--border-strong); }
+.rental-bar--swatch { position: static; width: 2.5rem; height: 1.25rem; justify-content: center; padding: 0; cursor: default; }
+.rental-bar--swatch:hover { border-color: transparent; }
+.rental-bar--swatch.rental-bar--requested:hover,
+.rental-bar--swatch.rental-bar--late:hover { border-color: var(--accent); }
+.rental-bar--swatch.rental-bar--service:hover { border-color: var(--border-strong); }
+
+/* A RENTAL'S PANEL, opened from any of its bars beside the bar where the
+   browser can place it there, in the middle of the window where it cannot. */
+.rental-panel {
+  width: min(22rem, calc(100vw - 2 * var(--sp-4)));
+  padding: var(--sp-4);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);   /* floater: a rental's panel over the calendar */
+  box-shadow: var(--shadow);
+  font-size: var(--fs-sm);
+}
+@supports (position-area: bottom) {
+  .rental-panel { position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline; margin: 4px 0; }
+}
+/* On a phone it is a sheet along the foot of the screen, the width of it. */
+@media (max-width: 720px) {
+  .rental-panel {
+    position: fixed;
+    position-area: none;
+    inset: auto 0 0 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    border-width: 1px 0 0;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;   /* floater: a rental's panel as a sheet at the screen's foot */
+  }
+}
+.rental-panel .kv-list__row { grid-template-columns: 6rem minmax(0, 1fr); }
+.rental-panel__line { display: block; }
+.rental-panel__head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.rental-panel__title { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semi); }
+.rental-panel__close { margin-left: auto; }
 
 /* THE CODE THE RENTER SCANS at the counter to approve the deposit: its own
    white ground and quiet margin come with it (`Security\Qr::svg()`), as the
@@ -6825,6 +7111,16 @@ html.is-dragging-menu { cursor: grabbing; }
   border-radius: var(--r);
 }
 .sign__wording:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* A MARK FOR INITIALS in the wording, where it stands (`documents/wording.php`):
+   apart from the clauses around it, its box as wide as initials need. A
+   wording with marks is shown whole: the signer types in it. */
+.sign__wording:has(.sign__mark) { max-height: none; overflow: visible; }
+/* The full name under the wording is spaced from it as two fields are. */
+.sign__wording + .field { margin-top: var(--sp-4); }
+.sign__wording .sign__mark { margin: var(--sp-3) 0; }
+.sign__wording .sign__mark:first-child { margin-top: 0; }
+.sign__wording .sign__mark:last-child { margin-bottom: 0; }
+.sign__initials { max-width: 9rem; text-transform: uppercase; }
 .sign__pad { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
 .sign__canvas {
   width: 100%;
@@ -6836,3 +7132,176 @@ html.is-dragging-menu { cursor: grabbing; }
   touch-action: none;
   cursor: crosshair;
 }
+
+
+/* ════════════════════════════════════════════════════════════════════════════
+   THE ADMIN THEME BUILDER (Settings → Admin themes)
+   ════════════════════════════════════════════════════════════════════════════
+   The list: each theme with its bar, sidebar, page and accent as dots, its
+   name, how many accounts wear it, and Edit, Duplicate, Use this theme and
+   Delete; the dots say what kind of theme it is, and no words do. The editor: its fields beside a preview painted from them, which
+   stays in view while the long column of colours scrolls. Beside the preview
+   the fields keep two columns' room (`--theme-fields-min`) and the preview has
+   what is left, 400px at the most and 320px at the least, which the page has
+   room for from 1281px, a scrollbar's width included. Under that the preview
+   comes first and the fields follow at the page's width. */
+.theme-make { margin-bottom: var(--sp-4); }
+.theme-make__go { align-self: end; }
+.theme-list__swatches { display: flex; gap: var(--sp-1); }
+.theme-swatch {
+  width: 16px;
+  height: 16px;
+  background: var(--swatch);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-full);
+}
+.theme-list__names { min-width: 0; }
+.theme-list__state { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
+.theme-list--removed { margin-top: var(--sp-4); }
+/* THE RAIL HAS A TRACK FOR EACH VERB, so every row's Edit, Duplicate, Use
+   this theme and Delete share a left edge down the page: the theme in use has
+   no Use this theme and no Delete, and as flex children their absence would
+   pull its Edit and Duplicate to the right of every other row's. Measured in
+   Inter: 44 (Edit), 76 (Duplicate), 106 (Use this theme) and 37 (Delete);
+   each track has room for a theme's wider face, and its button fills it.
+   Above the width where a list's rows stack (core.css); the rail's width is
+   set on the list itself, which a container's own query cannot reach. */
+.theme-list { --row-actions-w: 312px; }
+/* A NARROW LIST keeps a theme's dots beside its name, and puts its state and
+   its verbs under them, each across the row. */
+@container (max-width: 720px) {
+  .theme-list .list__row { grid-template-columns: auto minmax(0, 1fr); }
+  .theme-list--removed .list__row { grid-template-columns: minmax(0, 1fr); }
+  .theme-list .theme-list__state,
+  .theme-list .list__row-actions { grid-column: 1 / -1; }
+}
+@container (min-width: 721px) {
+  .theme-list .list__row { grid-template-columns: auto minmax(0, 1fr) auto var(--row-actions-w); }
+  .theme-list--removed .list__row { grid-template-columns: minmax(0, 1fr) var(--row-actions-w); }
+  .theme-list .list__row-actions {
+    display: grid;
+    grid-template-columns: 52px 84px 116px 36px;
+    justify-items: stretch;
+  }
+  .theme-list .list__row-actions > form { display: grid; }
+  .theme-list__edit { grid-column: 1; }
+  .theme-list__copy { grid-column: 2; }
+  .theme-list__use { grid-column: 3; }
+  .theme-list__delete { grid-column: 4; justify-items: start; }
+  .theme-list--removed .list__row-actions { grid-template-columns: 1fr; justify-items: end; }
+}
+
+.theme-editor {
+  /* Two of `.theme-grid`'s 280px columns, the gap between them, and their
+     card's padding (`.form-main`'s `--form-pad`) and border. */
+  --theme-fields-min: calc(2 * 280px + var(--sp-4) + 2 * var(--sp-4) + 2px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, calc(100% - var(--theme-fields-min) - var(--sp-5)), 400px);
+  gap: var(--sp-5);
+  align-items: start;
+}
+.theme-editor__fields,
+.theme-editor__preview { min-width: 0; }
+.theme-editor__preview { position: sticky; top: calc(var(--nav-h) + var(--sp-4)); }
+/* EVERY GROUP OF FIELDS IS ONE `form-grid`, in as many equal columns as fit,
+   and every group has the same columns, so the fields line up down the whole
+   editor: the grid's gap spaces its cells both ways, so each row of fields
+   starts at one height, and a column is never wider than the card
+   (`min(100%, …)`). 280px is a colour's box, the gap and the 226px its text
+   needs to show `rgba(255, 255, 255, 0.05)` whole. A colour's box and its
+   text share the cell, the text taking what is left and never more
+   (`min-width: 0`: a text box will not shrink below its own width without it,
+   and ran out of the last column). */
+.theme-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+/* EACH LOGO'S TILE IS THE GROUND IT STANDS ON in the theme being edited
+   (`--theme-tile`, set on the field): the top bar's background or the page's,
+   the light one under the logo for light backgrounds and the dark one under
+   its inverse, which a pale tile would hide. With no such ground in the theme
+   the tile is every picker's. */
+.theme-editor [data-theme-logo] .media-picker__preview { background: var(--theme-tile, var(--surface-2)); }
+.theme-field { min-width: 0; }
+.theme-field > .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.theme-field__row { display: flex; gap: var(--sp-2); min-width: 0; }
+.theme-field__pick {
+  flex: none;
+  width: 44px;
+  height: var(--control-h);
+  padding: 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.theme-field__value { flex: 1 1 0; width: auto; min-width: 0; font-family: var(--font-mono); }
+@media (max-width: 1280px) {
+  .theme-editor { grid-template-columns: minmax(0, 1fr); }
+  .theme-editor__preview { position: static; order: -1; }
+}
+
+/* THE PREVIEW: real cards, fields, buttons, notices and rows, which read the
+   tokens set on it; a bar and a sidebar drawn small, each with its own. It
+   stands on a card of the editor's, as the fields do, so the page colour it
+   paints is never the colour it lies on. */
+.theme-preview {
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  border: 1px solid var(--border);
+  border-radius: var(--r-surface);
+}
+.theme-preview__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: 44px;
+  padding: 0 var(--sp-3);
+  background: var(--surface);   /* as .nav-top is (nav.css) */
+  color: var(--ink);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+.theme-preview__brand { display: flex; align-items: center; gap: var(--sp-2); font-weight: var(--fw-semi); min-width: 0; }
+.theme-preview__mark { height: calc(var(--brand-mark-h, 28px) * 0.75); width: auto; }
+.theme-preview__brand.is-mark-only .theme-preview__name,
+.theme-preview__brand.is-name-only .theme-preview__mark { display: none; }
+.theme-preview__link { color: var(--ink-2); }
+.theme-preview__find {
+  margin-left: auto;
+  padding: 2px var(--sp-2);
+  color: var(--ink-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+}
+/* The sidebar is 112px, and narrower on a small phone, so the page beside it
+   keeps room for its card. */
+.theme-preview__body { display: grid; grid-template-columns: minmax(72px, min(34%, 112px)) minmax(0, 1fr); min-height: 380px; }
+.theme-preview__rail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sp-2) 0;
+  background: var(--bg);
+  color: var(--ink-2);
+  border-right: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+.theme-preview__row { display: flex; align-items: center; gap: 6px; padding: 6px; margin: 0 var(--sp-1); border-radius: var(--r); min-width: 0; }
+.theme-preview__row.is-active { background: var(--surface-2); color: var(--ink); font-weight: var(--fw-medium); }
+/* A row's glyph, as the sidebar draws it (shell.css): the text's colour, and
+   the sidebar's accent on the row you are on. */
+.theme-preview__glyph { flex: 0 0 auto; width: 12px; height: 12px; fill: currentColor; }
+.theme-preview__row.is-active .theme-preview__glyph { fill: var(--accent); }
+.theme-preview__label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.theme-preview__page { display: grid; gap: var(--sp-3); align-content: start; padding: var(--sp-3); background: var(--bg); }
+.theme-preview__page .form-card { --form-gap: var(--sp-3); --form-pad: var(--sp-3); }
+/* On a phone the preview's page is some 200px wide: its two buttons go one
+   under the other there, where side by side they pushed the card past it. */
+.theme-preview__page .form-actions { flex-wrap: wrap; }
+.theme-preview__page .alert,
+.theme-preview__page .flash { margin: 0; }
+.theme-preview__text { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
+.theme-preview__ink-2 { color: var(--ink-2); }
+.theme-preview__ink-3 { color: var(--ink-3); }
+.theme-preview__a { color: var(--accent); text-decoration: underline; }

@@ -318,6 +318,12 @@ final class Import
             $id = Media::findDescribed($image);
             if ($id === null) {
                 $out['log'][] = 'no featured image for ' . $what . ': ' . self::imageName($image) . ' is not in the library';
+                return null;
+            }
+            // ITS FOCAL POINT COMES WITH IT (`Media::describe()`), for a picture
+            // with none set here: one set in this library is this site's own.
+            if (isset($image['focus']) && Media::focus((array) Media::find($id)) === null && Media::setFocus($id, $image['focus'])) {
+                $out['log'][] = 'focal point set on ' . self::imageName($image) . ', as the file has it';
             }
             return $id;
         };
@@ -635,7 +641,7 @@ final class Import
      * with something to find it by.
      *
      * @param  array<string, mixed> $row
-     * @return array{name: string, file: string, size: int, sha256: string}|null
+     * @return array{name: string, file: string, size: int, sha256: string, focus?: array{x: int, y: int}}|null
      */
     private static function imageIn(array $row): ?array
     {
@@ -649,6 +655,11 @@ final class Import
             'size'   => (int) ($image['size'] ?? 0),
             'sha256' => strtolower(trim((string) ($image['sha256'] ?? ''))),
         ];
+        // Its focal point, when the file has one that can be kept (`Media::focusFrom()`).
+        $focus = is_array($image['focus'] ?? null) ? Media::focusFrom($image['focus']['x'] ?? null, $image['focus']['y'] ?? null) : null;
+        if (is_array($focus)) {
+            $found['focus'] = $focus;
+        }
 
         return $found['name'] !== '' || $found['file'] !== '' || $found['sha256'] !== '' ? $found : null;
     }

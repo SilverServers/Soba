@@ -35,11 +35,10 @@ use Cms\Ui\Status;
  * parent label above it to sit under, so the indent would stop meaning
  * anything. A deeper page still appears, indented once, rather than vanishing.
  *
- * AND THE NESTING IS NOT IN THE URL. The public route is `/{slug}` and
- * `Page::findBySlug()` takes one slug, so every page — child or not — lives at
- * `/its-own-slug`. `parent_id` orders the menu and nothing else. The sub-line
- * therefore shows the real address, not a path built out of the parent's TITLE
- * such as `/About/our-team`, which would be both wrong-cased and a 404.
+ * AND THE NESTING IS IN THE ADDRESS. A page under another is at that page's
+ * address and then its own (`Page::pathOf()`), so the sub-line shows that
+ * path, `/about/our-team`: the address the row's own link opens, made of each
+ * page's slug and never of a title.
  *
  * @var list<array<string, mixed>> $pages  from Page::all(), trash excluded
  * @var array<string, mixed>       $user
@@ -126,16 +125,9 @@ ob_start();
                 <?php
                 $isChild = !empty($page['parent_id']);
 
-                // THE SUB-LINE IS THE REAL URL, and every page's real URL is
-                // flat: the public route is `/{slug}` (www/index.php) and
-                // `Page::findBySlug()` takes ONE slug, so a child page lives at
-                // `/our-team`, not `/about/our-team`.
-                //
-                // The parent's TITLE printed into a fake path — `/About/our-team`
-                // — would be wrong twice: wrong case, and an address that 404s if
-                // anyone types it. `parent_id` orders the menu; it does not nest
-                // the URL. The INDENT is what carries the parent, and it is the
-                // only thing that should.
+                // THE SUB-LINE IS THE PAGE'S PATH: the slug of each page above
+                // it, then its own (`Page::pathOf()`), under its language's
+                // prefix. The indent says whose it is; the path says where.
                 // NOT `=== 'published'`. The person reading this list is signed
                 // in, and every status but `trash` opens for them — see the note
                 // in pages/edit.php. Restricting it to Published would put a view
@@ -160,7 +152,7 @@ ob_start();
                     <div class="entry-list__main">
                         <a class="list__row-link list__row-title"
                            href="<?= h(Url::admin('pages/' . (int) $page['id'] . '/edit')) ?>"><?= h((string) $page['title']) ?></a>
-                        <div class="list__row-sub">/<?= h(((string) $page['lang'] !== '' ? $page['lang'] . '/' : '') . $page['slug']) ?></div>
+                        <div class="list__row-sub">/<?= h(((string) $page['lang'] !== '' ? $page['lang'] . '/' : '') . \Cms\Models\Page::pathOf($page)) ?></div>
                         <?php // A TRANSLATION SAYS ITS LANGUAGE (`Content\Translation`). ?>
                         <?php if ((string) $page['lang'] !== ''): ?>
                             <div class="list__row-sub entry-list__lang">

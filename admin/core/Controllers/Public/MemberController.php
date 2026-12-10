@@ -457,8 +457,16 @@ class MemberController
             return;
         }
         MemberSession::end();
-        Member::delete($id, 'The member');
-        $this->notice('Your account is deleted. What you bought stays in our books, without your name or address.');
+        $done = Member::delete($id, 'The member');
+        // A RENTAL OR A BOOKING NOT YET OVER keeps their details until it is,
+        // and says so: they still hold the equipment, or the time is to come.
+        $did  = array_keys(array_filter(['bought' => true, 'rented' => $done['rentals'] + $done['rentals_kept'] > 0,
+            'booked' => $done['bookings'] + $done['bookings_kept'] > 0]));
+        $last = array_pop($did);
+        $this->notice('Your account is deleted. What you ' . ($did !== [] ? implode(', ', $did) . ' or ' : '') . $last
+            . ' stays in our books, without your name or address.'
+            . ($done['rentals_kept'] + $done['bookings_kept'] > 0
+                ? ' A rental or booking not yet over keeps them until it is, so we can reach you about it.' : ''));
         $this->redirect(BASE_URL . '/account');
     }
 

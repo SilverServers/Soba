@@ -367,6 +367,7 @@ final class Sidebar
             'words'          => 'quote-left',
             // Settings → Branding: the site's own mark on the admin.
             'branding'       => 'star',
+            'admin-themes'   => 'droplet',
             'email'          => 'mail',
 
             // ── Content Type menu_icon values ───────────────────────────────

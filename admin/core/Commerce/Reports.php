@@ -65,17 +65,18 @@ final class Reports
     /**
      * The totals for the stretch.
      *
-     * @return array{orders: int, items: int, goods: int, discount: int, delivery: int, tax: int, total: int, refunded: int, net: int}
+     * @return array{orders: int, items: int, goods: int, discount: int, delivery: int, fees: int, tax: int, total: int, refunded: int, net: int}
      */
     public static function summary(string $from, string $to): array
     {
-        $out = ['orders' => 0, 'items' => 0, 'goods' => 0, 'discount' => 0, 'delivery' => 0, 'tax' => 0, 'total' => 0, 'refunded' => 0, 'net' => 0];
+        $out = ['orders' => 0, 'items' => 0, 'goods' => 0, 'discount' => 0, 'delivery' => 0, 'fees' => 0, 'tax' => 0, 'total' => 0, 'refunded' => 0, 'net' => 0];
         foreach (self::orders($from, $to) as $o) {
             $out['orders']++;
             $out['items']    += (int) $o['items'];
             $out['goods']    += (int) $o['subtotal'];
             $out['discount'] += (int) $o['discount_total'];
             $out['delivery'] += (int) $o['shipping_total'];
+            $out['fees']     += (int) $o['fee_total'];
             $out['tax']      += (int) $o['tax_total'];
             $out['total']    += (int) $o['total'];
             $out['refunded'] += (int) $o['refunded'];
@@ -260,7 +261,7 @@ final class Reports
     {
         [$start, $end] = self::bounds($from, $to);
         $stmt = Database::getInstance()->prepare(
-            "SELECT o.id, o.created_at, o.subtotal, o.discount_total, o.shipping_total, o.tax_total, o.total,
+            "SELECT o.id, o.created_at, o.subtotal, o.discount_total, o.shipping_total, o.fee_total, o.tax_total, o.total,
                     o.tax_country, o.tax_region, COALESCE(r.refunded, 0) AS refunded,
                     (SELECT COALESCE(SUM(i.quantity - i.refunded_qty), 0) FROM order_items i WHERE i.order_id = o.id) AS items
                FROM orders o

@@ -76,7 +76,9 @@ return [
         // above all. form-numbers.php sets the number the next form
         // submission takes. media-site-files.php puts files the site already
         // has under its web root into the library where they are.
-        // admin-theme.php lists the admin's themes and checks a site's own.
+        // admin-theme.php lists the admin's themes, checks a site's own, and
+        // makes, copies, shows, sets and deletes them, puts one in use and
+        // puts a deleted one back, as Settings → Admin themes does.
         // health.php prints System health and what going to production
         // changes, so a launch can rest on one command.
         'admin/bin/migrate.php',
@@ -127,7 +129,8 @@ return [
         'www/uploads/',
         // The site's public files. www/site/theme.css loads after the CMS's
         // own stylesheets on the public pages when it exists, and each
-        // stylesheet in www/site/admin-themes/ is an admin theme (`Ui\Theme`).
+        // stylesheet in www/site/admin-themes/ is an admin theme, or the
+        // site's changes to one the CMS ships (`Ui\Theme`).
         'www/site/',
     ],
 

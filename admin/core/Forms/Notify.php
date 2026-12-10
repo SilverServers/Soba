@@ -325,11 +325,11 @@ final class Notify
         }
         $body .= "\n" . str_repeat('-', 50) . "\n";
         // THE SITE'S CLOCK, as the submissions screen shows it (`Dates`), and
-        // named: in UTC a message sent at 1:48 pm read 20:48. A submission
+        // its offset from UTC: in UTC a message sent at 1:48 pm read 20:48. A submission
         // sent again keeps its own time (`resend()`).
         $now   = time();
         $at    = ($stored = (string) ($meta['submitted_at'] ?? '')) !== '' && ($ts = strtotime($stored . ' UTC')) !== false ? $ts : $now;
-        $body .= 'Submitted at: ' . Dates::stamp($at) . ' ' . Dates::format($at, 'T') . "\n";
+        $body .= 'Submitted at: ' . Dates::stamp($at) . ' ' . Dates::offset($at) . "\n";
         $body .= 'IP: ' . ((string) ($meta['ip'] ?? '') !== '' ? $meta['ip'] : 'unknown') . "\n";
         // WHERE IT IS KEPT, for whoever reads this: the submission in the
         // inbox, its files beside it. None in a static copy, which has no inbox.
@@ -337,7 +337,7 @@ final class Notify
             $body .= 'In the inbox: ' . ADMIN_URL . '/forms/submissions/' . $meta['submission_id'] . "\n";
         }
         if (($meta['resent'] ?? '') === '1') {
-            $body .= 'Sent again from the inbox: ' . Dates::stamp($now) . ' ' . Dates::format($now, 'T') . "\n";
+            $body .= 'Sent again from the inbox: ' . Dates::stamp($now) . ' ' . Dates::offset($now) . "\n";
         }
 
         return $body;

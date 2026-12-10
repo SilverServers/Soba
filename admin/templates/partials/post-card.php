@@ -25,7 +25,8 @@ $archetypes = $cardType['archetypes'] ?? ['post'];
 $isListing  = in_array('listing', $archetypes, true);
 $isProduct  = in_array('product', $archetypes, true);
 $isEvent    = in_array('event', $archetypes, true);
-$meta       = $p['meta'] ?? [];
+// As its type has them: a field the type leaves out is read as never set.
+$meta       = \Cms\ContentType\ContentTypeSchema::kept((string) ($p['post_type'] ?? ''), $p['meta'] ?? []);
 // A plain-text field as typed — `FieldRenderer::plain()`; each print below
 // escapes it once.
 $plain      = static fn (string $key): string => \Cms\ContentType\FieldRenderer::plain($meta[$key] ?? '');

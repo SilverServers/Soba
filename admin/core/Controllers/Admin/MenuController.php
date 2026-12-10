@@ -457,7 +457,8 @@ class MenuController
                 'label'       => (string) ($type['label'] ?? $key),
                 // THE TYPE'S OWN GLYPH, the one the sidebar draws for it.
                 'icon'        => (string) ($type['menu_icon'] ?? 'file-text'),
-                'archive_url' => '/' . $slug,
+                // '' for a type with no archive of its own: its entries are offered, All of them is not.
+                'archive_url' => Registry::hasArchive((string) $key) ? '/' . $slug : '',
                 // Its archive has an address in the second language too.
                 'translates'  => \Cms\Content\Translation::translates((string) $key),
                 'entries'     => $rows,

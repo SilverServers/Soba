@@ -146,7 +146,7 @@ final class SearchController
         // A PAGE'S SUMMARY IS SEARCHED TOO (migration 135), as an entry's excerpt is.
         [$narrow, $args] = self::narrowing($q, ['title', 'excerpt', 'content']);
         $pages = self::kept(
-            "SELECT id, title, slug, lang, content, excerpt, featured_image_id, updated_at
+            "SELECT id, parent_id, title, slug, lang, content, excerpt, featured_image_id, updated_at
                FROM pages
               WHERE " . \Cms\Models\Page::live() . $narrow . "
            ORDER BY " . ($q === null ? '' : '(title LIKE ?) DESC, ') . 'updated_at DESC, id DESC',

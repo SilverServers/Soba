@@ -7,12 +7,19 @@ namespace Cms\Ui;
 /**
  * The admin's themes, and which one a page wears.
  *
- * THE CMS SHIPS FOUR (`SHIPPED`): Carton, the default, ink chrome over paper
- * pages with cream panels; Tuxedo; and Midnight and Pearl, Tuxedo's full-dark
- * and full-light versions (`tokens/signature-styles.css`). A site adds its own
- * as one stylesheet in `www/site/admin-themes/<key>.css`, the site's folder,
- * which no package ships and no update touches. Nothing registers it: the
- * file is the theme.
+ * THE CMS SHIPS FOUR (`SHIPPED`): Carton, the one in use until a site says
+ * otherwise, ink chrome over paper pages with cream panels; Tuxedo; and
+ * Midnight and Pearl, Tuxedo's full-dark and full-light versions
+ * (`tokens/signature-styles.css`). A site adds its own as one stylesheet in
+ * `www/site/admin-themes/<key>.css`, the site's folder, which no package ships
+ * and no update touches. Nothing registers it: the file is the theme.
+ *
+ * EVERY THEME IS THE SITE'S TO CHANGE OR DELETE, the four included. A
+ * stylesheet in the site's folder under one of their keys is the site's
+ * version of that theme: it loads after the CMS's own, so what it sets wins
+ * and the rest stays as shipped. One the site deleted is listed in the option
+ * `admin_themes_removed` and is no longer a theme here until it is put back.
+ * The one in use (`defaultKey()`) cannot be deleted, so a site always has one.
  *
  * A SITE'S THEME is written the way Tuxedo's blocks are: a
  * `:root[data-theme="<key>"]` block with the full set of tokens, and, for
@@ -26,25 +33,27 @@ namespace Cms\Ui;
  *
  * WHICH A SITE OFFERS (`offered()`): every one, Carton first, unless
  * config.php names them — `'admin_themes' => ['clientname', 'tuxedo']` —
- * when it is those, in that order. The first offered is the default.
+ * when it is those, in that order.
+ *
+ * THE ONE IN USE (`defaultKey()`): the theme Settings → Admin themes names
+ * (the option `admin_theme`) while the site offers it, else the first offered.
  *
  * WHO WEARS WHICH: a user's own choice (`users.theme_preset`, migration 006),
  * set on their account; the pages at the sign-in address wear the one
  * Settings → Branding names (`Branding::signInTheme()`). Anything else, or a
- * theme no longer there or no longer offered, is the default.
+ * theme no longer there or no longer offered, is the one in use.
  *
  * `data-theme` and `data-radius` are two independent attributes on `<html>`,
  * and BOTH MUST BE SERVER-RENDERED: if JavaScript stamps them after load,
  * every navigation paints the default for a frame and then swaps.
  *
  * CORNERS (`CORNERS`): an account's own too, set beside its admin theme
- * (`users.radius_pref`, migration 037, NULL for its theme's). Square is
- * `classic`; Rounded is `modern`, which rounds every surface, control and
- * floater, each by its own tier (tokens-base.css). A theme names its corners
- * on a `Corners: rounded` or `Corners: square` line beside its `Name:`
- * (`corners()`), and is Square when it names none, as the four the CMS ships
- * are: an account that has not chosen wears its theme's corners, and the pages
- * at the sign-in address wear the sign-in theme's.
+ * (`users.radius_pref`, migration 037, NULL for Square). Square is `classic`;
+ * Rounded is `modern`, which rounds every surface, control and floater, each
+ * by its own tier (tokens-base.css). NO THEME NAMES CORNERS: a theme is its
+ * colours and its logos, so an account that has not chosen is Square under
+ * every theme, and so are the pages at the sign-in address, where nobody is
+ * signed in. A `Corners:` line in a stylesheet is a note like any other.
  *
  * DESIGN-LINT: RAW-HEX-OK — this class IS the theme colour vocabulary. The
  * shipped themes' first-paint colours are declared here and mirrored by the
@@ -53,25 +62,32 @@ namespace Cms\Ui;
 final class Theme
 {
     /**
-     * FLAT IS THE DEFAULT, for a theme that names no corners. `classic` zeroes
-     * every tier, floaters included.
+     * FLAT IS THE DEFAULT, for an account that has not chosen and for the
+     * pages at the sign-in address. `classic` zeroes every tier, floaters
+     * included.
      */
     public const DEFAULT_RADIUS = 'classic';
 
     /** The radius axis. Both values are legal on every theme. */
     public const RADII = ['modern', 'classic'];
 
-    /** The corners an account may choose, by their names on its page; the one its theme names is the default. */
+    /** The corners an account may choose, by their names on its page: Square, the default, first. */
     public const CORNERS = ['classic' => 'Square', 'modern' => 'Rounded'];
 
     /** Where a site keeps its own admin themes, under its web root. */
     public const SITE_DIR = 'site/admin-themes';
 
     /**
-     * The themes the CMS ships, by key, the default first: a site's own may
-     * not take one of these keys (`site()`, `admin/bin/admin-theme.php`).
+     * The themes the CMS ships, by key, Carton first: a stylesheet of the
+     * site's under one of these keys is the site's version of that theme.
      */
     public const SHIPPED = ['carton', 'tuxedo', 'midnight', 'pearl'];
+
+    /** The option naming the theme in use: a theme's key, or absent for the first offered. */
+    public const IN_USE_KEY = 'admin_theme';
+
+    /** The option listing the shipped themes the site deleted: a JSON list of their keys. */
+    public const REMOVED_KEY = 'admin_themes_removed';
 
     /** A site theme's key: its file name, plain enough for an attribute and a path. */
     private const KEY = '/^[a-z0-9][a-z0-9-]{0,40}$/';
@@ -82,39 +98,91 @@ final class Theme
     /** @var list<string>|null config.php's 'admin_themes', once read */
     private static ?array $named = null;
 
+    /** @var array{in_use: string, removed: list<string>}|null the site's two options, once read */
+    private static ?array $kept = null;
+
+    /** @var array<string, array{root: array<string, string>, nav: array<string, string>|null, rail: array<string, string>|null}> each theme's tokens, once read */
+    private static array $tokens = [];
+
     /**
-     * Every theme a page may wear: the four the CMS ships, the default first,
-     * then the site's own.
+     * Every theme a page may wear: the ones the CMS ships that the site has
+     * kept, Carton first, each as the site changed it when it has, then the
+     * site's own. A site always has one: with every theme gone, the four the
+     * CMS ships are there again.
      *
      * `bg` is the theme's `--bg`; `chrome` the top bar's and the sidebar's
      * backgrounds. All three are painted by the first-paint skeleton in
      * head.php, so the blank frame before the stylesheets parse already shows
-     * the admin's structure in its colours. `href` is a site theme's
-     * stylesheet, null for the shipped ones.
+     * the admin's structure in its colours. `href` is the stylesheet of a
+     * site's own theme, or of its version of a shipped one; null for a theme
+     * as the CMS ships it.
      *
-     * @return list<array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},corners:string,href:?string}>
+     * @return list<array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},href:?string,logo:int,logo_dark:int,logo_place:string,signin_place:string}>
      */
     public static function all(): array
     {
-        return array_merge([
-            ['key' => 'carton',   'label' => 'Carton',   'kind' => 'light',
-             'bg' => '#f6f1e8', 'chrome' => ['nav' => '#1d1b16', 'rail' => '#1d1b16'], 'corners' => 'classic', 'href' => null],
-            ['key' => 'tuxedo',   'label' => 'Tuxedo',   'kind' => 'light',
-             'bg' => '#edf1f5', 'chrome' => ['nav' => '#0d1218', 'rail' => '#06090c'], 'corners' => 'classic', 'href' => null],
-            ['key' => 'midnight', 'label' => 'Midnight', 'kind' => 'dark',
-             'bg' => '#06090c', 'chrome' => ['nav' => '#0d1218', 'rail' => '#06090c'], 'corners' => 'classic', 'href' => null],
-            ['key' => 'pearl',    'label' => 'Pearl',    'kind' => 'light',
-             'bg' => '#edf1f5', 'chrome' => ['nav' => '#fafcfd', 'rail' => '#edf1f5'], 'corners' => 'classic', 'href' => null],
-        ], self::site());
+        $site    = self::site();
+        $own     = array_column($site, null, 'key');
+        $removed = self::kept()['removed'];
+        $out     = [];
+        foreach (self::shippedRows() as $row) {
+            if (isset($own[$row['key']])) {
+                $out[] = $own[$row['key']];
+            } elseif (!in_array($row['key'], $removed, true)) {
+                $out[] = $row;
+            }
+        }
+        foreach ($site as $row) {
+            if (!in_array($row['key'], self::SHIPPED, true)) {
+                $out[] = $row;
+            }
+        }
+
+        return $out !== [] ? $out : self::shippedRows();
+    }
+
+    /**
+     * The four the CMS ships, as it ships them.
+     *
+     * @return list<array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},href:?string,logo:int,logo_dark:int,logo_place:string,signin_place:string}>
+     */
+    private static function shippedRows(): array
+    {
+        $as = ['href' => null, 'logo' => 0, 'logo_dark' => 0, 'logo_place' => 'logo-and-name', 'signin_place' => 'logo'];
+
+        return [
+            ['key' => 'carton',   'label' => 'Carton',   'kind' => 'light', 'bg' => '#f6f1e8', 'chrome' => ['nav' => '#1d1b16', 'rail' => '#1d1b16']] + $as,
+            ['key' => 'tuxedo',   'label' => 'Tuxedo',   'kind' => 'light', 'bg' => '#edf1f5', 'chrome' => ['nav' => '#0d1218', 'rail' => '#06090c']] + $as,
+            ['key' => 'midnight', 'label' => 'Midnight', 'kind' => 'dark',  'bg' => '#06090c', 'chrome' => ['nav' => '#0d1218', 'rail' => '#06090c']] + $as,
+            ['key' => 'pearl',    'label' => 'Pearl',    'kind' => 'light', 'bg' => '#edf1f5', 'chrome' => ['nav' => '#fafcfd', 'rail' => '#edf1f5']] + $as,
+        ];
+    }
+
+    /** The shipped themes the site deleted, each one it can put back. */
+    public static function removed(): array
+    {
+        $here = array_column(self::all(), 'key');
+        return array_values(array_filter(self::kept()['removed'], static fn (string $key): bool => !in_array($key, $here, true)));
+    }
+
+    /** Whether a theme is one the site has: the only ones that can be opened, copied, used or deleted. */
+    public static function has(string $key): bool
+    {
+        return in_array($key, array_column(self::all(), 'key'), true);
+    }
+
+    /** Whether the theme's stylesheet is the site's: a theme of its own, or its version of a shipped one. */
+    public static function changedHere(string $key): bool
+    {
+        return self::has($key) && self::get($key)['href'] !== null;
     }
 
     /**
      * The themes this site offers, in its order: the ones config.php names
      * (`'admin_themes'`), passing over a key that names no theme, or, without
-     * the key or with none that names one, every theme. The first is the
-     * default.
+     * the key or with none that names one, every theme.
      *
-     * @return list<array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},corners:string,href:?string}>
+     * @return list<array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},href:?string,logo:int,logo_dark:int,logo_place:string,signin_place:string}>
      */
     public static function offered(): array
     {
@@ -131,10 +199,57 @@ final class Theme
         return $out !== [] ? $out : $all;
     }
 
-    /** The theme an account wears until it chooses one: the first the site offers. */
+    /**
+     * The theme in use: what an account wears until it chooses one, and what
+     * one that wore a theme since deleted wears. The one Settings → Admin
+     * themes names while the site offers it, else the first the site offers.
+     */
     public static function defaultKey(): string
     {
-        return (string) self::offered()[0]['key'];
+        $offered = self::offered();
+        $chosen  = self::kept()['in_use'];
+        foreach ($offered as $t) {
+            if ($t['key'] === $chosen) {
+                return $chosen;
+            }
+        }
+
+        return (string) $offered[0]['key'];
+    }
+
+    /**
+     * Make a theme the one in use. Null when done, else why not: only a theme
+     * the site offers can be.
+     */
+    public static function useNow(string $key): ?string
+    {
+        if (!self::offers($key)) {
+            return self::has($key)
+                ? 'config.php\'s admin_themes does not offer that theme, so it cannot be the one in use.'
+                : 'There is no such theme.';
+        }
+        \Cms\Models\Option::set(self::IN_USE_KEY, $key);
+        self::$kept = null;
+
+        return null;
+    }
+
+    /** Mark a shipped theme as deleted by the site, or put it back. */
+    public static function markRemoved(string $key, bool $removed): void
+    {
+        if (!in_array($key, self::SHIPPED, true)) {
+            return;
+        }
+        $list = array_values(array_diff(self::kept()['removed'], [$key]));
+        if ($removed) {
+            $list[] = $key;
+        }
+        if ($list === []) {
+            \Cms\Models\Option::delete(self::REMOVED_KEY);
+        } else {
+            \Cms\Models\Option::set(self::REMOVED_KEY, (string) json_encode($list));
+        }
+        self::$kept = null;
     }
 
     /** Whether the site offers this theme: the only ones an account or the sign-in pages may wear. */
@@ -148,20 +263,17 @@ final class Theme
         return false;
     }
 
-    /** A theme's row, or the default's when the key names none. */
+    /** A theme's row, or the row of the one in use when the key names none. */
     public static function get(string $key): array
     {
-        foreach (self::all() as $t) {
-            if ($t['key'] === $key) {
-                return $t;
-            }
-        }
-        return self::offered()[0];
+        $all = array_column(self::all(), null, 'key');
+
+        return $all[$key] ?? $all[self::defaultKey()];
     }
 
     /**
      * Which theme a signed-in user's pages wear: their own choice while the
-     * site offers it, else the default.
+     * site offers it, else the one in use.
      *
      * @param array<string, mixed>|null $user
      */
@@ -172,32 +284,15 @@ final class Theme
     }
 
     /**
-     * Which corners a signed-in user's pages wear: their own choice, else the
-     * corners of the theme they wear (`$theme`, their own when not given).
+     * Which corners a page wears: its viewer's own choice, else Square. The
+     * theme has no say, and with nobody signed in the page is Square.
      *
      * @param array<string, mixed>|null $user
      */
-    public static function resolveRadius(?array $user, ?string $theme = null): string
+    public static function resolveRadius(?array $user): string
     {
         $stored = (string) ($user['radius_pref'] ?? '');
-        return in_array($stored, self::RADII, true) ? $stored : self::corners($theme ?? self::resolve($user));
-    }
-
-    /** A theme's own corners: `modern` when its `Corners:` line says rounded, else `classic`. */
-    public static function corners(string $key): string
-    {
-        $corners = (string) (self::get($key)['corners'] ?? '');
-        return in_array($corners, self::RADII, true) ? $corners : self::DEFAULT_RADIUS;
-    }
-
-    /**
-     * The word on a stylesheet's `Corners:` comment line, in lower case, or
-     * null when it has none. `rounded` and `square` name a theme's corners;
-     * `admin/bin/admin-theme.php check` refuses any other.
-     */
-    public static function cornersSaid(string $css): ?string
-    {
-        return preg_match('/^\s*(?:\/\*+|\*+)?\s*Corners:\s*(.*?)\s*(?:\*\/)?\s*$/m', $css, $m) === 1 ? strtolower(trim($m[1], " */")) : null;
+        return in_array($stored, self::RADII, true) ? $stored : self::DEFAULT_RADIUS;
     }
 
     /**
@@ -217,17 +312,134 @@ final class Theme
         return self::get($key)['kind'] === 'dark' ? 'dark' : 'light';
     }
 
-    /** A site theme's stylesheet address, or null for a theme the CMS ships. */
+    /** The address of a theme's stylesheet in the site's folder, or null for a theme as the CMS ships it. */
     public static function stylesheet(string $key): ?string
     {
         return self::get($key)['key'] === $key ? self::get($key)['href'] : null;
     }
 
-    /** Forget the site's themes and config.php's list read this request: after a test writes one. */
+    /** Forget the site's themes, its options and config.php's list read this request: after one is written. */
     public static function reset(): void
     {
-        self::$site  = null;
-        self::$named = null;
+        self::$site   = null;
+        self::$named  = null;
+        self::$kept   = null;
+        self::$tokens = [];
+    }
+
+    /**
+     * The site's two options, each read back checked: the key of the theme in
+     * use ('' for none named) and the shipped themes it deleted. A page that
+     * cannot reach the database, as the set-up pages cannot, has neither.
+     *
+     * @return array{in_use: string, removed: list<string>}
+     */
+    private static function kept(): array
+    {
+        if (self::$kept !== null) {
+            return self::$kept;
+        }
+        $raw = [self::IN_USE_KEY => '', self::REMOVED_KEY => ''];
+        try {
+            $raw = \Cms\Models\Option::getMany($raw);
+        } catch (\Throwable) {
+            // As shipped: nothing named, nothing deleted.
+        }
+        $removed = json_decode((string) $raw[self::REMOVED_KEY], true);
+
+        return self::$kept = [
+            'in_use'  => (string) $raw[self::IN_USE_KEY],
+            'removed' => is_array($removed) ? array_values(array_intersect(self::SHIPPED, $removed)) : [],
+        ];
+    }
+
+    /** The two options as `kept()` gives them, set by a test; null reads them again. */
+    public static function keep(?string $inUse, array $removed = []): void
+    {
+        self::$kept = $inUse === null ? null : ['in_use' => $inUse, 'removed' => array_values(array_intersect(self::SHIPPED, $removed))];
+    }
+
+    /**
+     * A theme's tokens as its stylesheets set them, for the admin themes'
+     * list and editor: the page's (`root`), over the base sheet's bare `:root`
+     * every theme starts from; and its top bar's and its sidebar's blocks
+     * (`nav`, `rail`), null for a theme without one of its own, whose chrome
+     * wears the page's. A shipped theme's come from the token sheet the CMS
+     * ships, with the site's version of it over them; a site's own from its
+     * file. Read once a request. A key that names no theme reads the tokens of
+     * the one in use.
+     *
+     * @return array{root: array<string, string>, nav: array<string, string>|null, rail: array<string, string>|null}
+     */
+    public static function tokens(string $key): array
+    {
+        $key = (string) self::get($key)['key'];
+        if (isset(self::$tokens[$key])) {
+            return self::$tokens[$key];
+        }
+        $file = (defined('PUBLIC_PATH') ? PUBLIC_PATH : '') . '/' . self::SITE_DIR . '/' . $key . '.css';
+        $css  = is_file($file) ? (string) file_get_contents($file) : '';
+
+        return self::$tokens[$key] = self::over(self::shippedTokens($key), self::fileTokens($key, $css));
+    }
+
+    /**
+     * A theme's tokens as the CMS ships it, whatever the site has since made
+     * of it; for a key the CMS does not ship, the base sheet's alone.
+     *
+     * @return array{root: array<string, string>, nav: array<string, string>|null, rail: array<string, string>|null}
+     */
+    public static function shippedTokens(string $key): array
+    {
+        $dir  = defined('PUBLIC_PATH') ? PUBLIC_PATH : '';
+        $read = static fn (string $path): string => is_file($path) ? (string) file_get_contents($path) : '';
+        $base = self::fileTokens('', $read($dir . '/admin/assets/css/tokens-base.css'))['root'];
+        if (!in_array($key, self::SHIPPED, true)) {
+            return ['root' => $base, 'nav' => null, 'rail' => null];
+        }
+
+        return self::over(['root' => $base, 'nav' => null, 'rail' => null], self::fileTokens($key, $read($dir . '/admin/assets/css/tokens/signature-styles.css')));
+    }
+
+    /**
+     * The three blocks a stylesheet sets for a key: its page block ('' reads
+     * the bare `:root`), its top bar's and its sidebar's, each null when the
+     * stylesheet has none.
+     *
+     * @return array{root: array<string, string>|null, nav: array<string, string>|null, rail: array<string, string>|null}
+     */
+    private static function fileTokens(string $key, string $css): array
+    {
+        // Comments out of the way first, so none is read as part of a selector.
+        $css = (string) preg_replace('/\/\*.*?\*\//s', '', $css);
+        if ($key === '') {
+            return ['root' => self::block($css, ':root') ?? [], 'nav' => null, 'rail' => null];
+        }
+
+        return [
+            'root' => self::block($css, ':root[data-theme="' . $key . '"]'),
+            'nav'  => self::block($css, '.nav-top', $key),
+            'rail' => self::block($css, '.sb', $key) ?? self::block($css, '.nav-rail', $key),
+        ];
+    }
+
+    /**
+     * One set of blocks over another: what the upper sets wins, the rest shows
+     * through, and a block neither has stays null.
+     *
+     * @param array{root: array<string, string>|null, nav: array<string, string>|null, rail: array<string, string>|null} $under
+     * @param array{root: array<string, string>|null, nav: array<string, string>|null, rail: array<string, string>|null} $over
+     * @return array{root: array<string, string>, nav: array<string, string>|null, rail: array<string, string>|null}
+     */
+    private static function over(array $under, array $over): array
+    {
+        $out = [];
+        foreach (['root', 'nav', 'rail'] as $part) {
+            $out[$part] = $under[$part] === null && $over[$part] === null ? null : array_merge($under[$part] ?? [], $over[$part] ?? []);
+        }
+        $out['root'] ??= [];
+
+        return $out;
     }
 
     /**
@@ -254,9 +466,9 @@ final class Theme
     }
 
     /**
-     * The site's own themes: each `www/site/admin-themes/<key>.css` whose key is
-     * plain, is not a shipped theme's, and which holds its
-     * `:root[data-theme="<key>"]` block. Sorted by name.
+     * The site's own stylesheets: each `www/site/admin-themes/<key>.css` whose
+     * key is plain and which holds its `:root[data-theme="<key>"]` block, a
+     * theme of the site's own or its version of a shipped one. Sorted by name.
      *
      * @return list<array<string, mixed>>
      */
@@ -269,8 +481,7 @@ final class Theme
         $files  = defined('PUBLIC_PATH') ? (glob(PUBLIC_PATH . '/' . self::SITE_DIR . '/*.css') ?: []) : [];
         foreach ($files as $file) {
             $key = basename($file, '.css');
-            if (preg_match(self::KEY, $key) !== 1 || in_array($key, self::SHIPPED, true)
-                || !is_file($file) || filesize($file) > 512 * 1024) {
+            if (preg_match(self::KEY, $key) !== 1 || !is_file($file) || filesize($file) > 512 * 1024) {
                 continue;
             }
             $theme = self::read($key, (string) file_get_contents($file));
@@ -284,27 +495,35 @@ final class Theme
     }
 
     /**
-     * A site theme's row from its stylesheet, or null when it has no
-     * `:root[data-theme="<key>"]` block. Public for `admin/bin/admin-theme.php`,
-     * which reads a file the same way the admin will.
+     * A theme's row from its stylesheet in the site's folder, or null when it
+     * has no `:root[data-theme="<key>"]` block. Under a shipped theme's key the
+     * stylesheet is read over that theme as shipped, as a page applies it.
+     * Public for `admin/bin/admin-theme.php`, which reads a file the same way
+     * the admin will.
      *
-     * @return array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},corners:string,href:string}|null
+     * @return array{key:string,label:string,kind:string,bg:string,chrome:array{nav:string,rail:string},href:string,logo:int,logo_dark:int,logo_place:string,signin_place:string}|null
      */
     public static function read(string $key, string $css): ?array
     {
         // ITS NAME from its comment line `Name: …`, then every comment out of
         // the way, so no comment is read as part of a selector.
         $name = preg_match('/^\s*(?:\/\*+|\*+)?\s*Name:\s*(.+?)\s*(?:\*\/)?\s*$/m', $css, $m) === 1 ? mb_substr(trim($m[1], " */"), 0, 60) : '';
-        // ITS CORNERS from its comment line `Corners: …`: rounded, else Square.
-        $corners = self::cornersSaid($css) === 'rounded' ? 'modern' : self::DEFAULT_RADIUS;
-        $css  = (string) preg_replace('/\/\*.*?\*\//s', '', $css);
-        $root = self::block($css, ':root[data-theme="' . $key . '"]');
-        if ($root === null) {
+        // ITS LOGOS AND WHERE THEY STAND, from its other comment lines.
+        $said = ThemeFile::said($css);
+        $own  = self::fileTokens($key, $css);
+        // UNDER A SHIPPED THEME'S KEY the file is the site's changes to that
+        // theme, which may be to its top bar or sidebar alone: the theme as
+        // shipped is beneath whatever it holds. Any other file is a theme
+        // only with a page block of its own.
+        $shipped = in_array($key, self::SHIPPED, true);
+        if ($own['root'] === null && !$shipped) {
             return null;
         }
+        $t    = $shipped ? self::over(self::shippedTokens($key), $own) : $own;
+        $root = $t['root'];
         $bg   = self::hex($root['--bg'] ?? '') ?? '#edf1f5';
-        $nav  = self::block($css, '.nav-top', $key);
-        $rail = self::block($css, '.sb', $key) ?? self::block($css, '.nav-rail', $key);
+        $nav  = $t['nav'];
+        $rail = $t['rail'];
 
         return [
             'key'    => $key,
@@ -312,12 +531,12 @@ final class Theme
             'kind'   => trim((string) ($root['--color-scheme'] ?? '')) === 'dark' ? 'dark' : 'light',
             'bg'     => $bg,
             'chrome' => [
-                'nav'  => self::hex($nav['--bg'] ?? $nav['--surface'] ?? '') ?? $bg,
+                // The bar is painted with its --surface (nav.css).
+                'nav'  => self::hex($nav['--surface'] ?? $nav['--bg'] ?? '') ?? $bg,
                 'rail' => self::hex($rail['--bg'] ?? '') ?? $bg,
             ],
-            'corners' => $corners,
             'href'   => \Cms\Helpers\Asset::site(self::SITE_DIR . '/' . $key . '.css'),
-        ];
+        ] + $said;
     }
 
     /**

@@ -41,6 +41,17 @@ class ArchetypeDefaults
         'product_needs_delivery', 'product_manage_stock', 'product_stock_qty', 'product_stock_status']];
 
     /**
+     * WHAT A TYPE MADE WITH AN ARCHETYPE STARTS WITHOUT, on the Content Types
+     * screen: a course is not posted and its places are not stock, so a type
+     * made both a Course and a Product starts with the product's delivery and
+     * stock fields unticked under Product, each the owner's to tick
+     * (`type-form.js`). A type that exists keeps the fields it has.
+     *
+     * @var array<string, list<string>>
+     */
+    public const STARTS_WITHOUT = ['course' => ['product_needs_delivery', 'product_manage_stock', 'product_stock_qty', 'product_stock_status']];
+
+    /**
      * The product fields the archetypes given leave out (`LEAVES_OUT`).
      *
      * @param  list<string> $archetypes
@@ -318,6 +329,35 @@ class ArchetypeDefaults
                     'width'        => 'third',
                     'instructions' => '28 days. Blank: priced by the week and the day.',
                 ],
+                // WHAT IS CHARGED AT RETURN beyond the days (`Rentals\Charges`):
+                // the hours on its meter a day includes and what each hour
+                // over costs, and what a day late costs. Each is typed, never
+                // worked out from the rates; blank charges nothing for hours,
+                // and a late day at the day rate.
+                [
+                    'key'          => 'rental_hours_included',
+                    'label'        => 'Hours a day includes',
+                    'type'         => 'number',
+                    'min'          => '0',
+                    'width'        => 'third',
+                    'instructions' => 'On its hour meter, for each day rented. Blank: no limit.',
+                ],
+                [
+                    'key'          => 'rental_rate_hour',
+                    'label'        => 'Extra-hour rate',
+                    'type'         => 'number',
+                    'min'          => '0',
+                    'width'        => 'third',
+                    'instructions' => 'Each hour over what the days include.',
+                ],
+                [
+                    'key'          => 'rental_rate_late',
+                    'label'        => 'Late rate',
+                    'type'         => 'number',
+                    'min'          => '0',
+                    'width'        => 'third',
+                    'instructions' => 'Each day it comes back late. Blank: the day rate.',
+                ],
                 [
                     'key'          => 'rental_deposit',
                     'label'        => 'Deposit',
@@ -335,6 +375,23 @@ class ArchetypeDefaults
                         'online'  => 'Booked and paid online',
                         'reserve' => 'Reserved online, paid in person',
                     ],
+                ],
+                // WHAT IS READ AT THE HANDOVER, out and back, and printed on
+                // the rental's agreement (`Rentals\Agreement`): ticked, staff
+                // give each unit's reading at check-out and check-in.
+                [
+                    'key'          => 'rental_reads_hours',
+                    'label'        => 'Has an hour meter',
+                    'type'         => 'checkbox',
+                    'width'        => 'half',
+                    'instructions' => 'Its hours are read at check-out and check-in.',
+                ],
+                [
+                    'key'          => 'rental_reads_fuel',
+                    'label'        => 'Takes fuel',
+                    'type'         => 'checkbox',
+                    'width'        => 'half',
+                    'instructions' => 'Its fuel level is read at check-out and check-in.',
                 ],
             ],
 

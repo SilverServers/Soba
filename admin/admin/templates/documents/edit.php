@@ -9,9 +9,10 @@ use Cms\Security\Csrf;
 
 /**
  * A DOCUMENT TO SIGN (`Controllers\Admin\DocumentController`): its title and
- * wording, kept by version, and what it is signed for: every rental, some
- * items, or the items filed under some categories. A changed
- * title or wording is a new version; copies signed before keep theirs.
+ * wording, kept by version, with what the signer sees beside it, and what it
+ * is signed for: every rental, some items, or the items filed under some
+ * categories. A changed title or wording is a new version; copies signed
+ * before keep theirs.
  *
  * @var array<string, mixed>|null              $doc     null while it is new
  * @var array<string, mixed>                   $form    as stored, or as typed
@@ -69,10 +70,22 @@ ob_start();
                         <label class="label" for="f-document-title">Title</label>
                         <input class="input" type="text" id="f-document-title" name="title" maxlength="190" required value="<?= h((string) ($form['title'] ?? '')) ?>">
                     </div>
-                    <div class="field">
-                        <label class="label" for="f-document-wording">Wording</label>
-                        <textarea class="textarea" id="f-document-wording" name="wording" rows="16" required><?= h((string) ($form['wording'] ?? '')) ?></textarea>
-                        <p class="form-help">What a customer reads and signs. A blank line starts a new paragraph.</p>
+                    <?php // THE WORDING AND, BESIDE IT, WHAT THE SIGNER SEES: each
+                          // mark for initials drawn as its field (`Documents\Marks`,
+                          // `documents/wording.php`), drawn again as it is typed
+                          // (`document-wording.js`). ?>
+                    <div class="form-grid form-grid--2" data-document-wording>
+                        <div class="field">
+                            <label class="label" for="f-document-wording">Wording</label>
+                            <textarea class="textarea" id="f-document-wording" name="wording" rows="16" required><?= h((string) ($form['wording'] ?? '')) ?></textarea>
+                            <p class="form-help">What a customer reads and signs. A blank line starts a new paragraph. A line of its own reading [initials: what they initial] asks for the signer's initials there.</p>
+                        </div>
+                        <div class="field">
+                            <span class="label" id="f-document-preview-label">As the signer sees it</span>
+                            <div class="sign__wording" data-document-preview role="region" aria-labelledby="f-document-preview-label" tabindex="0"><?php
+                                $parts = \Cms\Documents\Marks::parts((string) ($form['wording'] ?? '')); $idBase = 'f-document-preview'; $posted = null; $typed = [];
+                                require ROOT_PATH . '/admin/templates/documents/wording.php'; ?></div>
+                        </div>
                     </div>
                 </div>
 
@@ -114,6 +127,7 @@ ob_start();
     <?php endif; ?>
 </div>
 <script src="<?= h(Asset::admin('js/entry-form.js')) ?>"></script>
+<script src="<?= h(Asset::admin('js/document-wording.js')) ?>"></script>
 <script src="<?= h(Asset::admin('js/confirm.js')) ?>"></script>
 <?php
 $pageContent = ob_get_clean();

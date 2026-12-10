@@ -2109,6 +2109,9 @@ body {
   margin: 0 0 var(--sp-5);
 }
 .rent-dates__title { margin: 0; }
+/* The same words at the head of the checkout's rental panel, spaced from what
+   follows them there as the panel's fields are from each other. */
+.shop-panel > .rent-dates__title:not(:last-child) { margin-bottom: var(--sp-4); }
 
 /* A document signed at the checkout: its wording in a box that scrolls, so a
    long agreement does not push the signature off the page, then the name,
@@ -2127,6 +2130,15 @@ body {
 }
 .rent-doc__wording:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .rent-doc .shop-check { margin-bottom: 0; }
+/* A MARK FOR INITIALS in the wording, where it stands (`Documents\Marks`):
+   apart from the clauses around it, its box as wide as initials need. A
+   wording with marks is shown whole: the signer types in it, and a box that
+   scrolls inside the page would hide a mark's fault below its edge. */
+.rent-doc__wording:has(.rent-doc__mark) { max-height: none; overflow: visible; }
+.rent-doc__mark { margin: var(--sp-3) 0; }
+.rent-doc__mark:first-child { margin-top: 0; }
+.rent-doc__mark:last-child { margin-bottom: 0; }
+.rent-doc__initials { max-width: 9rem; text-transform: uppercase; }
 .rent-pay p { margin: 0 0 var(--sp-3); }
 .shop-summary__detail { display: block; }
 
@@ -2255,6 +2267,9 @@ body {
    the address goes back to half, silently. `Checkout::WIDE_FIELDS` names them,
    and the template asks that list. */
 .shop-field--wide { grid-column: 1 / -1; }
+/* A GRID OF FIELDS AFTER ANOTHER, as a rental's pickup fields and its
+   questions follow its delivery's, is spaced from it as two of its fields are. */
+.shop-fields + .shop-fields { margin-top: var(--sp-4); }
 
 .shop-field { display: flex; flex-direction: column; gap: var(--sp-1); }
 .shop-field__label {
@@ -2278,6 +2293,9 @@ body {
 }
 textarea.shop-field__input { min-height: 0; padding: var(--sp-3); line-height: var(--lh); }
 .shop-field__input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* A VERB UNDER THE BOX IT FILLS, as Same as my address is under where a rental
+   will be used: its own width, and as far off the box as the signature's Clear. */
+.shop-field > .shop-btn { align-self: flex-start; margin-top: var(--sp-1); }
 .shop-field--error .shop-field__input { border-color: var(--danger); }
 .shop-field__error {
   margin: 0;
@@ -2313,8 +2331,8 @@ textarea.shop-field__input { min-height: 0; padding: var(--sp-3); line-height: v
 }
 .shop-check--agree { align-items: flex-start; }
 
-/* Whose receipt it is, at its foot: the business's name, address and GST/HST
-   number, in the quiet register of a letterhead's small print. */
+/* Whose receipt it is, at its foot: the business's name, address and tax
+   registration numbers, in the quiet register of a letterhead's small print. */
 .shop-business { margin: var(--sp-5) 0; }
 
 /* ── Payment method choice ───────────────────────────────────────────────── */

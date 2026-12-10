@@ -682,14 +682,14 @@ class Media
      * (not known), `created_at` may not.
      *
      * @param array<string, mixed> $data  Accepted keys: original_name, alt_text, folder_id, visibility,
-     *                                    taken_at, created_at
+     *                                    taken_at, created_at, focus_x, focus_y (`setFocus()`)
      */
     public static function update(int $id, array $data): bool
     {
         $pdo     = Database::getInstance();
         $fields  = [];
         $params  = [':id' => $id];
-        $allowed = ['original_name', 'alt_text', 'folder_id', 'visibility', 'taken_at', 'created_at'];
+        $allowed = ['original_name', 'alt_text', 'folder_id', 'visibility', 'taken_at', 'created_at', 'focus_x', 'focus_y'];
         if (array_key_exists('created_at', $data) && $data['created_at'] === null) {
             unset($data['created_at']);
         }
@@ -798,6 +798,8 @@ class Media
             return false;
         }
 
+        // The PNG kept of a logo for emails goes with its picture.
+        \Cms\Media\EmailLogo::forget($attachment);
         if (!self::isSiteFile($attachment)) {
             // Delete physical file, and its smaller widths
             \Cms\Media\Sizes::forget($attachment);
@@ -847,9 +849,10 @@ class Media
             return false;
         }
 
-        // A private file has no smaller widths at a public address; a file
-        // made public gets them below.
+        // A private file has no smaller widths at a public address, and no
+        // PNG of it for emails; a file made public gets its widths below.
         \Cms\Media\Sizes::forget($attachment);
+        \Cms\Media\EmailLogo::forget($attachment);
         $oldDir = self::getDirectory($oldVisibility);
         $newDir = self::getDirectory($newVisibility);
 
@@ -939,7 +942,12 @@ class Media
      * narrowest first:
      *
      *   ['url' => '/img/blog/x.jpg', 'width' => 1200, 'height' => 800, 'alt' => '…',
-     *    'variants' => [480 => '/img/blog/x-480.jpg', 768 => '/img/blog/x-768.jpg']]
+     *    'variants' => [480 => '/img/blog/x-480.jpg', 768 => '/img/blog/x-768.jpg'],
+     *    'focus' => ['x' => 50, 'y' => 20], 'position' => '50% 20%']
+     *
+     * ITS FOCAL POINT (`focus()`), for a template that cuts the picture to a
+     * frame of its own: `position` is ready to print as `object-position`, and
+     * both are the centre for a picture with none set.
      *
      * For any picture in the library: a file the site already had, with its
      * own copies beside it, or an upload, with the widths `Media\Sizes` made.
@@ -948,7 +956,7 @@ class Media
      * them from itself. A private picture has its `/files/{id}` address and no
      * variants. Null for no such file, or one that is not an image.
      *
-     * @return array{url: string, width: ?int, height: ?int, alt: string, variants: array<int, string>}|null
+     * @return array{url: string, width: ?int, height: ?int, alt: string, variants: array<int, string>, focus: array{x: int, y: int}, position: string}|null
      */
     public static function image(int|string|null $id): ?array
     {
@@ -970,7 +978,104 @@ class Media
             'height'   => $row['height'] !== null ? (int) $row['height'] : null,
             'alt'      => (string) ($row['alt_text'] ?? ''),
             'variants' => $variants,
+            'focus'    => self::focus($row) ?? self::CENTRE,
+            'position' => self::position($row),
         ];
+    }
+
+    /** Where a picture with no focal point is cut about: its middle. */
+    public const CENTRE = ['x' => 50, 'y' => 50];
+
+    /** What a focal point that cannot be kept is told. */
+    public const FOCUS_NEEDED = 'A focal point is two whole numbers from 0 to 100: how far across the picture, and how far down.';
+
+    /**
+     * A PICTURE'S FOCAL POINT (migration 169): the part of it that stays in
+     * view when a frame cuts it to another shape, as two whole percentages,
+     * across from its left edge and down from its top. Staff set it on the
+     * picture in the media library. Null when none is set, and the picture is
+     * then cut about its centre.
+     *
+     * @param  array<string, mixed> $attachment
+     * @return array{x: int, y: int}|null
+     */
+    public static function focus(array $attachment): ?array
+    {
+        $x = $attachment['focus_x'] ?? null;
+        $y = $attachment['focus_y'] ?? null;
+        if ($x === null || $y === null) {
+            return null;
+        }
+
+        return ['x' => max(0, min(100, (int) $x)), 'y' => max(0, min(100, (int) $y))];
+    }
+
+    /**
+     * The point as `object-position` takes it, `50% 20%`: the centre for a
+     * picture with none set.
+     *
+     * @param array<string, mixed> $attachment
+     */
+    public static function position(array $attachment): string
+    {
+        $focus = self::focus($attachment) ?? self::CENTRE;
+
+        return $focus['x'] . '% ' . $focus['y'] . '%';
+    }
+
+    /**
+     * FOR AN `<img>` THE CMS DRAWS IN A FRAME (a gallery's tile, a product's
+     * thumbnail, the library's own tiles): its `style` attribute with the
+     * point, a space before it, or nothing for a picture with none set, which
+     * is drawn as it always was.
+     *
+     * @param array<string, mixed> $attachment
+     */
+    public static function positionStyle(array $attachment): string
+    {
+        return self::focus($attachment) === null ? '' : ' style="object-position: ' . self::position($attachment) . '"';
+    }
+
+    /**
+     * A POINT AS IT ARRIVES, from the library's details or an import's file:
+     * the two numbers, null for none (both empty), or false for anything
+     * else, one given without the other included.
+     *
+     * @return array{x: int, y: int}|null|false
+     */
+    public static function focusFrom(mixed $x, mixed $y): array|null|false
+    {
+        $given = [];
+        foreach ([$x, $y] as $one) {
+            if ($one === null || $one === '') {
+                $given[] = null;
+            } elseif ((is_int($one) || (is_string($one) && preg_match('/^\d{1,3}\z/', $one) === 1)) && (int) $one >= 0 && (int) $one <= 100) {
+                $given[] = (int) $one;
+            } else {
+                return false;
+            }
+        }
+        if ($given[0] === null && $given[1] === null) {
+            return null;
+        }
+
+        return $given[0] === null || $given[1] === null ? false : ['x' => $given[0], 'y' => $given[1]];
+    }
+
+    /**
+     * Set a picture's focal point, or clear it (null). False for a file that
+     * is not a picture, or not in the library.
+     *
+     * @param array{x: int, y: int}|null $focus as `focusFrom()` gives it
+     */
+    public static function setFocus(int $id, ?array $focus): bool
+    {
+        $row = self::find($id);
+        if ($row === null || !str_starts_with((string) ($row['mime_type'] ?? ''), 'image/')) {
+            return false;
+        }
+
+        return self::update($id, ['focus_x' => $focus['x'] ?? null, 'focus_y' => $focus['y'] ?? null]);
     }
 
     /**
@@ -1006,7 +1111,7 @@ class Media
      * kept (`[{"id": 12, "caption": "…"}]`); a picture no longer in the
      * library is left out.
      *
-     * @return list<array{id: int, url: string, width: ?int, height: ?int, alt: string, variants: array<int, string>, caption: string}>
+     * @return list<array{id: int, url: string, width: ?int, height: ?int, alt: string, variants: array<int, string>, focus: array{x: int, y: int}, position: string, caption: string}>
      */
     public static function gallery(mixed $value): array
     {
@@ -1048,9 +1153,11 @@ class Media
      * library (`Content\Import`), where its id names some other file: its
      * name as uploaded, its file's name, the file's size and its contents'
      * SHA-256, the file reached as everything else reaches it
-     * (`getFilePath()`). Null when there is no such attachment.
+     * (`getFilePath()`), and its focal point when one is set (`focus()`),
+     * for a picture found there to take when it has none. Null when there is
+     * no such attachment.
      *
-     * @return array{name: string, file: string, size: int, sha256: string}|null
+     * @return array{name: string, file: string, size: int, sha256: string, focus?: array{x: int, y: int}}|null
      */
     public static function describe(int $id): ?array
     {
@@ -1060,12 +1167,14 @@ class Media
         }
         $path = self::getFilePath($media);
 
+        $focus = self::focus($media);
+
         return [
             'name'   => (string) ($media['original_name'] ?? ''),
             'file'   => basename($path),
             'size'   => is_file($path) ? (int) filesize($path) : (int) ($media['file_size'] ?? 0),
             'sha256' => is_file($path) ? (string) hash_file('sha256', $path) : '',
-        ];
+        ] + ($focus !== null ? ['focus' => $focus] : []);
     }
 
     /**

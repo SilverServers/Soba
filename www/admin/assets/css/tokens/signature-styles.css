@@ -222,9 +222,11 @@
 :root[data-theme="carton"] .entity-rail-col ::selection,
 :root[data-theme="carton"] .nav-drawer ::selection { background: #C98A35; color: #1D1B16; }
 
-/* The top bar and the sidebar are one ink: no hairline between them. */
-:root[data-theme="carton"] .nav-top { border-bottom-color: #1D1B16; }
-:root[data-theme="carton"] .sb { border-right-color: #1D1B16; }
+/* The top bar and the sidebar are one ink: no hairline between them. Each
+   edge is its bar's own background, so it stays unseen when a site changes
+   that colour, in this theme or in a copy of it. */
+:root[data-theme="carton"] .nav-top { border-bottom-color: var(--surface); }
+:root[data-theme="carton"] .sb { border-right-color: var(--bg); }
 
 /* A select's chevron in buckwheat, and buckwheat light on ink: the admin's own
    is a cool grey, drawn as an image the tokens cannot recolour. */

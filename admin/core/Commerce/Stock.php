@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Cms\Commerce;
 
+use Cms\ContentType\ContentTypeSchema;
 use Cms\Database\Database;
 use Cms\Models\Meta;
+use Cms\Models\Post;
 use PDO;
 
 /**
@@ -72,6 +74,24 @@ final class Stock
     }
 
     /**
+     * A product's values as its type has them (`ContentTypeSchema::kept()`):
+     * one whose type leaves the stock fields out does not count, whatever the
+     * entry kept. Its type is asked for only where the values say it counts.
+     *
+     * @return array<string, mixed>
+     */
+    private static function metaOf(int $postId): array
+    {
+        $meta = Meta::getAll($postId);
+        if (!self::isManaged($meta)) {
+            return $meta;
+        }
+        $post = Post::find($postId);
+
+        return $post === null ? $meta : ContentTypeSchema::kept((string) $post['post_type'], $meta);
+    }
+
+    /**
      * How many are left, or null when this product does not count.
      *
      * NULL AND ZERO ARE DIFFERENT and every caller has to keep them apart:
@@ -102,7 +122,7 @@ final class Stock
             return true;
         }
 
-        $meta = Meta::getAll($postId);
+        $meta = self::metaOf($postId);
         if (!self::isManaged($meta)) {
             return true;
         }
@@ -134,7 +154,7 @@ final class Stock
     /** The product's own count as it stands, or null when it does not count. */
     public static function countOf(int $postId): ?int
     {
-        $meta = Meta::getAll($postId);
+        $meta = self::metaOf($postId);
 
         return self::isManaged($meta) ? (int) ($meta[self::QTY] ?? 0) : null;
     }
@@ -146,7 +166,7 @@ final class Stock
      */
     public static function setCount(int $postId, int $was, int $now): bool
     {
-        if ($now < 0 || !self::isManaged(Meta::getAll($postId))) {
+        if ($now < 0 || !self::isManaged(self::metaOf($postId))) {
             return false;
         }
         $stmt = Database::getInstance()->prepare(
@@ -200,7 +220,7 @@ final class Stock
             return;
         }
 
-        $meta = Meta::getAll($postId);
+        $meta = self::metaOf($postId);
         if (!self::isManaged($meta)) {
             return;
         }
@@ -358,7 +378,7 @@ final class Stock
         foreach ($posts as $post) {
             $id = (int) $post['id'];
             if (($opts[$id] ?? []) === []) {
-                $m       = $meta[$id] ?? [];
+                $m       = ContentTypeSchema::kept((string) $post['post_type'], $meta[$id] ?? []);
                 $counted = (string) ($m[self::MANAGE] ?? '') === '1';
                 $out[]   = [
                     'key'     => 'p' . $id,

@@ -269,25 +269,66 @@ final class Member
     }
 
     /**
-     * The account gone, and its orders kept for the books with the personal
-     * details taken off them, as staff erase a customer's
-     * (`CustomerPrivacy::eraseOrders()`). Its sessions, links and attempts go
-     * with the row (migration 152's foreign keys). Returns the orders erased.
+     * The account gone, and its orders, rentals and bookings kept for the
+     * books with the personal details taken off them, as staff erase a
+     * customer's (`CustomerPrivacy::eraseOrders()`, `eraseRentals()`,
+     * `eraseBookings()`). A rental or a booking not yet over keeps them, and
+     * its history tells staff to erase them once it is. Its sessions, links
+     * and attempts go with the row (migration 152's foreign keys).
+     *
+     * @return array{orders: int, rentals: int, bookings: int, rentals_kept: int, bookings_kept: int}
+     *         what was erased and kept, as `CustomerPrivacy::erase()` gives it
      */
-    public static function delete(int $id, string $by): int
+    public static function delete(int $id, string $by): array
     {
         $member = self::find($id);
         if ($member === null) {
-            return 0;
+            return ['orders' => 0, 'rentals' => 0, 'bookings' => 0, 'rentals_kept' => 0, 'bookings_kept' => 0];
         }
-        $ids    = array_map(static fn (array $o): int => (int) $o['id'], self::orders($id));
-        $erased = CustomerPrivacy::eraseOrders($ids, (string) $member['email'], $by);
+        $email  = (string) $member['email'];
         $db     = Database::getInstance();
+        $theirs = static function (string $table) use ($db, $id): array {
+            $stmt = $db->prepare('SELECT id FROM ' . ($table === 'bookings' ? 'bookings' : 'rentals') . ' WHERE member_id = :id');
+            $stmt->execute([':id' => $id]);
+
+            return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        };
+        $why      = 'Their account was deleted while this was not yet over, so their details are kept: erase them on Shop → Customers once it is.';
+        $orders   = CustomerPrivacy::eraseOrders(array_map(static fn (array $o): int => (int) $o['id'], self::orders($id)), $email, $by);
+        $rentals  = CustomerPrivacy::eraseRentals($theirs('rentals'), $email, null, $why);
+        $bookings = CustomerPrivacy::eraseBookings($theirs('bookings'), $email, $by, $why);
         $db->prepare('UPDATE orders SET member_id = NULL WHERE member_id = :id')->execute([':id' => $id]);
-        $db->prepare('DELETE FROM member_lockouts WHERE email = :e')->execute([':e' => (string) $member['email']]);
+        // `rentals.member_id` has no foreign key to clear it, as the bookings' has.
+        $db->prepare('UPDATE rentals SET member_id = NULL WHERE member_id = :id')->execute([':id' => $id]);
+        $db->prepare('DELETE FROM member_lockouts WHERE email = :e')->execute([':e' => $email]);
         $db->prepare('DELETE FROM members WHERE id = :id')->execute([':id' => $id]);
 
-        return $erased;
+        return ['orders' => $orders, 'rentals' => $rentals['erased'], 'bookings' => $bookings['erased'],
+                'rentals_kept' => $rentals['kept'], 'bookings_kept' => $bookings['kept']];
+    }
+
+    /**
+     * Their rentals and bookings, counted, and how many of each are not yet
+     * over, as the erase reads them (`CustomerPrivacy::warning()`).
+     *
+     * @return array{rentals: int, bookings: int, rentals_kept: int, bookings_kept: int}
+     */
+    public static function theirs(int $id): array
+    {
+        $db      = Database::getInstance();
+        $rentals = $db->prepare('SELECT * FROM rentals WHERE member_id = :id');
+        $rentals->execute([':id' => $id]);
+        $rentals = $rentals->fetchAll(PDO::FETCH_ASSOC);
+        $booked  = $db->prepare('SELECT b.*, t.day FROM bookings b JOIN booking_times t ON t.id = b.time_id WHERE b.member_id = :id');
+        $booked->execute([':id' => $id]);
+        $booked  = $booked->fetchAll(PDO::FETCH_ASSOC);
+
+        return [
+            'rentals'       => count($rentals),
+            'bookings'      => count($booked),
+            'rentals_kept'  => count(array_filter($rentals, [CustomerPrivacy::class, 'underWay'])),
+            'bookings_kept' => count(array_filter($booked, [CustomerPrivacy::class, 'toCome'])),
+        ];
     }
 
     public static function count(): int

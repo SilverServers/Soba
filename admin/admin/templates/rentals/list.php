@@ -37,7 +37,14 @@ ob_start();
     </div>
 
     <?php if ($said !== null): ?>
-        <div class="flashes"><div class="flash flash--success" data-rentals-said><?= h($said['text']) ?></div></div>
+        <?php if ($said['refused']): ?>
+            <div class="alert alert--danger" data-rentals-refused>
+                <?= icon('triangle-exclamation', 'alert__icon icon', '', 18) ?>
+                <div class="alert__body"><p class="alert__title"><?= h($said['text']) ?></p></div>
+            </div>
+        <?php else: ?>
+            <div class="flashes"><div class="flash flash--success" data-rentals-said><?= h($said['text']) ?></div></div>
+        <?php endif; ?>
     <?php endif; ?>
 
     <form class="filterbar filterbar--apply" method="get" action="<?= h(Url::admin('rentals')) ?>" data-rentals-filter>

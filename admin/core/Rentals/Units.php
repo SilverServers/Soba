@@ -7,7 +7,11 @@ namespace Cms\Rentals;
 use Cms\ContentType\FieldRenderer;
 use Cms\ContentType\Registry;
 use Cms\Database\Database;
+use Cms\Forms\Guard;
+use Cms\Helpers\Dates;
+use Cms\Helpers\Url;
 use Cms\Models\Meta;
+use Cms\Security\Csrf;
 use Cms\Ui\Icons;
 use Cms\Ui\View;
 use PDO;
@@ -20,8 +24,15 @@ use PDO;
  * ── RETIRED, NEVER REMOVED, ONCE RENTED ─────────────────────────────────────
  * A unit a rental has named is kept for that rental's history: taken out of
  * service for good it is retired (`retired_at`), and it can be put back. A
- * unit nothing has named yet can be removed. A unit out of service for a span
- * of days (a repair, `rental_outages`) is free on no day of it.
+ * unit nothing has named yet can be removed.
+ *
+ * ── OUT OF SERVICE FOR A SPAN OF DAYS ───────────────────────────────────────
+ * A unit in the shop for a repair (`rental_outages`) is free on no day of its
+ * span and back after the last. Staff give the first day, the last and the
+ * reason on the item's Units card or from the unit's row on Rentals →
+ * Calendar; a span over the days of a rental already confirmed or out names
+ * that rental before it is kept (`promised()`). Back in service ends a span
+ * early: the days that have passed are kept, the rest are free again.
  *
  * ── ON THE ITEM'S OWN EDITOR ────────────────────────────────────────────────
  * The Units card (`card()`) is drawn as a repeater is, rows cloned from its
@@ -181,10 +192,44 @@ final class Units
     }
 
     /**
+     * A unit with its item's title, or null when there is none or its item is
+     * in the trash.
+     *
+     * @return array{id: int, number: string, post_id: int, post_type: string, title: string, retired: bool}|null
+     */
+    public static function find(int $unitId): ?array
+    {
+        $stmt = Database::getInstance()->prepare(
+            "SELECT u.id, u.number, u.post_id, u.retired_at, p.title, p.post_type FROM rental_units u JOIN posts p ON p.id = u.post_id
+             WHERE u.id = ? AND p.status <> 'trash'"
+        );
+        $stmt->execute([$unitId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row === false ? null : ['id' => (int) $row['id'], 'number' => (string) $row['number'], 'post_id' => (int) $row['post_id'],
+            'post_type' => (string) $row['post_type'], 'title' => (string) $row['title'], 'retired' => $row['retired_at'] !== null];
+    }
+
+    /**
      * OUT OF SERVICE FOR A SPAN OF DAYS, both included: free on none of them.
-     * Returns what is wrong, or null when it was kept.
+     * Refused with no reason, for a retired unit, when the last day has
+     * passed, and over days the unit is already out for. Returns what is
+     * wrong, or null when it was kept.
      */
     public static function outOfService(int $unitId, string $from, string $to, string $reason, ?int $by): ?string
+    {
+        $why = self::refusal($unitId, $from, $to, $reason);
+        if ($why !== null) {
+            return $why;
+        }
+        Database::getInstance()->prepare('INSERT INTO rental_outages (unit_id, starts_on, ends_on, reason, created_by) VALUES (?, ?, ?, ?, ?)')
+            ->execute([$unitId, $from, $to, mb_substr(trim($reason), 0, 255), $by]);
+
+        return null;
+    }
+
+    /** Why a span would not be kept, or null when it would be. */
+    public static function refusal(int $unitId, string $from, string $to, string $reason): ?string
     {
         $start = \DateTimeImmutable::createFromFormat('!Y-m-d', $from);
         $end   = \DateTimeImmutable::createFromFormat('!Y-m-d', $to);
@@ -194,30 +239,120 @@ final class Units
         if ($end < $start) {
             return 'The last day is before the first.';
         }
-        Database::getInstance()->prepare('INSERT INTO rental_outages (unit_id, starts_on, ends_on, reason, created_by) VALUES (?, ?, ?, ?, ?)')
-            ->execute([$unitId, $from, $to, mb_substr(trim($reason), 0, 255), $by]);
+        if ($to < Dates::today()) {
+            return 'The last day has passed.';
+        }
+        $reason = trim($reason);
+        if ($reason === '') {
+            return 'Say why it is out of service.';
+        }
+        $unit = self::find($unitId);
+        if ($unit === null) {
+            return 'That unit is not one of the site\'s.';
+        }
+        if ($unit['retired']) {
+            return $unit['title'] . ' ' . $unit['number'] . ' is not in service: tick In service on its item first.';
+        }
+        foreach (self::outages($unitId) as $span) {
+            if ($span['starts_on'] <= $to && $span['ends_on'] >= $from) {
+                return 'It is already out of service ' . self::spanWords($span['starts_on'], $span['ends_on']) . '.';
+            }
+        }
 
         return null;
     }
 
-    /** Put a unit back in service before a span it was out of service for ends: the span is removed. */
-    public static function backInService(int $outageId): void
+    /**
+     * THE RENTALS A SPAN WOULD LEAVE WITHOUT THEIR UNIT: those confirmed or
+     * out that name the unit on a day of it, each with its renter and days.
+     *
+     * @return list<array{id: int, name: string, status: string, pickup_on: string, return_on: string}>
+     */
+    public static function promised(int $unitId, string $from, string $to): array
     {
-        Database::getInstance()->prepare('DELETE FROM rental_outages WHERE id = ?')->execute([$outageId]);
+        $stmt = Database::getInstance()->prepare(
+            "SELECT r.id, r.name, r.status, MIN(l.pickup_on) AS pickup_on, MAX(l.return_on) AS return_on
+             FROM rental_line_units lu JOIN rental_lines l ON l.id = lu.line_id JOIN rentals r ON r.id = l.rental_id
+             WHERE lu.unit_id = ? AND lu.back_at IS NULL AND r.status IN ('confirmed', 'out') AND l.pickup_on <= ? AND l.return_on >= ?
+             GROUP BY r.id, r.name, r.status ORDER BY pickup_on, r.id"
+        );
+        $stmt->execute([$unitId, $to, $from]);
+
+        return array_map(static fn (array $r): array => ['id' => (int) $r['id'], 'name' => (string) $r['name'], 'status' => (string) $r['status'],
+            'pickup_on' => (string) $r['pickup_on'], 'return_on' => (string) $r['return_on']], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /**
-     * Its spans out of service that end today or later.
+     * What staff send back to keep a span past the rentals it was named with:
+     * good for that unit, those days and those rentals alone.
+     *
+     * @param list<int> $rentalIds
+     */
+    public static function anywayToken(int $unitId, string $from, string $to, array $rentalIds): string
+    {
+        sort($rentalIds);
+
+        return Guard::mac('out-anyway|' . $unitId . '|' . $from . '|' . $to . '|' . implode(',', $rentalIds));
+    }
+
+    /**
+     * BACK IN SERVICE before a span ends: it ends yesterday, the days that
+     * have passed kept, and one that had not begun is removed. Returns the
+     * span as it was, or null when there is none or it has ended.
+     *
+     * @return array{id: int, unit_id: int, starts_on: string, ends_on: string, reason: string}|null
+     */
+    public static function backInService(int $outageId): ?array
+    {
+        $span  = self::outage($outageId);
+        $today = Dates::today();
+        if ($span === null || $span['ends_on'] < $today) {
+            return null;
+        }
+        if ($span['starts_on'] >= $today) {
+            Database::getInstance()->prepare('DELETE FROM rental_outages WHERE id = ?')->execute([$outageId]);
+        } else {
+            Database::getInstance()->prepare('UPDATE rental_outages SET ends_on = ? WHERE id = ?')->execute([Availability::plusDays($today, -1), $outageId]);
+        }
+
+        return $span;
+    }
+
+    /** @return array{id: int, unit_id: int, starts_on: string, ends_on: string, reason: string}|null one span, by its id */
+    public static function outage(int $outageId): ?array
+    {
+        $stmt = Database::getInstance()->prepare('SELECT id, unit_id, starts_on, ends_on, reason FROM rental_outages WHERE id = ?');
+        $stmt->execute([$outageId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row === false ? null : ['id' => (int) $row['id'], 'unit_id' => (int) $row['unit_id'], 'starts_on' => (string) $row['starts_on'],
+            'ends_on' => (string) $row['ends_on'], 'reason' => (string) $row['reason']];
+    }
+
+    /**
+     * Its spans out of service that have not ended: each ends today or later.
      *
      * @return list<array{id: int, starts_on: string, ends_on: string, reason: string}>
      */
     public static function outages(int $unitId): array
     {
-        $stmt = Database::getInstance()->prepare('SELECT id, starts_on, ends_on, reason FROM rental_outages WHERE unit_id = ? AND ends_on >= CURDATE() ORDER BY starts_on, id');
-        $stmt->execute([$unitId]);
+        $stmt = Database::getInstance()->prepare('SELECT id, starts_on, ends_on, reason FROM rental_outages WHERE unit_id = ? AND ends_on >= ? ORDER BY starts_on, id');
+        $stmt->execute([$unitId, Dates::today()]);
 
         return array_map(static fn (array $r): array => ['id' => (int) $r['id'], 'starts_on' => (string) $r['starts_on'],
             'ends_on' => (string) $r['ends_on'], 'reason' => (string) $r['reason']], $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /** A span in words: "on Tue, Dec 8", or "from Tue, Dec 8 to Thu, Dec 10". */
+    public static function spanWords(string $from, string $to): string
+    {
+        return $from === $to ? 'on ' . Basket::dayWords($from) : 'from ' . Basket::dayWords($from) . ' to ' . Basket::dayWords($to);
+    }
+
+    /** Where a unit's days out of service are given and listed (`Controllers\Admin\RentalUnitController`). */
+    public static function serviceUrl(int $unitId, string $back = ''): string
+    {
+        return Url::admin('rentals/units/' . $unitId . '/service') . ($back !== '' ? '?back=' . rawurlencode($back) : '');
     }
 
     /**
@@ -246,7 +381,97 @@ final class Units
                . Icons::render('plus', 'icon icon--sm') . 'Add a unit</button></div>';
         $html .= '<template data-repeater-template>' . self::row('__ROW__', []) . '</template>';
 
-        return $html . '</div></div>';
+        return $html . '</div></div>' . ($post !== null ? self::serviceSection((int) $post['id']) : '');
+    }
+
+    /**
+     * OUT OF SERVICE FOR SOME DAYS, under the Units card: each span that has
+     * not ended with Back in service, then a unit, its first and last day and
+     * the reason for one more. Its fields and buttons belong to forms of their own,
+     * drawn outside the entry's (`serviceForms()`), so none of this is saved
+     * with the entry or counted among its unsaved changes.
+     */
+    private static function serviceSection(int $postId): string
+    {
+        $units = array_values(array_filter(self::of($postId), static fn (array $u): bool => $u['retired_at'] === null));
+        if ($units === [] || !Settings::lets('service')) {
+            return '';
+        }
+        $esc   = static fn (string $s): string => View::escape($s);
+        $title = '<h2 class="form-card__title">' . Icons::render('power-off', 'icon icon--sm') . 'Out of service</h2>';
+        $rows  = '';
+        foreach ($units as $unit) {
+            foreach (self::outages((int) $unit['id']) as $span) {
+                $rows .= self::spanRow($unit['number'], $span);
+            }
+        }
+        // THE HEADING GOES WITH THE FIRST THING UNDER IT: the spans that have
+        // not ended, or with none, the fields that add one.
+        $html = $rows === '' ? '' : '<div class="form-card__section" data-unit-spans>' . $title
+              . '<div class="list list--bleed entry-list schedule-list" data-unit-outages>' . $rows . '</div></div>';
+        $html .= '<div class="form-card__section" data-unit-service data-saves-itself>' . ($rows === '' ? $title : '');
+        $html .= '<p class="form-help form-help--lead">A unit in the shop for some days is free on none of them, and back after the last.</p>';
+        $html .= '<div class="form-grid form-grid--12">';
+        $html .= '<div class="field field--third"><label class="label" for="f-unit-out-unit">Unit</label>'
+               . '<select class="select" id="f-unit-out-unit" name="unit" form="unit-out" required>';
+        foreach ($units as $unit) {
+            $html .= '<option value="' . (int) $unit['id'] . '">' . $esc($unit['number']) . '</option>';
+        }
+        $html .= '</select></div>';
+        $html .= '<div class="field field--third"><label class="label" for="f-unit-out-first">First day</label>'
+               . '<input class="input" type="date" id="f-unit-out-first" name="first" form="unit-out" required></div>';
+        $html .= '<div class="field field--third"><label class="label" for="f-unit-out-last">Last day</label>'
+               . '<input class="input" type="date" id="f-unit-out-last" name="last" form="unit-out" required></div>';
+        $html .= '<div class="field"><label class="label" for="f-unit-out-reason">Reason</label>'
+               . '<input class="input" type="text" id="f-unit-out-reason" name="reason" maxlength="255" form="unit-out" required></div>';
+        $html .= '</div>';
+        $html .= '<div class="form-actions--bare"><button type="submit" class="btn" form="unit-out" data-unit-out-go>Put out of service</button></div>';
+
+        return $html . '</div>';
+    }
+
+    /**
+     * One span that has not ended, as a row: the unit, its days, the reason,
+     * and Back in service, which submits the span's own form (`backForm()`).
+     *
+     * @param array{id: int, starts_on: string, ends_on: string, reason: string} $span
+     */
+    public static function spanRow(string $number, array $span): string
+    {
+        return '<div class="list__row" data-unit-outage="' . (int) $span['id'] . '"><div class="entry-list__main">'
+             . '<span class="list__row-title">' . View::escape($number) . ', out of service ' . View::escape(self::spanWords($span['starts_on'], $span['ends_on'])) . '</span>'
+             . '<div class="list__row-sub">' . View::escape($span['reason']) . '</div></div>'
+             . '<div class="list__row-actions"><button type="submit" class="btn btn--sm" form="unit-back-' . (int) $span['id'] . '" data-unit-back>Back in service</button></div></div>';
+    }
+
+    /** The form Back in service submits for one span, drawn outside any other form. */
+    public static function backForm(int $outageId, string $back): string
+    {
+        return '<form id="unit-back-' . $outageId . '" method="post" action="' . View::escape(Url::admin('rentals/outages/' . $outageId . '/back')) . '" hidden>'
+             . Csrf::field() . '<input type="hidden" name="back" value="' . View::escape($back) . '"></form>';
+    }
+
+    /**
+     * THE FORMS THE UNITS CARD'S OUT-OF-SERVICE PART SUBMITS, drawn outside
+     * the entry's own form: HTML has no nested forms, and a button names the
+     * form it submits (`form=`).
+     */
+    public static function serviceForms(int $postId): string
+    {
+        $units = array_values(array_filter(self::of($postId), static fn (array $u): bool => $u['retired_at'] === null));
+        if ($units === [] || !Settings::lets('service')) {
+            return '';
+        }
+        $back = 'item';
+        $html = '<form id="unit-out" method="post" action="' . View::escape(Url::admin('rentals/units/service')) . '" hidden>'
+              . Csrf::field() . '<input type="hidden" name="back" value="' . $back . '"></form>';
+        foreach ($units as $unit) {
+            foreach (self::outages((int) $unit['id']) as $span) {
+                $html .= self::backForm((int) $span['id'], $back);
+            }
+        }
+
+        return $html;
     }
 
     /** @param array<string, mixed> $unit a unit as `of()` gives it, a row as typed, or [] for a new one */

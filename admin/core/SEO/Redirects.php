@@ -116,6 +116,9 @@ class Redirects
             ), $to);
         }
         $to = self::inSiteShape($to);
+        if (self::leadsBack($path, $to)) {
+            return null;
+        }
         if ($query !== '' && !str_contains($to, '?')) {
             [$base, $fragment] = array_pad(explode('#', $to, 2), 2, null);
             $to = $base . '?' . $query . ($fragment !== null ? '#' . $fragment : '');
@@ -193,6 +196,34 @@ class Redirects
             return substr($to, strlen(BASE_URL));
         }
         return null;
+    }
+
+    /**
+     * DOES A RULE LEAD BACK TO THE PAGE AT THE ADDRESS IT IS WRITTEN FROM? A
+     * page under another is at its parent's address and then its own, and a
+     * request for any other address that ends in its own part is sent there
+     * (`Page::endsAt()`). So a rule from the page's address to such an
+     * address, `/about/team` → `/team` on a site that kept its old links
+     * working that way while its pages were not under their parents, would
+     * send a visitor round for ever. The page is where the rule is written
+     * from, which is all the rule was for: while that is so the rule is not
+     * followed, a sitemap and a static copy name the page there, and the
+     * Redirects screen refuses a new one. A `/*` rule is asked with the
+     * address it was matched by and where it would send it. A destination
+     * with a rule of its own goes on somewhere else, and is followed.
+     *
+     * @param string $from the address asked for, a leading slash and no trailing one
+     * @param string $to   where the rule sends it
+     */
+    public static function leadsBack(string $from, string $to): bool
+    {
+        $there = self::pageOf($to);
+        if ($there === null || $there === '/' || mb_strtolower($there) === mb_strtolower($from)) {
+            return false;
+        }
+        $page = \Cms\Models\Page::endsAt($there);
+
+        return $page !== null && \Cms\Models\Page::isAt($page, $from) && self::match($there) === null;
     }
 
     /**

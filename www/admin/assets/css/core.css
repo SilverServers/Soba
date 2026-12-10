@@ -566,6 +566,32 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
 .form-grid + .field,
 .field + .form-grid,
 .form-grid + .form-grid { margin-top: var(--sp-3); }
+/* A LIST OF ROWS (`.repeater`) IS A BLOCK BESIDE FIELDS TOO: Settings → Shop's
+   delivery rates, with none saved yet, put their Add button straight onto the
+   next field's label at 0px. The gap between two fields. */
+.repeater + .field { margin-top: var(--sp-4); }
+/* THE OTHER BLOCKS BESIDE FIELDS: a list of ticks or choices (`.check-list`),
+   a tick standing on its own, a note that speaks for a group of fields rather
+   than one, an alert and a list of facts (`.kv-list`). Each sat on the next at
+   0 to 5px where it met one: a booking's status on Email them, a type's entry
+   form on New entries start as, Settings → Shop's notes on its switches, a
+   rental's payments on the form that records one. The gap between two fields,
+   or a field and a grid where a grid is one of the pair. */
+.check-list + .check-list__row,
+.form-help + .field,
+.form-help + .label,
+.field + .alert,
+.kv-list + form,
+.form-help + .kv-list { margin-top: var(--sp-4); }
+.check-list + .form-grid,
+.form-help + .form-grid,
+.form-grid + .check-list__row { margin-top: var(--sp-3); }
+/* A BUTTON UNDER WHAT IT SENDS, a form's one action straight after its field
+   or its grid, is the row `.form-actions--bare` draws, 12px under it: a
+   rental's Add the note, Record it and Quote it, an entry's Make a link, each
+   sat on the field above at 0px. */
+.field + .btn,
+.form-grid + .btn { margin-top: var(--sp-3); }
 /* Inside a grid the parent's `gap` already handles spacing in BOTH axes, so the
    adjacent-sibling top-margin would offset every cell after the first downward
    and break horizontal alignment across the row. */

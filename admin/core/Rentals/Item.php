@@ -29,6 +29,11 @@ final class Item
         'month'   => 'rental_rate_month',
         'deposit' => 'rental_deposit',
         'booking' => 'rental_booking',
+        'hours'   => 'rental_reads_hours',
+        'fuel'    => 'rental_reads_fuel',
+        'included' => 'rental_hours_included',
+        'hour'     => 'rental_rate_hour',
+        'late'     => 'rental_rate_late',
     ];
 
     /** How an item is booked, by its stored value. */
@@ -52,7 +57,8 @@ final class Item
      * @param array<string, mixed>|null $meta its fields, read when not given
      * @return array{id: int, type: string, title: string, slug: string, status: string,
      *               rates: array{day: ?int, week: ?int, month: ?int}, deposit: int,
-     *               booking: string, units: int}|null
+     *               booking: string, units: int, reads: array{hours: bool, fuel: bool},
+     *               extra: array{included: ?float, hour: ?int, late: ?int}}|null
      */
     public static function fromPost(array $post, ?array $meta = null): ?array
     {
@@ -76,6 +82,11 @@ final class Item
             'deposit' => max(0, (int) ($money('deposit') ?? 0)),
             'booking' => isset(self::BOOKING[$booking]) ? $booking : 'online',
             'units'   => Units::inService($id),
+            'reads'   => ['hours' => $read('hours') === '1', 'fuel' => $read('fuel') === '1'],
+            // WHAT IS CHARGED AT RETURN beyond the days (`Rentals\Charges`): the
+            // hours a day includes (null, no limit), each hour over and each
+            // day late (null, the day rate).
+            'extra'   => ['included' => Agreement::hours($read('included')), 'hour' => $money('hour'), 'late' => $money('late')],
         ];
     }
 

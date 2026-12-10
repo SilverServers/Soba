@@ -84,6 +84,17 @@ $resolve = static function (string $key): array {
             ? ['label' => $taxonomyKey, 'icon' => null, 'admin' => null, 'gone' => true, 'what' => 'taxonomy']
             : ['label' => (string) $taxonomy['label'], 'icon' => 'taxonomies', 'admin' => null, 'gone' => false, 'what' => 'taxonomy'];
     }
+    // THE BOOKINGS OR THE RENTALS OF A TYPE (`Bookings\Questions`, `Rentals\Questions`),
+    // named as the field group editor names them.
+    foreach ([['Bookings of ', \Cms\Bookings\Questions::fromLocation($key), 'group-bookings', 'bookable type', [\Cms\Bookings\Offering::class, 'isType']],
+              ['Rentals of ', \Cms\Rentals\Questions::fromLocation($key), 'group-rentals', 'rentable type', [\Cms\Rentals\Item::class, 'isType']]] as [$of, $typeKey, $glyph, $what, $is]) {
+        if ($typeKey !== null) {
+            $ct = Registry::get($typeKey);
+            return $ct === null || !$is($typeKey)
+                ? ['label' => $typeKey, 'icon' => null, 'admin' => null, 'gone' => true, 'what' => $what]
+                : ['label' => $of . (string) $ct['label'], 'icon' => $glyph, 'admin' => null, 'gone' => false, 'what' => $what];
+        }
+    }
     $ct = Registry::get($key);
     return $ct === null
         ? ['label' => $key, 'icon' => null, 'admin' => null, 'gone' => true]

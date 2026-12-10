@@ -84,7 +84,8 @@ final class ProductSheet
         fputcsv($out, $head, ',', '"', '');
         foreach (self::posts($typeKey) as $post) {
             $id      = (int) $post['id'];
-            $meta    = Meta::getAll($id);
+            // As its type has them: a field the type leaves out is an empty cell.
+            $meta    = \Cms\ContentType\ContentTypeSchema::kept($typeKey, Meta::getAll($id));
             $options = Variation::forProduct($id);
             $price   = Money::parse((string) ($meta[Product::PRICE] ?? ''));
             $sale    = Money::parse((string) ($meta[Product::SALE_PRICE] ?? ''));
@@ -546,7 +547,8 @@ final class ProductSheet
                 'slug'     => $slug,
                 'title'    => (string) ($fields['title'] ?? $held['title'] ?? $sku),
                 'fields'   => $fields,
-                'meta'     => $meta,
+                // A field its type leaves out is never written, whatever the file's cell says.
+                'meta'     => \Cms\ContentType\ContentTypeSchema::kept($typeKey, $meta),
                 'terms'    => $terms,
                 'options'  => $options,
             ];

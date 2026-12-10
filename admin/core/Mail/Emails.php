@@ -288,6 +288,27 @@ final class Emails
             'subject' => '{site} — rental {rental}: your signed copies', 'heading' => '',
             'opening' => 'Here are the documents you signed.', 'closing' => '',
         ],
+        'rental-delivery-fee' => [
+            'group' => 'rentals', 'label' => 'Delivery fee',
+            'when'  => 'To the renter when staff quote the fee for a delivery, or change it.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — rental {rental}: the fee for your delivery', 'heading' => '',
+            'opening' => 'Here is the fee for your delivery.', 'closing' => '',
+        ],
+        'rental-agreement' => [
+            'group' => 'rentals', 'label' => 'Rental agreement',
+            'when'  => 'To the renter at check-out, with the rental agreement, and again when everything is back, with the readings back added.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — rental {rental}: your rental agreement', 'heading' => '',
+            'opening' => 'Here is your rental agreement.', 'closing' => '',
+        ],
+        'rental-charges' => [
+            'group' => 'rentals', 'label' => 'Charges at return',
+            'when'  => 'To the renter when the charges at a rental\'s return are settled: each charge, what the deposit covered and what is owed, with the rental agreement attached.',
+            'words' => ['site', 'name', 'first name', 'rental', 'pickup', 'return'],
+            'subject' => '{site} — rental {rental}: what was charged at its return', 'heading' => '',
+            'opening' => 'Everything is back. Here is what was charged at its return.', 'closing' => '',
+        ],
     ];
 
     /** What the CMS writes between each email's opening and closing, as its screen says it. */
@@ -321,6 +342,9 @@ final class Emails
         'rental-deposit-kept'      => 'what was rented, how much of the deposit was kept and why, and the rental\'s page',
         'rental-deposit-refunded'  => 'what was rented, that the deposit was refunded, and the rental\'s page',
         'rental-signed'            => 'what is rented, that the signed copies are attached, and the rental\'s page',
+        'rental-delivery-fee'      => 'what is rented and for which days, the delivery\'s day and address, its fee and how it is paid, and the rental\'s page',
+        'rental-agreement'         => 'what is rented and for which days, that the agreement is attached and when it is due back, or that everything is back, and the rental\'s page',
+        'rental-charges'           => 'what was rented, each charge at its return, waived or not, the total, what the deposit covered and what is owed, that the agreement is attached, and the rental\'s page',
     ];
 
     /** @var array<string, array<string, string>> wording being tried, not saved, by email (`trying()`) */

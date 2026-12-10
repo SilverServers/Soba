@@ -139,6 +139,12 @@ final class Checkout
         $out['rental_delivery_address'] = trim((string) ($post['rental_delivery_address'] ?? ''));
         $out['rental_delivery_notes']   = trim((string) ($post['rental_delivery_notes'] ?? ''));
         $out['rental_terms']            = !empty($post['rental_terms']) ? '1' : '';
+        // ITS PICKUP'S TIME, WHERE IT WILL BE USED, AND ITS QUESTIONS' ANSWERS
+        // (`Rentals\Checkout`), each answer as typed, kept as one string.
+        $out['rental_pickup_time']      = trim((string) ($post['rental_pickup_time'] ?? ''));
+        $out['rental_jobsite']          = trim(str_replace("\r\n", "\n", (string) ($post['rental_jobsite'] ?? '')));
+        $out['rental_answers']          = json_encode(array_map(static fn ($v): string => trim(str_replace("\r\n", "\n", (string) $v)),
+            array_filter(is_array($post['answers'] ?? null) ? $post['answers'] : [], 'is_scalar')), JSON_THROW_ON_ERROR);
         $out['marketing_opt_in'] = !empty($post['marketing_opt_in']) ? '1' : '';
 
         $out['payment_method'] = trim((string) ($post['payment_method'] ?? ''));
@@ -240,13 +246,31 @@ final class Checkout
     public const STREET_FIELDS = ['billing_line1', 'billing_line2', 'billing_city', 'billing_post'];
 
     /**
-     * Whether the checkout asks for a street address: only for a basket with
-     * something to deliver. A basket of courses, say, gives its country and
-     * province alone, which still decide its tax.
+     * Whether the checkout asks for a street address: for a basket with
+     * something to deliver, and for one with a rental while Settings → Rentals
+     * asks a renter's (`Rentals\Settings::asksStreet()`). A basket of
+     * courses, say, gives its country and province alone, which still decide
+     * its tax.
      */
     public static function asksStreet(): bool
     {
-        return Cart::hasDeliverable();
+        return Cart::hasDeliverable() || (\Cms\Rentals\Settings::asksStreet() && \Cms\Rentals\Basket::stored() !== []);
+    }
+
+    /**
+     * The billing address as typed, its lines in the order written, the
+     * country named: what a rental keeps as its renter's (`rentals.address`).
+     *
+     * @param array<string, string> $form from `readForm()`
+     */
+    public static function streetOf(array $form): string
+    {
+        $country = strtoupper((string) ($form['billing_country'] ?? ''));
+        $town    = trim(implode(' ', array_filter([(string) ($form['billing_city'] ?? ''), (string) ($form['billing_region'] ?? ''), (string) ($form['billing_post'] ?? '')],
+            static fn (string $part): bool => trim($part) !== '')));
+
+        return implode("\n", array_filter([trim((string) ($form['billing_line1'] ?? '')), trim((string) ($form['billing_line2'] ?? '')), $town,
+            $country !== '' && Countries::isValid($country) ? Countries::name($country) : ''], static fn (string $line): bool => $line !== ''));
     }
 
     /**
@@ -537,6 +561,8 @@ final class Checkout
         $fields['shipping_total']        = Totals::cartShipping($delivery, $how, (string) ($form['email'] ?? ''));
         $fields['shipping_method']       = Cart::hasDeliverable() ? $how : '';
         $fields['shipping_method_title'] = Cart::hasDeliverable() ? Shipping::methodTitle($how, $delivery) : '';
+        // ── AND THE RENTALS' FEES, each its own line (`Rentals\Fees`) ─────────
+        $fields['fees'] = \Cms\Rentals\Fees::forLines(\Cms\Rentals\Fees::linesOf($items));
 
         // ── THE CODE IS SPENT BEFORE THE ORDER IS WRITTEN ──────────────────
         // Same order and the same reason as the stock above: a code counted
@@ -641,6 +667,14 @@ final class Checkout
                     'delivery'         => ($form['rental_delivery'] ?? '') === '1',
                     'delivery_address' => (string) ($form['rental_delivery_address'] ?? ''),
                     'delivery_notes'   => (string) ($form['rental_delivery_notes'] ?? ''),
+                    // WHAT ITS AGREEMENT NEEDS, as Settings → Rentals asks it (`Rentals\Checkout::problems()`).
+                    'address'          => \Cms\Rentals\Settings::asksStreet() ? self::streetOf($form) : null,
+                    'pickup_time'      => ($form['rental_delivery'] ?? '') !== '1' && \Cms\Rentals\Settings::asksTime()
+                        ? \Cms\Bookings\Schedule::time((string) ($form['rental_pickup_time'] ?? '')) : null,
+                    'jobsite'          => ($form['rental_delivery'] ?? '') !== '1' && \Cms\Rentals\Settings::asksJobsite()
+                        ? (string) ($form['rental_jobsite'] ?? '') : null,
+                    'answers'          => \Cms\Rentals\Checkout::answers($items, $form)['answers'],
+                    'fees'             => $fields['fees'],
                 ], $method === Stripe::ID);
             } catch (\Cms\Rentals\Unavailable $e) {
                 StockLog::during('cancelled', null, 'Customer', static fn () => Stock::giveForOrder($lines));

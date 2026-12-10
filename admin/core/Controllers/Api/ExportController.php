@@ -162,7 +162,9 @@ class ExportController
      * a row behind a password keeps the password's hash, and no other row
      * carries one; and the featured image goes as a file, not as an id, which
      * names another file anywhere else: its name, its size and its contents'
-     * SHA-256, for the import to find it in its own library.
+     * SHA-256, for the import to find it in its own library, and its focal
+     * point when one is set, for the picture found there to take when it has
+     * none (`Media::describe()`).
      *
      * A TRANSLATION (`Content\Translation`) carries its language and the slug
      * of the row it translates (`translates`), its original's id being this

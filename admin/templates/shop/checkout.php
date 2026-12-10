@@ -142,7 +142,9 @@ $countryField = static function (string $key, bool $required, array $form, array
     <?php
 };
 ?>
-<?php $street = Checkout::asksStreet(); ?>
+<?php // THE STREET ADDRESS, for a basket with something to deliver or a rental's renter
+      // while Settings → Rentals asks it; the delivery's own section, for the first alone. ?>
+<?php $street = Checkout::asksStreet(); $ships = \Cms\Commerce\Cart::hasDeliverable(); ?>
 <div class="shop">
     <h1 class="shop__title">Checkout</h1><?php /* audit-ok: the page's own name, which is also its address */ ?>
 
@@ -180,7 +182,7 @@ $countryField = static function (string $key, bool $required, array $form, array
             </div>
         <?php endif; ?>
 
-        <form method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('checkout')) ?>" class="shop-checkout">
+        <form method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('checkout')) ?>" class="shop-checkout" data-logic-prefix="answers[">
             <?= Csrf::field() ?>
 
             <div class="shop-checkout__main">
@@ -246,6 +248,51 @@ $countryField = static function (string $key, bool $required, array $form, array
                                 </div>
                             </div>
                         <?php endif; ?>
+                        <?php // ── A PICKUP'S TIME AND WHERE IT WILL BE USED, as Settings → Rentals asks
+                              // them (`Rentals\Checkout::problems()`): `rental.js` hides them while
+                              // delivery is chosen, whose time staff arrange and whose address is where. ?>
+                        <?php if ($rentals['asks']['time'] || $rentals['asks']['jobsite']): ?>
+                            <div class="shop-fields" data-rental-pickup-fields>
+                                <?php if ($rentals['asks']['time']): ?>
+                                    <div class="shop-field<?= $err('rental_pickup_time') !== '' ? ' shop-field--error' : '' ?>" data-rental-pickup-time>
+                                        <label class="shop-field__label" for="co-rental_pickup_time">Pickup time<span class="shop-field__req" aria-hidden="true">*</span></label><?php /* audit-ok: the field's own label */ ?>
+                                        <input class="shop-field__input" type="time" id="co-rental_pickup_time" name="rental_pickup_time" value="<?= htmlspecialchars($form['rental_pickup_time'] ?? '') ?>"
+                                               <?= $rentals['hours'] !== null ? 'min="' . htmlspecialchars($rentals['hours']['opens']) . '"' . ($rentals['hours']['closes'] !== '00:00' ? ' max="' . htmlspecialchars($rentals['hours']['closes']) . '"' : '') : '' ?>
+                                               aria-describedby="co-rental_pickup_time-hours<?= $err('rental_pickup_time') !== '' ? ' co-rental_pickup_time-err' : '' ?>"<?= $err('rental_pickup_time') !== '' ? ' aria-invalid="true"' : '' ?>>
+                                        <p class="book__help" id="co-rental_pickup_time-hours"><?= htmlspecialchars($rentals['hours_words'] !== '' ? $rentals['hours_words'] : 'On ' . (new DateTimeImmutable((string) $rentals['pickup']))->format('l, F j') . '.') ?></p><?php /* audit-ok: the hours Business details gives, or the day */ ?>
+                                        <?php if ($err('rental_pickup_time') !== ''): ?>
+                                            <p class="shop-field__error" id="co-rental_pickup_time-err"><?= htmlspecialchars($err('rental_pickup_time')) ?></p>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+                                <?php if ($rentals['asks']['jobsite']): ?>
+                                    <div class="shop-field shop-field--wide<?= $err('rental_jobsite') !== '' ? ' shop-field--error' : '' ?>" data-rental-jobsite>
+                                        <label class="shop-field__label" for="co-rental_jobsite">Where it will be used<span class="shop-field__req" aria-hidden="true">*</span></label><?php /* audit-ok: the field's own label */ ?>
+                                        <textarea class="shop-field__input" id="co-rental_jobsite" name="rental_jobsite" rows="2"
+                                                  <?= $err('rental_jobsite') !== '' ? 'aria-invalid="true" aria-describedby="co-rental_jobsite-err"' : '' ?>><?= htmlspecialchars($form['rental_jobsite'] ?? '') ?></textarea>
+                                        <?php if ($street): ?>
+                                            <button type="button" class="shop-btn shop-btn--quiet" data-rental-jobsite-same hidden>Same as my address</button><?php /* audit-ok: the verb, which copies the address typed above */ ?>
+                                        <?php endif; ?>
+                                        <?php if ($err('rental_jobsite') !== ''): ?>
+                                            <p class="shop-field__error" id="co-rental_jobsite-err"><?= htmlspecialchars($err('rental_jobsite')) ?></p>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                        <?php endif; ?>
+
+                        <?php // ── THE RENTAL'S OWN QUESTIONS (`Rentals\Questions`), drawn as a booking's
+                              // are, one with a rule shown only while it holds (`logic.js`). ?>
+                        <?php if ($rentals['questions'] !== []): ?>
+                            <?php $rentAnswers = (array) json_decode((string) ($form['rental_answers'] ?? ''), true);
+                                  $rentTyped   = \Cms\Bookings\BookForm::typed($rentals['questions'], $rentAnswers);
+                                  $rentShown   = \Cms\Bookings\BookForm::shown($rentals['questions'], $rentTyped); ?>
+                            <div class="shop-fields" data-rental-questions>
+                                <?php foreach ($rentals['questions'] as $q): ?>
+                                    <?= \Cms\Bookings\BookForm::question($q, $rentTyped[(string) $q['key']] ?? '', $err('answer_' . (string) $q['key']), $rentShown[(string) $q['key']] ?? true) ?>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
                     </section>
 
                     <?php // ── EACH DOCUMENT THAT APPLIES, READ AND SIGNED (`Documents\*`) ──
@@ -262,7 +309,25 @@ $countryField = static function (string $key, bool $required, array $form, array
                             <?php if (count($rentals['documents']) > 0 && $doc['covers'] !== [] && count($doc['covers']) < count(array_filter($items, static fn (array $l): bool => isset($l['rental'])))): ?>
                                 <p class="u-text-muted u-text-sm">For <?= htmlspecialchars(implode(', ', $doc['covers'])) ?></p><?php /* audit-ok: the items the document is signed for */ ?>
                             <?php endif; ?>
-                            <div class="rent-doc__wording" tabindex="0" role="region" aria-label="<?= htmlspecialchars((string) $doc['title']) ?>"><?= nl2br(htmlspecialchars((string) $doc['wording'])) ?></div>
+                            <?php // THE WORDING, each mark for initials a field where it
+                                  // stands (`Documents\Marks`), its fault under it. ?>
+                            <div class="rent-doc__wording" tabindex="0" role="region" aria-label="<?= htmlspecialchars((string) $doc['title']) ?>"><?php
+                                foreach ($doc['parts'] as $part):
+                                    if (!isset($part['mark'])): ?><div class="rent-doc__text"><?= nl2br(htmlspecialchars((string) $part['text'])) ?></div><?php continue; endif;
+                                    $markN   = (int) $part['mark'];
+                                    $markId  = $docId . '-mark-' . $markN;
+                                    $markErr = $err('doc_' . (int) $doc['id'] . '_mark_' . $markN);
+                                    $markIn  = is_array($docIn['initials'] ?? null) && is_scalar($docIn['initials'][$markN] ?? null) ? (string) $docIn['initials'][$markN] : ''; ?>
+                                <div class="shop-field rent-doc__mark<?= $markErr !== '' ? ' shop-field--error' : '' ?>" data-rent-doc-mark="<?= $markN ?>">
+                                    <label class="shop-field__label" for="<?= $markId ?>"><?= htmlspecialchars((string) $part['label']) ?><span class="shop-field__req" aria-hidden="true">*</span></label><?php /* audit-ok: the owner's own words for the mark */ ?>
+                                    <input class="shop-field__input rent-doc__initials" type="text" id="<?= $markId ?>" name="doc[<?= (int) $doc['id'] ?>][initials][<?= $markN ?>]"
+                                           value="<?= htmlspecialchars($markIn) ?>" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required
+                                           <?= $markErr !== '' ? 'aria-invalid="true" aria-describedby="' . $markId . '-err"' : '' ?>>
+                                    <?php if ($markErr !== ''): ?>
+                                        <p class="shop-field__error" id="<?= $markId ?>-err"><?= htmlspecialchars($markErr) ?></p>
+                                    <?php endif; ?>
+                                </div><?php
+                                endforeach; ?></div>
                             <input type="hidden" name="doc[<?= (int) $doc['id'] ?>][version]" value="<?= htmlspecialchars((string) $doc['version']) ?>">
                             <div class="shop-field">
                                 <label class="shop-field__label" for="<?= $docId ?>-name">Your full name</label><?php /* audit-ok: the field's own label */ ?>
@@ -290,8 +355,8 @@ $countryField = static function (string $key, bool $required, array $form, array
                 <?php endif; ?>
 
                 <section class="shop-panel">
-                    <h2 class="shop-panel__title"><?= $street ? 'Delivery' : 'Notes' ?></h2><?php /* audit-ok: a section heading */ ?>
-                    <?php if ($street): ?>
+                    <h2 class="shop-panel__title"><?= $ships ? 'Delivery' : 'Notes' ?></h2><?php /* audit-ok: a section heading */ ?>
+                    <?php if ($ships): ?>
                     <?php // DELIVERED OR COLLECTED, when the shop offers both and
                           // the basket has something to collect. Collected, the
                           // address below is still the customer's, for the
@@ -481,6 +546,9 @@ $countryField = static function (string $key, bool $required, array $form, array
             <?php // THE SIGNATURE PADS AND THE DELIVERY'S FIELDS, on a basket with rentals only. ?>
             <script src="<?= htmlspecialchars(\Cms\Helpers\Asset::site('assets/js/signature.js')) ?>" defer></script>
             <script src="<?= htmlspecialchars(\Cms\Helpers\Asset::site('assets/js/rental.js')) ?>" defer></script>
+            <?php if (array_filter($rentals['questions'], static fn (array $q): bool => \Cms\Forms\Logic::parse($q['logic'] ?? null) !== null) !== []): ?>
+                <script src="<?= htmlspecialchars(\Cms\Helpers\Asset::site('assets/js/logic.js')) ?>" defer></script>
+            <?php endif; ?>
         <?php endif; ?>
     <?php endif; ?>
 </div>

@@ -216,6 +216,23 @@ class MediaController
             return;
         }
 
+        // ── ITS FOCAL POINT (migration 169), as the details post it: two whole
+        // percentages, or both empty for none. A picture's only, and one that
+        // cannot be kept is refused before anything is saved.
+        if (array_key_exists('focus_x', $_POST) || array_key_exists('focus_y', $_POST)) {
+            if (!str_starts_with((string) ($attachment['mime_type'] ?? ''), 'image/')) {
+                $this->json(['success' => false, 'error' => 'Only a picture has a focal point.'], 400);
+                return;
+            }
+            $focus = Media::focusFrom($_POST['focus_x'] ?? null, $_POST['focus_y'] ?? null);
+            if ($focus === false) {
+                $this->json(['success' => false, 'error' => Media::FOCUS_NEEDED], 400);
+                return;
+            }
+            $data['focus_x'] = $focus['x'] ?? null;
+            $data['focus_y'] = $focus['y'] ?? null;
+        }
+
         // ── THE FILE'S NAME (editor+ only): the file renamed, and every
         // address the site keeps for it (`Media::rename()`). Done first, and a
         // name refused saves nothing else.
@@ -618,6 +635,10 @@ class MediaController
             'width'         => $attachment['width'] !== null ? (int) $attachment['width'] : null,
             'height'        => $attachment['height'] !== null ? (int) $attachment['height'] : null,
             'alt_text'      => $attachment['alt_text'] ?? '',
+            // ITS FOCAL POINT (`Media::focus()`), null for none set, and the
+            // point as `object-position` takes it, the centre for none.
+            'focus'         => Media::focus($attachment),
+            'position'      => Media::position($attachment),
             'folder_id'     => isset($attachment['folder_id']) ? (int) $attachment['folder_id'] : null,
             'visibility'    => $visibility,
             'is_image'      => $this->isImage($attachment['mime_type']),

@@ -43,7 +43,15 @@ final class Rental
      * @param list<array{post_id: int, title: string, quantity: int, pickup: string, return: string, days: int,
      *                   unit_fee: int, fee: int, parts: list<array<string, mixed>>, deposit: int, booking: string}> $lines
      * @param array{name?: string, email?: string, phone?: string, member_id?: ?int, delivery?: bool,
-     *              delivery_address?: string, delivery_notes?: string, created_by?: ?int} $who
+     *              delivery_address?: string, delivery_notes?: string, created_by?: ?int,
+     *              address?: ?string, pickup_time?: ?string, jobsite?: ?string,
+     *              answers?: array<string, array{label: string, value: string}>,
+     *              fees?: list<array{label: string, amount: int, taxed: bool}>} $who
+     *        what its agreement needs, each as Settings → Rentals asks it: the renter's street
+     *        address, a pickup's time ('HH:MM:00') and where it will be used, and the answers to
+     *        the rental's own questions (`Questions`); null or left out when not asked. Its fees
+     *        as its order has them, or, left out, worked out from the lines (`Fees`), as for a
+     *        rental staff add
      * @param bool $card   paid by card on Stripe's page now; false for a reservation request
      * @param bool $anyway  a rental staff add past the rules (`Counter::rentAnyway()`): with too
      *                      few units free, the item's others in service are taken too
@@ -90,13 +98,18 @@ final class Rental
             $deposit = self::depositTotal(array_sum(array_map(static fn (array $l): int => (int) $l['deposit'], $lines)));
             $how     = self::depositHow($card, $pickup, $return);
             $pdo->prepare(
-                'INSERT INTO rentals (token, status, kind, held_until, pickup_on, return_on, member_id, name, email, phone,
-                                      delivery, delivery_address, delivery_notes, deposit_total, deposit_how, created_by)
-                 VALUES (?, ?, ?, ' . ($card && $status === null ? 'UTC_TIMESTAMP() + INTERVAL ' . Settings::holdMinutes() . ' MINUTE' : 'NULL') . ', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO rentals (token, status, kind, held_until, pickup_on, pickup_time, return_on, member_id, name, email, phone, address,
+                                      delivery, delivery_address, delivery_notes, answers, fees, jobsite, deposit_total, deposit_how, created_by)
+                 VALUES (?, ?, ?, ' . ($card && $status === null ? 'UTC_TIMESTAMP() + INTERVAL ' . Settings::holdMinutes() . ' MINUTE' : 'NULL') . ', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute([
-                bin2hex(random_bytes(16)), $status ?? ($card ? 'pending' : 'requested'), $card ? 'online' : 'reserve', $pickup, $return,
+                bin2hex(random_bytes(16)), $status ?? ($card ? 'pending' : 'requested'), $card ? 'online' : 'reserve', $pickup,
+                self::nullIfBlank($who['pickup_time'] ?? null), $return,
                 $who['member_id'] ?? null, (string) ($who['name'] ?? ''), (string) ($who['email'] ?? ''), (string) ($who['phone'] ?? ''),
+                self::nullIfBlank($who['address'] ?? null),
                 !empty($who['delivery']) ? 1 : 0, (string) ($who['delivery_address'] ?? ''), (string) ($who['delivery_notes'] ?? ''),
+                !empty($who['answers']) ? json_encode($who['answers'], JSON_THROW_ON_ERROR) : null,
+                Fees::forStore($who['fees'] ?? Fees::forLines(array_map(static fn (array $l): array => ['post_id' => (int) $l['post_id'], 'fee' => (int) $l['fee']], $lines))),
+                self::nullIfBlank($who['jobsite'] ?? null),
                 $deposit, $how, $who['created_by'] ?? null,
             ]);
             $id = (int) $pdo->lastInsertId();
@@ -127,6 +140,12 @@ final class Rental
             }
             throw $e;
         }
+    }
+
+    /** A value kept as given, or NULL for one not asked or left blank. */
+    private static function nullIfBlank(?string $value): ?string
+    {
+        return $value === null || trim($value) === '' ? null : trim($value);
     }
 
     /** Let go of a rental that was held for an order never written: it is removed, nothing having named it. */

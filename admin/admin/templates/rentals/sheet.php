@@ -8,15 +8,18 @@ use Cms\Ui\RentalStatus;
 
 /**
  * THE DAY SHEET (`Controllers\Admin\RentalController::sheet()`): a day's
- * pickups and deliveries, and its returns, each with the renter, a phone to
- * tap and its items and units; on paper too.
+ * pickups and deliveries, in the order of their pickup times, and its
+ * returns, each with the renter, a phone to tap, its items and units and a
+ * pickup's time; on paper too.
  *
  * @var string               $day
  * @var array<string, mixed> $sheet `Rentals\Board::sheet()`
  */
 
-$row = static function (array $r): string {
+$row = static function (array $r, bool $out = false): string {
     $items = implode(', ', array_map(static fn (array $l): string => $l['title'] . ' ' . implode(', ', array_map(static fn (array $u): string => (string) $u['number'], $l['units'])), $r['lines']));
+    // A PICKUP'S TIME, as the renter gave it.
+    $items = ($out && (string) ($r['pickup_time'] ?? '') !== '' ? Availability::timeName((string) $r['pickup_time']) . ' · ' : '') . $items;
     return '<div class="list__row" data-sheet-rental="' . (int) $r['id'] . '"><div class="entry-list__main">'
         . '<a class="list__row-link list__row-title" href="' . h(Url::admin('rentals/' . (int) $r['id'])) . '">' . h((string) $r['name']) . '</a>'
         . '<div class="list__row-sub">' . h($items) . (!empty($r['delivery']) ? ' · delivery: ' . h((string) $r['delivery_address']) : '') . '</div></div>'
@@ -42,7 +45,7 @@ ob_start();
             <div class="form-card__section" data-sheet-pickups>
                 <?= panel_title('Pickups and deliveries', 'rental-pickups') ?>
                 <?php if ($sheet['pickups'] === []): ?><p class="form-help">None this day.</p>
-                <?php else: ?><div class="list list--bleed entry-list"><?php foreach ($sheet['pickups'] as $r) { echo $row($r); } ?></div><?php endif; ?>
+                <?php else: ?><div class="list list--bleed entry-list"><?php foreach ($sheet['pickups'] as $r) { echo $row($r, true); } ?></div><?php endif; ?>
             </div>
             <div class="form-card__section" data-sheet-returns>
                 <?= panel_title('Returns', 'rental-returns') ?>

@@ -216,12 +216,14 @@
         // contenteditable surface — there is no `[data-media-picker]` for it to
         // write into. Rather than build a SECOND dialog (two markup sources,
         // two upload paths, two things to keep in step), it borrows this one
-        // through `CmsMedia.pick()` below, and is given `{id, url, alt}`.
+        // through `CmsMedia.pick()` below, and is given `{id, url, alt}`, with
+        // the picture's focal point as `object-position` takes it (`position`,
+        // '' for none set) for a caller that draws it in a frame.
         if (typeof mediaTarget === 'function') {
             var fn = mediaTarget;
             mediaTarget = null;
             mediaDialog.close();
-            fn({ id: String(file.id), url: file.url, alt: String(file.alt_text || '') });
+            fn({ id: String(file.id), url: file.url, alt: String(file.alt_text || ''), position: file.focus ? String(file.position || '') : '' });
             return;
         }
 
@@ -480,6 +482,10 @@
                 img.src = item.url;
                 img.alt = item.alt_text || '';
                 img.loading = 'lazy';
+                // A SQUARE FRAME, cut about the picture's focal point when it
+                // has one (the media API's `focus` and `position`), as the
+                // library's own tiles are.
+                if (item.focus) { img.style.objectPosition = item.position; }
                 tile.appendChild(img);
             }
 

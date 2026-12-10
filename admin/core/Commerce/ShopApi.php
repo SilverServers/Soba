@@ -79,6 +79,7 @@ final class ShopApi
                 'goods'    => $money((int) $order['subtotal']),
                 'discount' => $money((int) $order['discount_total']),
                 'delivery' => $money((int) $order['shipping_total']),
+                'fees'     => $money((int) ($order['fee_total'] ?? 0)),
                 'tax'      => $money((int) $order['tax_total']),
                 'total'    => $money((int) $order['total']),
                 'refunded' => $money($refunded),
@@ -88,6 +89,9 @@ final class ShopApi
             'billing'    => $address('billing'),
             'shipping'   => $address('shipping'),
             'delivery'   => ['method' => (string) $order['shipping_method_title']],
+            // EACH FEE ON ITS OWN LINE, as the order charged it (`order_fees`).
+            'fees'       => array_map(static fn (array $f): array => ['name' => $f['label'], 'amount' => $money($f['amount']), 'taxed' => $f['taxed']],
+                Order::fees($id)),
             'tax_place'  => ['country' => (string) $order['tax_country'], 'region' => (string) $order['tax_region']],
             'tracking'   => [
                 'carrier' => (string) $order['tracking_carrier'],

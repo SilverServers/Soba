@@ -50,8 +50,10 @@ $trState  = static fn (array $row): string => ucfirst((string) ($row['status'] ?
                 <?php elseif ($trWhy === null): ?>
                     <?php
                     // No address for an entry whose type has no pages (`Registry::hasPages()`).
+                    // A page's copy is put under its parent's translation, when that has one (`Translation::page()`).
+                    $trAbove = $trTable === 'pages' && !empty($trRow['parent_id']) ? Translation::of('pages', (int) $trRow['parent_id'], $trSecond) : null;
                     $trAt = $trTable === 'pages'
-                        ? Url::pageOfPath(['slug' => $trRow['slug'], 'lang' => $trSecond])
+                        ? Url::pageOfPath(['slug' => $trRow['slug'], 'lang' => $trSecond, 'id' => 0, 'parent_id' => $trAbove !== null ? (int) $trAbove['id'] : null])
                         : (\Cms\ContentType\Registry::hasPages((string) $trRow['post_type'])
                             ? Url::entryPath(['post_type' => $trRow['post_type'], 'slug' => $trRow['slug'], 'lang' => $trSecond]) : '');
                     ?>

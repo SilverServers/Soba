@@ -88,7 +88,10 @@ final class PageLists
      */
     public static function forPage(array $page): array
     {
-        return self::forPath((string) ($page['slug'] ?? ''));
+        // By its address under the pages above it (`about/team`), or by its
+        // own part alone, as a theme names a page it wrote before a page was
+        // put under another.
+        return self::forPath(\Cms\Models\Page::pathOf($page)) ?: self::forPath((string) ($page['slug'] ?? ''));
     }
 
     /** Forget what was read, for a request that changes the theme. */

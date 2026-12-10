@@ -16,7 +16,11 @@ use Cms\Models\Media;
  * the page will have. The chrome sits over the picture, not in a row below
  * it: its grip, the pen that opens its details and Remove. Under it are the
  * words the page will print, its title on a line of its own, then its
- * caption, as `Shortcode::galleryHtml()` draws them.
+ * caption, as `Shortcode::galleryHtml()` draws them. It is cut about the
+ * focal point of the picture it shows, its thumbnail's when it has one, as
+ * the page cuts it; `gallery-images.js` does the same for a picture added and
+ * a thumbnail chosen, from each one's own point kept beside its address
+ * (`data-position`, `data-thumb-position`).
  *
  * ITS DETAILS TRAVEL WITH IT: a hidden input for each, inside the tile,
  * named by `$name` with the detail and the picture's id in place of
@@ -32,8 +36,9 @@ final class GalleryTiles
      * One picture's tile.
      *
      * @param array<string, mixed> $item    as `Gallery::getItems()` gives one: its attachment_id,
-     *                                      mime_type, original_name, filename and alt_text, and the
-     *                                      details it keeps (title, caption, link_url, thumb_attachment_id)
+     *                                      mime_type, original_name, filename, alt_text and focal
+     *                                      point, and the details it keeps (title, caption, link_url,
+     *                                      thumb_attachment_id)
      * @param list<string>         $details the details it keeps, of title, caption, link and thumb
      */
     public static function tile(array $item, string $name, array $details): string
@@ -41,8 +46,11 @@ final class GalleryTiles
         $aid      = (int) $item['attachment_id'];
         $url      = Media::getUrl($aid);
         $thumbId  = in_array('thumb', $details, true) ? (int) ($item['thumb_attachment_id'] ?? 0) : 0;
-        $thumbUrl = $thumbId > 0 ? Media::getUrl($thumbId) : '';
+        $thumbOf  = $thumbId > 0 ? Media::find($thumbId) : null;
+        $thumbUrl = $thumbOf !== null ? Media::urlOf($thumbOf) : '';
         $picture  = str_starts_with((string) ($item['mime_type'] ?? ''), 'image/') && $url !== '';
+        // Each one's focal point as `object-position` takes it, '' for none set.
+        $at       = static fn (?array $row): string => $row !== null && Media::focus($row) !== null ? Media::position($row) : '';
 
         return self::figure($aid, $picture ? ($thumbUrl !== '' ? $thumbUrl : $url) : '', $url,
             (string) ($item['alt_text'] ?? ''), (string) (($item['original_name'] ?? '') ?: ($item['filename'] ?? '')), [
@@ -50,7 +58,7 @@ final class GalleryTiles
                 'caption' => (string) ($item['caption'] ?? ''),
                 'link'    => (string) ($item['link_url'] ?? ''),
                 'thumb'   => $thumbId > 0 ? (string) $thumbId : '',
-            ], $thumbUrl, $name, $details);
+            ], $thumbUrl, $name, $details, $picture ? $at($item) : '', $at($thumbOf));
     }
 
     /** The tile `gallery-images.js` copies for a picture added: no picture, words or names yet. */
@@ -62,10 +70,15 @@ final class GalleryTiles
     /**
      * @param array<string, string> $values each detail's value
      * @param list<string>          $details
+     * @param string                $position      the picture's own focal point, as `object-position`
+     *                                             takes it, or '' for none set
+     * @param string                $thumbPosition its thumbnail's, the same way
      */
     private static function figure(?int $aid, string $src, string $url, string $alt, string $label, array $values,
-                                   string $thumbUrl, string $name, array $details): string
+                                   string $thumbUrl, string $name, array $details,
+                                   string $position = '', string $thumbPosition = ''): string
     {
+        $shown = $thumbUrl !== '' ? $thumbPosition : $position;
         $e     = static fn (string $s): string => View::escape($s);
         $has   = static fn (string $detail): bool => in_array($detail, $details, true);
         $title = $has('title') ? ($values['title'] ?? '') : '';
@@ -78,7 +91,8 @@ final class GalleryTiles
         $html = '<figure class="cms-gallery__item gtile" data-gallery-tile' . ($aid !== null ? ' data-id="' . $aid . '"' : '') . '>';
         // A FILE THAT IS NOT A PICTURE shows its kind, as the library does.
         $html .= $aid === null || $src !== ''
-            ? '<img' . ($src !== '' ? ' src="' . $e($src) . '" data-url="' . $e($url) . '"' : '') . ' alt="' . $e($alt) . '" loading="lazy">'
+            ? '<img' . ($src !== '' ? ' src="' . $e($src) . '" data-url="' . $e($url) . '" data-position="' . $e($position) . '"' : '')
+                . ' alt="' . $e($alt) . '" loading="lazy"' . ($shown !== '' ? ' style="object-position: ' . $e($shown) . '"' : '') . '>'
             : '<span class="gtile__kind">' . Icons::render('file', 'icon', '', 24) . '</span>';
         $html .= '<figcaption class="gtile__bar">'
                . '<span class="gtile__grip" data-gallery-grip' . ($label !== '' ? ' title="' . $e($label) . '"' : '') . '>'
@@ -103,7 +117,7 @@ final class GalleryTiles
             $html .= '<input type="hidden"'
                    . ($aid !== null ? ' name="' . $e(strtr($name, ['{detail}' => $detail, '{id}' => (string) $aid])) . '"' : '')
                    . ' value="' . $e((string) ($values[$detail] ?? '')) . '" data-detail="' . $e($detail) . '"'
-                   . ($detail === 'thumb' ? ' data-thumb-url="' . $e($thumbUrl) . '"' : '') . '>';
+                   . ($detail === 'thumb' ? ' data-thumb-url="' . $e($thumbUrl) . '" data-thumb-position="' . $e($thumbPosition) . '"' : '') . '>';
         }
 
         return $html . '</figure>';

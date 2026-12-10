@@ -415,9 +415,19 @@ class Post
             $own = "NOT EXISTS (SELECT 1 FROM product_variations v0 WHERE v0.post_id = p.id) AND ";
             $qty = "(SELECT CAST(mq.meta_value AS SIGNED) FROM post_meta mq WHERE mq.post_id = p.id AND mq.meta_key = 'product_stock_qty' LIMIT 1)";
             $managed = "EXISTS (SELECT 1 FROM post_meta mm WHERE mm.post_id = p.id AND mm.meta_key = 'product_manage_stock' AND mm.meta_value = '1')";
+            $word    = "EXISTS (SELECT 1 FROM post_meta ms WHERE ms.post_id = p.id
+                              AND ms.meta_key = 'product_stock_status' AND ms.meta_value = 'out_of_stock')";
+            // A field the type leaves out (`ContentTypeSchema::leftOut()`) is read
+            // as never set: such a product has no count or word of its own.
+            $without = \Cms\ContentType\ContentTypeSchema::leftOut((string) ($q['type'] ?? ''));
+            if (in_array('product_manage_stock', $without, true)) {
+                $managed = '0 = 1';
+            }
+            if (in_array('product_stock_status', $without, true)) {
+                $word = '0 = 1';
+            }
             if ($stock === 'out') {
-                $where[] = "(($own(($managed AND $qty <= 0) OR EXISTS (SELECT 1 FROM post_meta ms WHERE ms.post_id = p.id
-                              AND ms.meta_key = 'product_stock_status' AND ms.meta_value = 'out_of_stock')))
+                $where[] = "(($own(($managed AND $qty <= 0) OR $word))
                             OR EXISTS (SELECT 1 FROM product_variations v WHERE v.post_id = p.id
                               AND ((v.manage_stock = 1 AND v.stock_qty <= 0) OR v.stock_status = 'out_of_stock')))";
             } else {

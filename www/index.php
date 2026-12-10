@@ -307,6 +307,7 @@ $router->addRoute('GET',  '/cart/rent/quote',         [ShopController::class, 'q
 $router->addRoute('GET',  '/rental/{token:[a-f0-9]{32}}',                     [\Cms\Controllers\Public\RentalController::class, 'show']);
 $router->addRoute('GET',  '/rental/{token:[a-f0-9]{32}}/deposit',             [\Cms\Controllers\Public\RentalController::class, 'deposit']);
 $router->addRoute('GET',  '/rental/{token:[a-f0-9]{32}}/documents/{sid:\d+}', [\Cms\Controllers\Public\RentalController::class, 'document']);
+$router->addRoute('GET',  '/rental/{token:[a-f0-9]{32}}/agreements/{aid:\d+}', [\Cms\Controllers\Public\RentalController::class, 'agreement']);
 // A RESERVATION REQUEST CONFIRMED OR DECLINED FROM STAFF'S EMAIL, with no sign-in (`Rentals\Alert`).
 $router->addRoute('GET',  '/rental/act/{token:[0-9a-z.]+}', [\Cms\Controllers\Public\RentalActController::class, 'show']);
 $router->addRoute('POST', '/rental/act/{token:[0-9a-z.]+}', [\Cms\Controllers\Public\RentalActController::class, 'act']);
@@ -696,6 +697,14 @@ $router->addRoute('POST', '/admin/settings/permalinks', [SettingsController::cla
 // THE THEME'S OWN WORDS, in each language the site has (`Site\Words`).
 $router->addRoute('GET',  '/admin/settings/branding',   [SettingsController::class, 'showBranding']);
 $router->addRoute('POST', '/admin/settings/branding',   [SettingsController::class, 'handleBranding']);
+// The admin theme builder: every theme edited, copied, put in use or deleted, and a deleted shipped one put back (`Ui\ThemeFile`).
+$router->addRoute('GET',  '/admin/settings/admin-themes', [\Cms\Controllers\Admin\AdminThemeController::class, 'index']);
+$router->addRoute('POST', '/admin/settings/admin-themes', [\Cms\Controllers\Admin\AdminThemeController::class, 'create']);
+$router->addRoute('GET',  '/admin/settings/admin-themes/{key:[a-z0-9-]+}', [\Cms\Controllers\Admin\AdminThemeController::class, 'edit']);
+$router->addRoute('POST', '/admin/settings/admin-themes/{key:[a-z0-9-]+}', [\Cms\Controllers\Admin\AdminThemeController::class, 'save']);
+$router->addRoute('POST', '/admin/settings/admin-themes/{key:[a-z0-9-]+}/use', [\Cms\Controllers\Admin\AdminThemeController::class, 'useNow']);
+$router->addRoute('POST', '/admin/settings/admin-themes/{key:[a-z0-9-]+}/delete', [\Cms\Controllers\Admin\AdminThemeController::class, 'delete']);
+$router->addRoute('POST', '/admin/settings/admin-themes/{key:[a-z0-9-]+}/put-back', [\Cms\Controllers\Admin\AdminThemeController::class, 'putBack']);
 $router->addRoute('GET',  '/admin/settings/words',      [SettingsController::class, 'showWords']);
 $router->addRoute('POST', '/admin/settings/words',      [SettingsController::class, 'handleWords']);
 $router->addRoute('GET',  '/admin/settings/email',      [SettingsController::class, 'showEmail']);
@@ -850,8 +859,11 @@ foreach (Registry::all() as $contentTypeKey => $contentType) {
     $p = Registry::publicSlug((string) $contentTypeKey);
 
     if ($p !== null) {
-        // Public archive (listing) page
-        $router->addRoute('GET', "/{$p}",        [PublicContentTypeController::class,  'archive', $contentTypeKey]);
+        // Public archive (listing) page, unless the type has none of its own
+        // (`Registry::hasArchive()`): its entries keep their pages below.
+        if (Registry::hasArchive((string) $contentTypeKey)) {
+            $router->addRoute('GET', "/{$p}",        [PublicContentTypeController::class,  'archive', $contentTypeKey]);
+        }
 
         // ITS NEWEST ENTRIES AS A FEED, unless it sells (`Content\Feed`).
         // BEFORE THE ENTRY'S PATTERN: the router refuses a fixed address that
@@ -990,12 +1002,16 @@ $router->addRoute('GET',  '/admin/rentals/sheet/print',     [AdminRentalControll
 $router->addRoute('GET',  '/admin/rentals/new',             [AdminRentalController::class, 'create']);
 $router->addRoute('POST', '/admin/rentals',                 [AdminRentalController::class, 'store']);
 $router->addRoute('GET',  '/admin/rentals/{id:\d+}',        [AdminRentalController::class, 'show']);
-foreach (['confirm', 'decline', 'checkout', 'checkin', 'deposit', 'payment', 'delivery', 'note', 'cancel'] as $rentalStep) {
+foreach (['confirm', 'decline', 'checkout', 'checkin', 'charges', 'card', 'deposit', 'payment', 'delivery', 'note', 'cancel'] as $rentalStep) {
     $router->addRoute('POST', '/admin/rentals/{id:\d+}/' . $rentalStep, [AdminRentalController::class, $rentalStep]);
 }
+$router->addRoute('GET',  '/admin/rentals/units/{id:\d+}/service', [\Cms\Controllers\Admin\RentalUnitController::class, 'show']);
+$router->addRoute('POST', '/admin/rentals/units/service',           [\Cms\Controllers\Admin\RentalUnitController::class, 'out']);
+$router->addRoute('POST', '/admin/rentals/outages/{id:\d+}/back',   [\Cms\Controllers\Admin\RentalUnitController::class, 'back']);
 $router->addRoute('GET',  '/admin/rentals/{id:\d+}/sign',   [AdminRentalController::class, 'sign']);
 $router->addRoute('POST', '/admin/rentals/{id:\d+}/sign',   [AdminRentalController::class, 'signed']);
 $router->addRoute('GET',  '/admin/rentals/{id:\d+}/documents/{sid:\d+}', [AdminRentalController::class, 'document']);
+$router->addRoute('GET',  '/admin/rentals/{id:\d+}/agreements/{aid:\d+}[/{copy:business}]', [AdminRentalController::class, 'agreement']);
 // DOCUMENTS TO SIGN, in the checkout or at the counter (`Documents\*`).
 use Cms\Controllers\Admin\DocumentController;
 $router->addRoute('GET',  '/admin/rentals/documents',                 [DocumentController::class, 'index']);
@@ -1037,6 +1053,22 @@ foreach (TaxonomyRegistry::all() as $taxKey => $taxonomy) {
 // the sitemaps and the admin have one address each. Before the pages'
 // catch-all, which would otherwise answer /fr.
 // -----------------------------------------------------------------------
+// A PAGE UNDER ANOTHER is asked for by the part of each page above it and then
+// its own (`/about/team`, `Models\Page::pathOf()`): two parts or more, where a
+// page under none is one. Never under a first part the site keeps for
+// something else, so an address there that nothing answers is not found as it
+// always was (the admin's own not-found page, the API's, a type's): the
+// router's own first parts, the admin's, and each type's and taxonomy's.
+$keptFirst = array_merge(\Cms\Helpers\Slug::reservedFirstSegments(), ['admin', ADMIN_URL_SLUG]);
+foreach (Registry::all() as $keptKey => $keptType) {
+    $keptFirst[] = explode('/', trim((string) Registry::publicSlug((string) $keptKey), '/'))[0];
+}
+foreach (TaxonomyRegistry::all() as $keptTaxonomy) {
+    $keptFirst[] = explode('/', trim((string) ($keptTaxonomy['public_slug'] ?? ''), '/'))[0];
+}
+$keptFirst  = array_values(array_unique(array_filter($keptFirst, static fn (string $part): bool => $part !== '')));
+$pageUnder  = '{path:(?!(?:' . implode('|', array_map(static fn (string $part): string => preg_quote($part, '~'), $keptFirst)) . ')(?:/|$))[^/]+(?:/[^/]+)+}';
+
 $second = \Cms\Site\Language::prefix();
 if ($second !== '') {
     $l = '/' . $second;
@@ -1047,7 +1079,9 @@ if ($second !== '') {
         if ($p === '' || !\Cms\Content\Translation::translates((string) $contentTypeKey)) {
             continue;
         }
-        $router->addRoute('GET', "{$l}/{$p}", [PublicContentTypeController::class, 'archive', $contentTypeKey, $second]);
+        if (Registry::hasArchive((string) $contentTypeKey)) {
+            $router->addRoute('GET', "{$l}/{$p}", [PublicContentTypeController::class, 'archive', $contentTypeKey, $second]);
+        }
         if (\Cms\Content\Feed::has($contentTypeKey)) {
             $router->addRoute('GET', "{$l}/{$p}/feed.xml", [\Cms\Controllers\Public\EntryFeedController::class, 'show', $contentTypeKey, $second]);
         }
@@ -1069,6 +1103,9 @@ if ($second !== '') {
     }
     $router->addRoute('GET',  "{$l}/{slug}", [PublicPageController::class, 'show', null, $second]);
     $router->addRoute('POST', "{$l}/{slug}", [PublicPageController::class, 'show', null, $second]);
+    // And a page under another, in the second language (`$pageUnder`).
+    $router->addRoute('GET',  "{$l}/{$pageUnder}", [PublicPageController::class, 'show', null, $second]);
+    $router->addRoute('POST', "{$l}/{$pageUnder}", [PublicPageController::class, 'show', null, $second]);
 }
 
 // -----------------------------------------------------------------------
@@ -1078,6 +1115,9 @@ if ($second !== '') {
 // posts back to the page's own URL and PageController::show() handles it.
 $router->addRoute('GET',  '/{slug}', [PublicPageController::class, 'show']);
 $router->addRoute('POST', '/{slug}', [PublicPageController::class, 'show']);
+// And a page under another (`$pageUnder`), last of all.
+$router->addRoute('GET',  "/{$pageUnder}", [PublicPageController::class, 'show']);
+$router->addRoute('POST', "/{$pageUnder}", [PublicPageController::class, 'show']);
 
 // A switched-off module registers no routes: its addresses 404 (Helpers\Modules).
 $router->keepOnly([\Cms\Helpers\Modules::class, 'allowsRoute']);

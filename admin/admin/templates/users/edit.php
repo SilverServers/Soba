@@ -324,22 +324,25 @@ ob_start();
                         <select class="select" id="f-admin-theme" name="theme_preset"<?= $isSelf ? ' data-appearance="theme"' : '' ?>>
                             <?php $themeNow = \Cms\Ui\Theme::resolve($profile); ?>
                             <?php foreach (\Cms\Ui\Theme::offered() as $t): ?>
-                                <option value="<?= h($t['key']) ?>" data-corners="<?= h($t['corners']) ?>"<?= $t['key'] === $themeNow ? ' selected' : '' ?>><?= h($t['label']) ?><?= $t['key'] === \Cms\Ui\Theme::defaultKey() ? ' (default)' : '' ?></option>
+                                <option value="<?= h($t['key']) ?>"<?= $t['key'] === $themeNow ? ' selected' : '' ?>><?= h($t['label']) ?><?= $t['key'] === \Cms\Ui\Theme::defaultKey() ? ' (the site\'s theme)' : '' ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
                     <div class="field">
                         <label class="label" for="f-corners">Corners</label>
                         <select class="select" id="f-corners" name="radius_pref"<?= $isSelf ? ' data-appearance="radius"' : '' ?>>
-                            <?php // The theme's own corners are the default, and move with the theme (`account-theme.js`). ?>
-                            <?php $radiusNow = \Cms\Ui\Theme::resolveRadius($profile, $themeNow); ?>
-                            <?php $radiusOwn = \Cms\Ui\Theme::corners($themeNow); ?>
+                            <?php // The account's own under every theme: choosing another theme leaves them be. ?>
+                            <?php $radiusNow = \Cms\Ui\Theme::resolveRadius($profile); ?>
                             <?php foreach (\Cms\Ui\Theme::CORNERS as $value => $label): ?>
-                                <option value="<?= h($value) ?>" data-label="<?= h($label) ?>"<?= $value === $radiusNow ? ' selected' : '' ?>><?= h($label) ?><?= $value === $radiusOwn ? ' (default)' : '' ?></option>
+                                <option value="<?= h($value) ?>"<?= $value === $radiusNow ? ' selected' : '' ?>><?= h($label) ?><?= $value === \Cms\Ui\Theme::DEFAULT_RADIUS ? ' (default)' : '' ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
                 </div>
+
+                <?php if (\Cms\Auth\Auth::user() !== null && (\Cms\Auth\Auth::user()['role'] ?? '') === 'admin'): ?>
+                    <p class="form-help">Themes are made, edited and deleted on <a href="<?= h(\Cms\Helpers\Url::admin('settings/admin-themes')) ?>">Settings → Admin themes</a>, where the site's theme is chosen.</p>
+                <?php endif; ?>
             </div>
 
             <?php if ($temporary !== null): ?>
@@ -636,7 +639,6 @@ ob_start();
         <form id="account-restore" method="post" hidden action="<?= h(Url::admin('users/' . $targetId . '/restore')) ?>"><?= Csrf::field() ?></form>
     <?php endif; ?>
     <script src="<?= h(\Cms\Helpers\Asset::admin('js/confirm.js')) ?>"></script>
-    <script src="<?= h(\Cms\Helpers\Asset::admin('js/account-theme.js')) ?>"></script>
 
 </div>
 <?php

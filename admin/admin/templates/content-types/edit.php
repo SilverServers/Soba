@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Cms\ContentType\ArchetypeDefaults;
 use Cms\Helpers\Asset;
 use Cms\Helpers\Url;
+use Cms\Helpers\Words;
 use Cms\Models\FieldGroup;
 use Cms\Models\Post;
 use Cms\Security\Csrf;
@@ -145,17 +146,24 @@ $pageless = array_intersect($archetypes, ArchetypeDefaults::ALONE) !== [];
 
 // ── THE GROUP AN ARCHETYPE HAS ALREADY BROUGHT ──────────────────────────────
 // An archetype that is already applied has a REAL field group behind it, and
-// that group is where its fields are edited — renaming one, deleting one,
-// adding a fifth. Offering the starter-field checkboxes again there would be a
-// second control over the same fields that silently does nothing (applyArchetype
-// leaves an existing group alone): a box the owner types into that changes
-// nothing. So the row shows the group instead, and links to it.
+// that group is where its fields are edited — renaming one, adding a fifth.
+// The row links to it, and keeps the archetype's own fields as ticks, each
+// ticked while the type has it: unticked and saved, one is taken out of the
+// group and left out, as a registration's `'without'` leaves it; ticked
+// again, it comes back (`FieldGroup::keepChosen()`). A field another of the
+// type's groups holds is the site's own, and its tick says so and stays.
 $appliedGroups = [];
+$heldKeys      = [];
 if (!$isNew) {
     foreach ($archetypeChoices as $a) {
         $group = FieldGroup::findArchetypeGroup((string) $contentTypeDefinition['type_key'], $a);
         if ($group !== null) {
             $appliedGroups[$a] = $group;
+        }
+    }
+    foreach (FieldGroup::getActiveGroupsForContentType((string) $contentTypeDefinition['type_key']) as $group) {
+        if (empty($group['is_archetype'])) {
+            array_push($heldKeys, ...array_column((array) ($group['fields'] ?? []), 'key'));
         }
     }
 }
@@ -442,6 +450,27 @@ $seedTicked = static function (string $archetype, string $fieldKey) use ($formDa
                               // General's narrow count box: in this column every
                               // control shares the grid's two edges, and controls
                               // stay inside their column. ?>
+                        <?php // WHETHER IT HAS A LIST PAGE OF ITS OWN (migration 170,
+                              // `Registry::hasArchive()`), and with none, the page
+                              // that lists its entries in that one's place. ?>
+                        <?php $ownArchive = array_key_exists('archive', $formData)
+                                  ? (string) $formData['archive'] !== 'none' : !isset($contentTypeDefinition['archive_at']); ?>
+                        <div class="form-grid form-grid--2">
+                            <div class="field">
+                                <label class="label" for="f-archive">The type's own list page</label>
+                                <select class="select" id="f-archive" name="archive" data-type-archive-own>
+                                    <option value="own"<?= $ownArchive ? ' selected' : '' ?>>At its Public URL</option>
+                                    <option value="none"<?= $ownArchive ? '' : ' selected' ?>>None</option>
+                                </select>
+                                <p class="form-help">With none, each entry keeps its own page, and the list is left out of the sitemap, the menu editor, the feeds and Settings → SEO → Archives.</p>
+                            </div>
+                            <div class="field" data-type-archive-at<?= $ownArchive ? ' hidden' : '' ?>>
+                                <label class="label" for="f-archive-at">Listed on this page instead</label>
+                                <input class="input input--mono" type="text" id="f-archive-at" name="archive_at" autocomplete="off" spellcheck="false"
+                                       maxlength="500" value="<?= h($val('archive_at')) ?>" placeholder="/workshops">
+                                <p class="form-help">A page of this site that lists these entries, by its address. An entry's breadcrumb leads to it. Left blank, the breadcrumb goes from Home to the entry.</p>
+                            </div>
+                        </div>
                         <div class="form-grid form-grid--2">
                             <div class="field">
                                 <label class="label" for="f-per-page">Entries per page</label>
@@ -672,7 +701,7 @@ $seedTicked = static function (string $archetype, string $fieldKey) use ($formDa
                                       // News item belongs to — nothing". ?>
                                 <?php $_parentNoun = strtolower($val('singular_label') !== '' ? $val('singular_label') : 'entry'); ?>
                                 <label class="label" for="f-parent-type">
-                                    <?= preg_match('/^[aeiou]/', $_parentNoun) === 1 ? 'An' : 'A' ?> <?= h($_parentNoun) ?> belongs to
+                                    <?= ucfirst(Words::a($_parentNoun)) ?> <?= h($_parentNoun) ?> belongs to
                                 </label>
                                 <select class="select" id="f-parent-type" name="parent_type">
                                     <?php // A NAMED FIRST OPTION, never a blank
@@ -851,16 +880,7 @@ $seedTicked = static function (string $archetype, string $fieldKey) use ($formDa
                                     <?php if ($wasApplied): ?>
                                         Its field group was deleted. Untick and save,
                                         then tick it again, to start the shape over.
-                                    <?php elseif ($applied !== null): ?>
-                                        <?php $n = count((array) ($applied['fields'] ?? [])); ?>
-                                        <?= (int) $n ?> <?= $n === 1 ? 'field' : 'fields' ?>, in
-                                        <?php // A LINK THAT LOOKS LIKE ONE. In the
-                                              // paragraph's own colour, the one route
-                                              // from here to the fields themselves
-                                              // would be invisible unless you
-                                              // happened to hover it. ?>
-                                        <a class="link" href="<?= h(Url::admin('field-groups/' . (int) $applied['id'] . '/edit')) ?>"><?= h((string) $applied['title']) ?></a>
-                                    <?php elseif ($seedFields === []): ?>
+                                    <?php elseif ($applied === null && $seedFields === []): ?>
                                         <?php // NOT "it uses the title, body and
                                               // featured image" — those are the Entry
                                               // form panel's checkboxes, each of which
@@ -870,6 +890,18 @@ $seedTicked = static function (string $archetype, string $fieldKey) use ($formDa
                                               // returns `[]`; that is the whole fact. ?>
                                         Brings no extra fields of its own.
                                     <?php else: ?>
+                                        <?php if ($applied !== null): ?>
+                                            <?php $n = count((array) ($applied['fields'] ?? [])); ?>
+                                            <?= (int) $n ?> <?= $n === 1 ? 'field' : 'fields' ?>, in
+                                            <?php // A LINK THAT LOOKS LIKE ONE. In the
+                                                  // paragraph's own colour, the one route
+                                                  // from here to the fields themselves
+                                                  // would be invisible unless you
+                                                  // happened to hover it. ?>
+                                            <a class="link" href="<?= h(Url::admin('field-groups/' . (int) $applied['id'] . '/edit')) ?>"><?= h((string) $applied['title']) ?></a>
+                                        <?php endif; ?>
+                                        <?php $inGroup = array_column((array) ($applied['fields'] ?? []), 'field_key'); ?>
+                                        <?php if ($seedFields !== []): ?>
                                         <div class="arch__seed">
                                             <?php // THE MARKER SAYS THE CHOICE WAS
                                                   // OFFERED. Unchecked boxes send
@@ -879,14 +911,23 @@ $seedTicked = static function (string $archetype, string $fieldKey) use ($formDa
                                                   // ContentTypeDefinitionController::seedSelection(). ?>
                                             <input type="hidden" name="archetype_fields_present[<?= h($archetype) ?>]" value="1">
                                             <?php foreach ($seedFields as $f): ?>
+                                                <?php $fk = (string) $f['key']; ?>
+                                                <?php $own = $applied !== null && in_array($fk, $heldKeys, true); ?>
+                                                <?php $has = $applied !== null && ($formData === [] || !isset($formData['archetype_fields_present'][$archetype]))
+                                                    ? in_array($fk, $inGroup, true) : $seedTicked($archetype, $fk); ?>
+                                                <?php // A TYPE MADE WITH ONE OF THESE starts without
+                                                      // the field (`ArchetypeDefaults::STARTS_WITHOUT`),
+                                                      // as `type-form.js` unticks it while one is ticked. ?>
+                                                <?php $startsWithout = $applied === null ? array_keys(array_filter(ArchetypeDefaults::STARTS_WITHOUT, static fn (array $keys): bool => in_array($fk, $keys, true))) : []; ?>
                                                 <label class="check-list__row">
                                                     <input type="checkbox"
-                                                           name="archetype_fields[<?= h($archetype) ?>][<?= h((string) $f['key']) ?>]"
-                                                           value="1" <?= $seedTicked($archetype, (string) $f['key']) ? 'checked' : '' ?>>
-                                                    <span><?= h((string) $f['label']) ?></span>
+                                                           name="archetype_fields[<?= h($archetype) ?>][<?= h($fk) ?>]"
+                                                           value="1" <?= $has || $own ? 'checked' : '' ?><?= $own ? ' disabled' : '' ?><?= $startsWithout !== [] ? ' data-starts-without="' . h(implode(' ', $startsWithout)) . '"' : '' ?>>
+                                                    <span><?= h((string) $f['label']) ?><?= $own ? ' (in a field group of its own)' : '' ?></span>
                                                 </label>
                                             <?php endforeach; ?>
                                         </div>
+                                        <?php endif; ?>
                                     <?php endif; ?>
                                 </div>
                             </div>

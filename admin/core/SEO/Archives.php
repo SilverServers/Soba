@@ -70,7 +70,7 @@ final class Archives
         $out = [];
         foreach (Registry::all() as $key => $type) {
             $slug = Registry::publicSlug((string) $key);
-            if ($slug !== null) {
+            if ($slug !== null && Registry::hasArchive((string) $key)) {
                 $out[(string) $key] = ['label' => (string) ($type['label'] ?? $key), 'address' => Url::archive($slug),
                                        'icon' => (string) ($type['menu_icon'] ?? '')];
             }

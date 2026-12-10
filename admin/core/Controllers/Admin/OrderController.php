@@ -364,7 +364,7 @@ class OrderController
 
     /**
      * A refund, as the refund form asks for it: lines and how many, some of
-     * the delivery, an amount typed instead, the stock, and why.
+     * the delivery and of each fee, an amount typed instead, the stock, and why.
      */
     public function handleRefund(array $vars = []): void
     {
@@ -376,12 +376,13 @@ class OrderController
             'refund'          => '1',
             'refund_qty'      => is_array($_POST['refund_qty'] ?? null) ? $_POST['refund_qty'] : [],
             'refund_shipping' => (string) ($_POST['refund_shipping'] ?? ''),
+            'refund_fee'      => is_array($_POST['refund_fee'] ?? null) ? array_map('strval', $_POST['refund_fee']) : [],
             'refund_amount'   => (string) ($_POST['refund_amount'] ?? ''),
             'refund_reason'   => (string) ($_POST['refund_reason'] ?? ''),
             'restock'         => !empty($_POST['restock']) ? '1' : '0',
         ];
         $error = Refund::record($id, $typed['refund_qty'], $typed['refund_shipping'], $typed['refund_amount'],
-            $typed['restock'] === '1', $typed['refund_reason'], $this->who());
+            $typed['restock'] === '1', $typed['refund_reason'], $this->who(), $typed['refund_fee']);
 
         $order = Order::find($id);
         if ($error !== null && $order !== null) {
@@ -425,8 +426,14 @@ class OrderController
         }
         $currency = (string) $order['currency'];
         $shipping = Money::parse((string) ($_GET['refund_shipping'] ?? ''), $currency) ?? 0;
-        $shipping = min($shipping, Refund::left($order)['shipping']);
-        $amount   = Refund::workOut($order, $items, array_filter($qty), $shipping)['amount'];
+        $left     = Refund::left($order);
+        $shipping = min($shipping, $left['shipping']);
+        $askedFee = is_array($_GET['refund_fee'] ?? null) ? $_GET['refund_fee'] : [];
+        $fees     = [];
+        foreach ($left['fees'] as $feeId => $most) {
+            $fees[$feeId] = min($most, Money::parse((string) ($askedFee[$feeId] ?? ''), $currency) ?? 0);
+        }
+        $amount   = Refund::workOut($order, $items, array_filter($qty), $shipping, array_filter($fees))['amount'];
 
         echo json_encode([
             'total' => $amount,

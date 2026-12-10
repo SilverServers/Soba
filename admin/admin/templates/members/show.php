@@ -314,7 +314,7 @@ ob_start();
             </div>
             <form method="post" id="delete-member" action="<?= h(Url::admin($base . '/delete')) ?>"
                   data-confirm="Delete <?= h($who) ?>'s account?"
-                  data-confirm-detail="The account goes, and they are signed out everywhere. Their name, email, telephone and addresses come off <?= count($orders) === 1 ? 'their order' : 'all ' . count($orders) . ' of their orders' ?>; what was sold, and for how much, is kept for the books. This cannot be undone."
+                  data-confirm-detail="The account goes, and they are signed out everywhere. <?= h(\Cms\Commerce\CustomerPrivacy::warning(['orders' => count($orders)] + \Cms\Members\Member::theirs((int) $member['id']))) ?>"
                   data-confirm-verb="Delete the account">
                 <?= Csrf::field() ?>
             </form>

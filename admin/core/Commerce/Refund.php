@@ -38,7 +38,8 @@ use PDO;
 final class Refund
 {
     /**
-     * An order's refunds, oldest first, each with its `items` and `taxLines`.
+     * An order's refunds, oldest first, each with its `items`, `taxLines` and
+     * `fees` (each fee given back, by its line on the order).
      *
      * @return list<array<string, mixed>>
      */
@@ -58,21 +59,27 @@ final class Refund
               WHERE ri.refund_id = :r ORDER BY ri.id'
         );
         $tax = $db->prepare('SELECT label, rate, amount, position FROM order_refund_tax_lines WHERE refund_id = :r ORDER BY position, id');
+        $fees = $db->prepare(
+            'SELECT rf.fee_id, rf.amount, f.name FROM order_refund_fees rf JOIN order_fees f ON f.id = rf.fee_id
+              WHERE rf.refund_id = :r ORDER BY f.position, f.id'
+        );
         foreach ($refunds as $i => $refund) {
             $items->execute([':r' => (int) $refund['id']]);
             $refunds[$i]['items'] = $items->fetchAll(PDO::FETCH_ASSOC);
             $tax->execute([':r' => (int) $refund['id']]);
             $refunds[$i]['taxLines'] = $tax->fetchAll(PDO::FETCH_ASSOC);
+            $fees->execute([':r' => (int) $refund['id']]);
+            $refunds[$i]['fees'] = $fees->fetchAll(PDO::FETCH_ASSOC);
         }
 
         return $refunds;
     }
 
     /**
-     * What is left to refund: the money, the delivery, and each tax line, by
-     * the line's place on the order.
+     * What is left to refund: the money, the delivery, each fee by its line
+     * on the order, and each tax line, by the line's place on the order.
      *
-     * @return array{amount: int, shipping: int, taxLines: array<int, int>}
+     * @return array{amount: int, shipping: int, fees: array<int, int>, taxLines: array<int, int>}
      */
     public static function left(array $order): array
     {
@@ -82,31 +89,43 @@ final class Refund
         foreach (Totals::ofOrder($order)['taxLines'] as $i => $line) {
             $taxLeft[$i] = (int) $line['amount'];
         }
+        $feesLeft = [];
+        foreach (Totals::ofOrder($order)['fees'] as $fee) {
+            $feesLeft[(int) ($fee['id'] ?? 0)] = (int) $fee['amount'];
+        }
         foreach ($refunds as $refund) {
             foreach ($refund['taxLines'] as $line) {
                 $at = (int) $line['position'];
                 $taxLeft[$at] = ($taxLeft[$at] ?? 0) - (int) $line['amount'];
+            }
+            foreach ($refund['fees'] ?? [] as $fee) {
+                $at = (int) $fee['fee_id'];
+                $feesLeft[$at] = ($feesLeft[$at] ?? 0) - (int) $fee['amount'];
             }
         }
 
         return [
             'amount'   => max(0, (int) $order['total'] - (int) array_sum(array_column($refunds, 'amount'))),
             'shipping' => max(0, (int) $order['shipping_total'] - (int) array_sum(array_column($refunds, 'shipping'))),
+            'fees'     => array_map(static fn (int $n): int => max(0, $n), $feesLeft),
             'taxLines' => array_map(static fn (int $n): int => max(0, $n), $taxLeft),
         ];
     }
 
     /**
-     * What a refund of these lines, and this much delivery, comes to.
+     * What a refund of these lines, this much delivery and these fees comes
+     * to: a fee the order taxed gives its tax back with it.
      *
      * @param array<string, mixed>       $order
      * @param list<array<string, mixed>> $items `Order::items()`
      * @param array<int, int>            $qty   order_items.id => how many
-     * @return array{goods: int, discount: int, shipping: int, tax: int, total: int,
+     * @param array<int, int>            $fees  order_fees.id => how much of it
+     * @return array{goods: int, discount: int, shipping: int, fees: int, tax: int, total: int,
      *               taxLines: list<array{label: string, rate: int, amount: int}>,
+     *               feeLines: array<int, int>,
      *               lines: list<array{item: array<string, mixed>, quantity: int, amount: int}>}
      */
-    public static function quote(array $order, array $items, array $qty, int $shipping): array
+    public static function quote(array $order, array $items, array $qty, int $shipping, array $fees = []): array
     {
         $lines = [];
         $goods = 0;
@@ -128,26 +147,47 @@ final class Refund
 
         $shipping  = max(0, $shipping);
         $inclusive = !empty($order['tax_inclusive']);
+        $ofOrder   = Totals::ofOrder($order);
         $rates     = array_map(
             static fn (array $l): array => ['label' => (string) $l['label'], 'rate' => (int) $l['rate']],
-            Totals::ofOrder($order)['taxLines']
+            $ofOrder['taxLines']
         );
-        $taxLines = Tax::lines($goods - $discount + $shipping, $rates, $inclusive);
+
+        // EACH FEE GIVEN BACK, one the order taxed with the goods.
+        $taxedFees = 0;
+        $otherFees = 0;
+        $feeLines  = [];
+        foreach ($ofOrder['fees'] as $fee) {
+            $back = max(0, (int) ($fees[(int) ($fee['id'] ?? 0)] ?? 0));
+            if ($back === 0) {
+                continue;
+            }
+            $feeLines[(int) $fee['id']] = $back;
+            if (!empty($fee['taxed'])) {
+                $taxedFees += $back;
+            } else {
+                $otherFees += $back;
+            }
+        }
+
+        $taxLines = Tax::lines($goods - $discount + $shipping + $taxedFees, $rates, $inclusive);
         $tax      = (int) array_sum(array_column($taxLines, 'amount'));
 
         return [
             'goods'    => $goods,
             'discount' => $discount,
             'shipping' => $shipping,
+            'fees'     => $taxedFees + $otherFees,
             'tax'      => $tax,
-            'total'    => $goods - $discount + $shipping + ($inclusive ? 0 : $tax),
+            'total'    => $goods - $discount + $shipping + $taxedFees + ($inclusive ? 0 : $tax) + $otherFees,
             'taxLines' => $taxLines,
+            'feeLines' => $feeLines,
             'lines'    => $lines,
         ];
     }
 
     /**
-     * What a refund of these lines and this much delivery records.
+     * What a refund of these lines, this much delivery and these fees records.
      *
      * ── EVERYTHING THAT IS LEFT, CHOSEN, IS WHAT IS LEFT ────────────────────
      * Every line's remaining count and all the delivery still owed: the
@@ -159,15 +199,21 @@ final class Refund
      * The figure beside the refund button is this, so it is what is recorded.
      *
      * @param array<int, int> $chosen order_items.id => how many
+     * @param array<int, int> $fees   order_fees.id => how much of it
      * @return array{amount: int, taxLines: list<array{label: string, rate: int, amount: int}>,
      *               everything: bool, quote: array<string, mixed>, left: array<string, mixed>}
      */
-    public static function workOut(array $order, array $items, array $chosen, int $shipping): array
+    public static function workOut(array $order, array $items, array $chosen, int $shipping, array $fees = []): array
     {
         $left  = self::left($order);
-        $quote = self::quote($order, $items, $chosen, $shipping);
+        $quote = self::quote($order, $items, $chosen, $shipping, $fees);
 
-        $everything = ($chosen !== [] || $shipping > 0) && $shipping === $left['shipping'];
+        $everything = ($chosen !== [] || $shipping > 0 || array_filter($fees) !== []) && $shipping === $left['shipping'];
+        foreach ($left['fees'] as $id => $most) {
+            if ($most > 0 && (int) ($fees[$id] ?? 0) !== $most) {
+                $everything = false;
+            }
+        }
         foreach ($items as $item) {
             $most = (int) $item['quantity'] - (int) $item['refunded_qty'];
             if ($most > 0 && (int) ($chosen[(int) $item['id']] ?? 0) !== $most) {
@@ -205,7 +251,8 @@ final class Refund
         string $amountTyped,
         bool $restock,
         string $reason,
-        string $by = ''
+        string $by = '',
+        array $feesTyped = []
     ): ?string {
         $order = Order::find($orderId);
         if ($order === null) {
@@ -242,7 +289,26 @@ final class Refund
             return 'Only ' . Money::format($left['shipping'], $currency) . ' of the delivery is left to refund.';
         }
 
-        $worked   = self::workOut($order, $items, $chosen, $shipping);
+        // ── EACH FEE, WITHIN WHAT IT HAS LEFT ──────────────────────────────
+        $fees = [];
+        foreach (Totals::ofOrder($order)['fees'] as $fee) {
+            $raw = trim((string) ($feesTyped[(int) $fee['id']] ?? ''));
+            if ($raw === '') {
+                continue;
+            }
+            $back = Money::parse($raw, $currency);
+            if ($back === null) {
+                return 'The ' . $fee['label'] . ' to refund is not an amount.';
+            }
+            if ($back > (int) ($left['fees'][(int) $fee['id']] ?? 0)) {
+                return 'Only ' . Money::format((int) ($left['fees'][(int) $fee['id']] ?? 0), $currency) . ' of the ' . $fee['label'] . ' is left to refund.';
+            }
+            if ($back > 0) {
+                $fees[(int) $fee['id']] = $back;
+            }
+        }
+
+        $worked   = self::workOut($order, $items, $chosen, $shipping, $fees);
         $quote    = $worked['quote'];
         $amount   = $worked['amount'];
         $taxLines = $worked['taxLines'];
@@ -269,12 +335,17 @@ final class Refund
                 // of delivery and its tax gave back part of the delivery, and
                 // the rest of it can still be refunded.
                 $shipping = $quote['total'] > 0 ? min($share($shipping), $left['shipping']) : 0;
-                $amount   = $typed;
+                // And each fee chosen the same share, within what it has left.
+                foreach ($fees as $id => $back) {
+                    $fees[$id] = $quote['total'] > 0 ? min($share($back), (int) ($left['fees'][$id] ?? 0)) : 0;
+                }
+                $fees   = array_filter($fees);
+                $amount = $typed;
             }
         }
 
         if ($amount <= 0) {
-            return 'Choose what to refund: how many of an item, some of the delivery, or an amount.';
+            return 'Choose what to refund: how many of an item, some of the delivery or of a fee, or an amount.';
         }
         if ($amount > $left['amount']) {
             return 'Only ' . Money::format($left['amount'], $currency) . ' is left to refund on this order.';
@@ -290,7 +361,7 @@ final class Refund
         }
 
         $restocked = $restock && !empty($order['stock_reduced']) && $chosen !== [];
-        $refundId  = self::write($order, $items, $chosen, $amount, $shipping, $taxLines, $reason, $restocked, true, $by);
+        $refundId  = self::write($order, $items, $chosen, $amount, $shipping, $taxLines, $reason, $restocked, true, $by, $fees);
 
         self::afterRecording($order, $refundId, $by);
 
@@ -337,7 +408,8 @@ final class Refund
                            'amount' => (int) ($left['taxLines'][$i] ?? 0)];
         }
 
-        $refundId = self::write($order, $items, $qty, $left['amount'], $left['shipping'], $taxLines, '', $restocked, false, $by);
+        $refundId = self::write($order, $items, $qty, $left['amount'], $left['shipping'], $taxLines, '', $restocked, false, $by,
+            array_filter($left['fees']));
         self::afterRecording($order, $refundId, $by);
     }
 
@@ -379,6 +451,7 @@ final class Refund
      *
      * @param array<int, int> $qty
      * @param list<array{label: string, rate: int, amount: int}> $taxLines in the order's own order
+     * @param array<int, int> $fees order_fees.id => how much of it
      */
     private static function write(
         array $order,
@@ -390,7 +463,8 @@ final class Refund
         string $reason,
         bool $restocked,
         bool $restockLines,
-        string $by
+        string $by,
+        array $fees = []
     ): int {
         $db  = Database::getInstance();
         $own = !$db->inTransaction();
@@ -399,13 +473,14 @@ final class Refund
         }
         try {
             $stmt = $db->prepare(
-                'INSERT INTO order_refunds (order_id, amount, shipping, tax, reason, restocked, author)
-                 VALUES (:o, :a, :s, :t, :r, :k, :b)'
+                'INSERT INTO order_refunds (order_id, amount, shipping, fees, tax, reason, restocked, author)
+                 VALUES (:o, :a, :s, :f, :t, :r, :k, :b)'
             );
             $stmt->execute([
                 ':o' => (int) $order['id'],
                 ':a' => $amount,
                 ':s' => $shipping,
+                ':f' => (int) array_sum($fees),
                 ':t' => (int) array_sum(array_column($taxLines, 'amount')),
                 ':r' => mb_substr(trim($reason), 0, 255),
                 ':k' => $restocked ? 1 : 0,
@@ -443,6 +518,13 @@ final class Refund
             }
 
             // BACK TO THE SHELF EACH CAME OFF, the option's or the product's.
+            $fee = $db->prepare('INSERT INTO order_refund_fees (refund_id, fee_id, amount) VALUES (:r, :f, :a)');
+            foreach ($fees as $feeId => $back) {
+                if ((int) $back > 0) {
+                    $fee->execute([':r' => $refundId, ':f' => (int) $feeId, ':a' => (int) $back]);
+                }
+            }
+
             StockLog::during('refunded', (int) $order['id'], $by, static fn () => Stock::giveForOrder($shelf));
 
             if ($own) {
@@ -477,6 +559,9 @@ final class Refund
         );
         if ((int) $refund['shipping'] > 0) {
             $what[] = 'delivery';
+        }
+        foreach ($refund['fees'] ?? [] as $fee) {
+            $what[] = (string) $fee['name'];
         }
         $reason = trim((string) $refund['reason']);
         Order::addNote(

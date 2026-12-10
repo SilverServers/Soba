@@ -9,6 +9,7 @@ use Cms\Commerce\Product;
 use Cms\ContentType\Registry;
 use Cms\Database\Database;
 use Cms\Helpers\Url;
+use Cms\Helpers\Words;
 use Cms\Members\Access;
 use Cms\Members\Member;
 use Cms\Models\Media;
@@ -454,7 +455,7 @@ final class Courses
     {
         $noun = self::noun($typeKey);
 
-        return (preg_match('/^[aeiou]/', $noun) === 1 ? 'An ' : 'A ') . $noun;
+        return ucfirst(Words::a($noun)) . ' ' . $noun;
     }
 
     /**

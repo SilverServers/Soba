@@ -6,6 +6,7 @@ namespace Cms\Models;
 
 use Cms\ContentType\TaxonomyRegistry;
 use Cms\Database\Database;
+use Cms\Helpers\Words;
 use PDO;
 
 /**
@@ -634,7 +635,7 @@ class Term
         $ids = array_values(array_unique(array_filter(array_map('intval', $termIds), static fn (int $id): bool => $id > 0)));
         $n   = count(array_diff($ids, self::idsOutside($taxonomyKey, $ids)));
         $one = strtolower((string) $tax['label_single']);
-        $a   = preg_match('/^[aeiou]/', $one) ? 'an' : 'a';
+        $a   = Words::a($one);
 
         if ($min === 1 && $max === 1 && $n !== 1) {
             return $n === 0

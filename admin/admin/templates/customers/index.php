@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Cms\Commerce\CustomerPrivacy;
 use Cms\Commerce\Customers;
 use Cms\Commerce\Money;
 use Cms\Helpers\Dates;
@@ -10,9 +11,10 @@ use Cms\Helpers\Url;
 /**
  * SHOP → CUSTOMERS.
  *
- * Everyone who has ordered, one row each (`Commerce\Customers`): their name and
- * how to reach them, where they are, when they last ordered, how many orders
- * and what they have spent. A row opens the customer.
+ * Everyone who has ordered, rented or booked, one row each
+ * (`Commerce\Customers`): their name and how to reach them, where they are,
+ * when they last ordered, rented or booked, what they have, and what they
+ * have spent on orders. A row opens the customer.
  *
  * ── THE FILTER IS A ROUND-TRIP ──────────────────────────────────────────────
  * `.filterbar--apply`, as the entry list's: a GET form with labelled controls
@@ -44,9 +46,9 @@ ob_start();
         </div>
     </div>
 
-    <?php if (($erased ?? null) !== null): ?>
+    <?php if (is_array($erased ?? null)): ?>
         <div class="flash flash--success" data-customer-erased>
-            Their personal details are erased from <?= (int) $erased ?> <?= (int) $erased === 1 ? 'order' : 'orders' ?>; what was sold, and for how much, is kept.
+            <?= h(CustomerPrivacy::said($erased)) ?>
         </div>
     <?php endif; ?>
 
@@ -55,8 +57,9 @@ ob_start();
             <?= icon('user', 'empty__glyph', '', 28) ?>
             <p class="empty__title">No customers yet</p>
             <p class="empty__text">
-                A customer appears here with their first order: everyone who has
-                ordered with the same email address is one customer.
+                A customer appears here with their first order, rental or
+                booking: everyone who has ordered, rented or booked with the
+                same email address is one customer.
             </p>
         </div>
     <?php else: ?>
@@ -101,12 +104,17 @@ ob_start();
                             </a>
                             <div class="list__row-sub">
                                 <?= h(implode(' · ', array_filter([$c['email'], $c['phone'], $c['place'],
-                                    'last ordered ' . Dates::short($c['last_at'])]))) ?>
+                                    'last ' . Customers::DID[$c['last_kind']] . ' ' . Dates::short($c['last_at'])]))) ?>
                             </div>
                         </div>
+                        <?php // WHAT THEY SPENT IS ON ORDERS: someone who only
+                              // rented or booked at the counter has no figure
+                              // here, rather than one that reads as nothing. ?>
                         <div class="list__row-meta">
-                            <strong><?= h(Money::format($c['spent'])) ?></strong>
-                            <span><?= $c['orders'] ?> <?= $c['orders'] === 1 ? 'order' : 'orders' ?></span>
+                            <?php if ($c['orders'] > 0): ?>
+                                <strong><?= h(Money::format($c['spent'])) ?></strong>
+                            <?php endif; ?>
+                            <span><?= h(Customers::counted($c, ' · ', ' · ')) ?></span>
                         </div>
                         <div class="list__row-actions">
                             <a class="btn btn--sm" href="<?= h($href) ?>">Open</a>

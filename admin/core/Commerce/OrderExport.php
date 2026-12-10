@@ -48,7 +48,7 @@ final class OrderExport
         $rows   = [];
         $rows[] = array_merge(
             ['Order', 'Date', 'Status', 'Customer', 'Email', 'Country', 'Province or state', 'Payment', 'Reference', 'Currency',
-             'Goods', 'Discount', 'Delivery'],
+             'Goods', 'Discount', 'Delivery', 'Fees'],
             $taxNames,
             ['Total', 'Refunded', 'Net']
         );
@@ -72,6 +72,7 @@ final class OrderExport
                     $money((int) $order['subtotal']),
                     $money((int) $order['discount_total']),
                     $money((int) $order['shipping_total']),
+                    $money((int) ($order['fee_total'] ?? 0)),
                 ],
                 array_map(static fn (string $tax): string => $money((int) ($lines[$id][$tax] ?? 0)), $taxNames),
                 [$money((int) $order['total']), $money($refunded), $money((int) $order['total'] - $refunded)]

@@ -103,6 +103,12 @@
                 img.src = item.url;
                 img.setAttribute('data-url', item.url);
                 img.alt = item.alt_text || '';
+                // CUT ABOUT ITS FOCAL POINT, as the page will cut it (the media
+                // API's `focus` and `position`), kept beside its address for
+                // when a thumbnail comes and goes.
+                var at = item.focus ? item.position : '';
+                img.setAttribute('data-position', at);
+                img.style.objectPosition = at;
             }
             // THE FILENAME IS NOT A CAPTION. A row of text under every tile is
             // height the public gallery does not have. It survives where it is
@@ -277,7 +283,8 @@
         function openDetails(tile) {
             editing = tile;
             var t = detail(tile, 'thumb');
-            thumb = t ? { id: t.value, url: t.getAttribute('data-thumb-url') || '' } : { id: '', url: '' };
+            thumb = t ? { id: t.value, url: t.getAttribute('data-thumb-url') || '', position: t.getAttribute('data-thumb-position') || '' }
+                      : { id: '', url: '', position: '' };
             ['title', 'caption', 'link'].forEach(function (key) {
                 if (box(key) && detail(tile, key)) { box(key).value = detail(tile, key).value; }
             });
@@ -315,10 +322,16 @@
             if (t) {
                 t.value = thumb.id;
                 t.setAttribute('data-thumb-url', thumb.url);
+                t.setAttribute('data-thumb-position', thumb.position || '');
             }
 
+            // The tile shows the thumbnail, or the picture again, each cut
+            // about its own focal point.
             var img = editing.querySelector('img');
-            if (img && t) { img.src = thumb.id ? thumb.url : (img.getAttribute('data-url') || img.src); }
+            if (img && t) {
+                img.src = thumb.id ? thumb.url : (img.getAttribute('data-url') || img.src);
+                img.style.objectPosition = thumb.id ? (thumb.position || '') : (img.getAttribute('data-position') || '');
+            }
             var head  = editing.querySelector('[data-detail-title]');
             var cap   = editing.querySelector('[data-detail-caption]');
             var words = editing.querySelector('[data-detail-words]');
@@ -337,9 +350,12 @@
             details.addEventListener('click', function (e) {
                 if (e.target.closest('[data-gd-cancel]')) { details.close(); editing = null; return; }
                 if (e.target.closest('[data-gd-ok]'))     { saveDetails(); return; }
-                if (e.target.closest('[data-gd-clear]'))  { thumb = { id: '', url: '' }; paintThumb(); return; }
+                if (e.target.closest('[data-gd-clear]'))  { thumb = { id: '', url: '', position: '' }; paintThumb(); return; }
                 if (e.target.closest('[data-gd-choose]') && window.CmsMedia) {
-                    window.CmsMedia.pick(function (picked) { thumb = picked; paintThumb(); }, { title: 'Choose a thumbnail' });
+                    window.CmsMedia.pick(function (picked) {
+                        thumb = { id: picked.id, url: picked.url, position: picked.position || '' };
+                        paintThumb();
+                    }, { title: 'Choose a thumbnail' });
                 }
             });
             /* Enter in a box is Done — not a save of the whole form, which is

@@ -63,14 +63,15 @@ final class Signing
      * @param array<string, mixed> $doc     `Documents::find()`, signed at its current version
      * @param list<string>         $covers  what it is signed for, one line each ("Mini excavator × 1, Mon, Jan 4 to Thu, Jan 7")
      * @param string               $for     "Rental #12" or "Booking #40"
+     * @param list<array{label: string, initials: string}> $initials each mark's, in order (`Marks::read()`)
      */
     public static function sign(array $doc, ?int $rentalId, ?int $bookingId, string $name, string $png, string $ip, string $where,
-                                ?int $userId, array $covers, string $for): int
+                                ?int $userId, array $covers, string $for, array $initials = []): int
     {
         $site   = trim((string) (Option::get('site_name', '') ?? ''));
         $now    = new \DateTimeImmutable('now', Dates::zone());
         $kept   = Documents::version((int) $doc['id'], (string) $doc['version']) ?? ['title' => (string) $doc['title'], 'wording' => (string) $doc['wording']];
-        $when   = $now->format('j F Y') . ' at ' . $now->format('H:i') . ' (' . $now->format('T') . ')';
+        $when   = $now->format('j F Y') . ' at ' . $now->format('H:i') . ' (' . Dates::offset($now->getTimestamp()) . ')';
 
         $pdf = new Pdf($kept['title'] . ' — signed', $name, $site !== '' ? $site : 'Website', $now);
         $pdf->heading($kept['title'])
@@ -83,11 +84,30 @@ final class Signing
                 'IP address'  => $ip !== '' ? $ip : 'Not known',
                 'Signed at'   => $where === 'counter' ? 'The counter, with staff' : 'The checkout of ' . ($site !== '' ? $site : 'the website'),
             ])
-            ->rule()
-            ->paragraph($kept['wording'])
-            ->rule()
+            ->rule();
+        // A RENTAL'S PARTIES, at the head of its agreement: the business, from
+        // Business details, and the renter with what their rental told us
+        // (`Rentals\Questions::details()`).
+        $parties = $rentalId !== null ? self::parties($rentalId, $site) : [];
+        foreach ($parties as $party => $lines) {
+            $pdf->subheading($party)->fields($lines);
+        }
+        if ($parties !== []) {
+            $pdf->rule();
+        }
+        // THE WORDING, each mark for initials where it stands with the
+        // initials typed in it (`Marks`).
+        foreach (Marks::parts($kept['wording']) as $part) {
+            if (isset($part['mark'])) {
+                $pdf->initials($part['label'], (string) ($initials[$part['mark'] - 1]['initials'] ?? ''));
+            } else {
+                $pdf->paragraph($part['text']);
+            }
+        }
+        $pdf->rule()
             ->subheading('Signature')
-            ->paragraph('Signed by ' . $name . ' on ' . $when . ', who typed their full name, drew this signature and ticked I agree.')
+            ->paragraph('Signed by ' . $name . ' on ' . $when . ', who typed their full name, ' . ($initials !== [] ? 'their initials where asked, ' : '')
+                . 'drew this signature and ticked I agree.')
             ->image($png, 240.0, 'The signature, as drawn.');
         $pdfBytes = $pdf->output();
 
@@ -96,16 +116,53 @@ final class Signing
         $pdfId     = self::keep($pdfBytes, 'pdf', 'application/pdf', $label . '-signed.pdf', $kept['title'] . ', signed');
 
         $pdo = Database::getInstance();
-        $pdo->prepare('INSERT INTO document_signatures (document_id, version, rental_id, booking_id, name, signature_id, pdf_id, ip, signed_where, user_id)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            ->execute([(int) $doc['id'], (string) $doc['version'], $rentalId, $bookingId, mb_substr($name, 0, 190), $signature, $pdfId,
+        $pdo->prepare('INSERT INTO document_signatures (document_id, version, rental_id, booking_id, name, initials, signature_id, pdf_id, ip, signed_where, user_id)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([(int) $doc['id'], (string) $doc['version'], $rentalId, $bookingId, mb_substr($name, 0, 190),
+                $initials !== [] ? json_encode($initials, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : null, $signature, $pdfId,
                 mb_substr($ip, 0, 45), $where === 'counter' ? 'counter' : 'checkout', $userId]);
         $id = (int) $pdo->lastInsertId();
         if ($rentalId !== null) {
-            \Cms\Rentals\Rental::log($rentalId, $kept['title'] . ' (version ' . $doc['version'] . ') signed by ' . $name . ($where === 'counter' ? ' at the counter.' : ' at the checkout.'), $userId);
+            $marked = array_map(static fn (array $m): string => '"' . $m['label'] . '" ' . $m['initials'], $initials);
+            \Cms\Rentals\Rental::log($rentalId, $kept['title'] . ' (version ' . $doc['version'] . ') signed by ' . $name . ($where === 'counter' ? ' at the counter' : ' at the checkout')
+                . ($marked !== [] ? ', initialled ' . implode('; ', $marked) : '') . '.', $userId);
         }
 
         return $id;
+    }
+
+    /**
+     * A RENTAL'S PARTIES, for the head of its agreement: the business as
+     * Business details has it (its name, else the site's), and the renter
+     * with what their rental told us, each label => value, a party with
+     * nothing known left out.
+     *
+     * @return array<string, array<string, string>>
+     */
+    public static function parties(int $rentalId, string $site): array
+    {
+        $rental = \Cms\Rentals\Rental::find($rentalId);
+        if ($rental === null) {
+            return [];
+        }
+        $biz   = \Cms\Site\Business::get();
+        $place = (array) ($biz['place'] ?? []);
+        $town  = trim(implode(' ', array_filter([(string) ($place['city'] ?? ''), (string) ($place['region'] ?? ''), (string) ($place['postcode'] ?? '')],
+            static fn (string $part): bool => trim($part) !== '')));
+        $phone = (array) (((array) ($biz['phones'] ?? []))[(string) ($biz['phone'] ?? '')] ?? []);
+        $known = static fn (array $lines): array => array_filter(array_map('trim', $lines), static fn (string $v): bool => $v !== '');
+        $business = $known([
+            'Name'    => trim((string) ($biz['name'] ?? '')) !== '' ? (string) $biz['name'] : $site,
+            'Address' => implode("\n", $known([(string) ($place['street'] ?? ''), $town])),
+            'Phone'   => (string) ($phone['number'] ?? ''),
+            'Email'   => (string) ($biz['email'] ?? ''),
+        ]);
+        $renter = $known(['Name' => (string) $rental['name'], 'Email' => (string) $rental['email'], 'Phone' => (string) $rental['phone']]);
+        foreach (\Cms\Rentals\Questions::details($rental) as $detail) {
+            $renter[$detail['label']] = $detail['value'];
+        }
+
+        return array_filter(['The business' => $business, 'The renter' => $renter], static fn (array $lines): bool => $lines !== []);
     }
 
     /**
@@ -137,7 +194,13 @@ final class Signing
     /** A signed copy's PDF, as kept; null when its file is gone. */
     public static function pdfBytes(array $signature): ?string
     {
-        $media = Media::find((int) ($signature['pdf_id'] ?? 0));
+        return self::fileBytes((int) ($signature['pdf_id'] ?? 0));
+    }
+
+    /** A file `keep()` kept, by its library id; null when it is gone. */
+    public static function fileBytes(int $mediaId): ?string
+    {
+        $media = $mediaId > 0 ? Media::find($mediaId) : null;
         if ($media === null) {
             return null;
         }
@@ -154,12 +217,12 @@ final class Signing
     }
 
     /** Bytes kept as a private library file, under a name of its own. Returns its id. */
-    private static function keep(string $bytes, string $ext, string $mime, string $name, string $alt): int
+    public static function keep(string $bytes, string $ext, string $mime, string $name, string $alt): int
     {
         $dir    = PUBLIC_PATH . '/uploads/private';
         $stored = bin2hex(random_bytes(16)) . '.' . $ext;
         if ((!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) || @file_put_contents($dir . '/' . $stored, $bytes) === false) {
-            throw new \RuntimeException('The signed copy could not be kept.');
+            throw new \RuntimeException($name . ' could not be kept.');
         }
         // Readable by the site's group (a backup job, say), as an upload is.
         @chmod($dir . '/' . $stored, 0640);

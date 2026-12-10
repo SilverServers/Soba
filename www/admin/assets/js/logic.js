@@ -26,7 +26,9 @@
  *
  * `bind()` is what both the public form and the entry form call. `opts.prefix`
  * is stripped from every control's name before the rules are evaluated — see
- * `readValues()` for why the entry form needs it and the public form does not.
+ * `readValues()` for why the entry form needs it and the public form does not,
+ * and why a prefix ending in `[` reads only the controls under it. A form
+ * carrying `data-logic-prefix` is bound with it when the page is read.
  * It reads every named control under `root`, evaluates each element carrying
  * `data-logic`, and hides or shows it — hiding by TOGGLING THE `hidden`
  * ATTRIBUTE, never by removing the node, so the field keeps its place in the
@@ -129,6 +131,16 @@
                 name = name.slice(prefix.length);
             }
 
+            // A BRACKETED PREFIX, `answers[`, names a set of answers posted
+            // as one array beside a form's own fields, as a booking's or a
+            // rental's questions are at the checkout: a rule names an answer's
+            // key, so the closing bracket goes too, and a control outside the
+            // set is not an answer and is not read, as the server reads none.
+            if (prefix && prefix.charAt(prefix.length - 1) === '[') {
+                if (el.name.indexOf(prefix) !== 0) { continue; }
+                name = name.replace(/\]$/, '');
+            }
+
             // A TAXONOMY PANEL'S TERMS BY THEIR SLUGS, as `tax:{key}`, beside
             // their ids as `taxonomy_{key}`: a rule names a term by its slug,
             // which a site's code knows, rather than an id it would look up.
@@ -214,4 +226,19 @@
         readValues: readValues,
         bind: bind
     };
+
+    // A FORM THAT NAMES ITS ANSWERS' PREFIX, `data-logic-prefix="answers["`,
+    // is bound with it once the page is read, so a page that asks questions
+    // links this file and needs no script of its own to wire it.
+    function auto() {
+        var forms = global.document.querySelectorAll('form[data-logic-prefix]');
+        for (var i = 0; i < forms.length; i++) {
+            bind(forms[i], {prefix: forms[i].getAttribute('data-logic-prefix')});
+        }
+    }
+    if (global.document.readyState === 'loading') {
+        global.document.addEventListener('DOMContentLoaded', auto);
+    } else {
+        auto();
+    }
 }(window));

@@ -13,12 +13,13 @@ use Cms\Rentals\RentalMail;
  * where it stands, in words; what happens next with its dates (the
  * confirmation, the pickup or delivery, the deposit, the return); the deposit's
  * approval while it is due, which is where the code at the counter leads; each
- * line with its days; and the signed copies, as PDFs. A theme draws its own by
- * copying this file.
+ * line with its days; and the signed copies and the rental agreement, as
+ * PDFs. A theme draws its own by copying this file.
  *
  * @var array<string, mixed>       $rental     `Rental::find()`
  * @var list<array<string, mixed>> $lines      `Rental::lines()`
  * @var list<array<string, mixed>> $signed     `Documents\Signing::forRental()`
+ * @var list<array<string, mixed>> $agreements `Rentals\Agreement::forRental()`, the renter's copies
  * @var string                     $depositUrl `Deposit::approvalUrl()`
  */
 
@@ -64,15 +65,23 @@ $approve = (int) $rental['deposit_total'] > 0 && in_array((string) $rental['depo
                 <dt>Delivery to</dt><?php /* audit-ok: a label over the rental's own value */ ?>
                 <dd><?= nl2br($e((string) $rental['delivery_address'])) ?><?= $rental['delivery_fee'] !== null ? ', ' . $e(Money::format((int) $rental['delivery_fee'])) : '' ?></dd>
             <?php endif; ?>
+            <?php // WHAT THE RENTER TOLD US (`Rentals\Questions::details()`). ?>
+            <?php foreach (\Cms\Rentals\Questions::details($rental) as $detail): ?>
+                <dt data-rental-detail="<?= $e($detail['key']) ?>"><?= $e($detail['label']) ?></dt>
+                <dd><?= nl2br($e($detail['value'])) ?></dd>
+            <?php endforeach; ?>
         </dl>
     </section>
 
-    <?php if ($signed !== []): ?>
+    <?php if ($signed !== [] || ($agreements ?? []) !== []): ?>
         <section class="shop-panel" data-rental-documents>
             <h2 class="shop-panel__title">Signed documents</h2><?php /* audit-ok: the heading over the rental's own signed copies */ ?>
             <ul>
                 <?php foreach ($signed as $s): ?>
                     <li><a class="shop__link" href="<?= $e(\Cms\Helpers\Url::page('rental/' . $rental['token'] . '/documents/' . (int) $s['id'])) ?>" data-rental-document="<?= (int) $s['id'] ?>"><?= $e((string) $s['title']) ?></a> (PDF)</li><?php /* audit-ok: a link naming the file it opens */ ?>
+                <?php endforeach; ?>
+                <?php foreach ($agreements ?? [] as $a): ?>
+                    <li><a class="shop__link" href="<?= $e(\Cms\Helpers\Url::page('rental/' . $rental['token'] . '/agreements/' . (int) $a['id'])) ?>" data-rental-agreement="<?= (int) $a['id'] ?>"><?= $e(\Cms\Rentals\Agreement::title($a)) ?></a> (PDF)</li><?php /* audit-ok: a link naming the file it opens */ ?>
                 <?php endforeach; ?>
             </ul>
         </section>

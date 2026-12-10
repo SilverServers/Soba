@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms\Rentals;
 
+use Cms\Auth\Auth;
 use Cms\Models\Option;
 
 /**
@@ -40,6 +41,13 @@ use Cms\Models\Option;
  *                  own address when blank.
  *   terms          the cancellation and refund terms for the fee, shown and
  *                  agreed at the checkout. None.
+ *   ask_street     whether the checkout asks a rental's renter for their street
+ *                  address, as it asks it for a delivery, and a staff rental
+ *                  asks it too. No.
+ *   ask_time       whether a pickup's time is asked, within the hours Business
+ *                  details gives for the day. No.
+ *   ask_jobsite    whether a pickup is asked where it will be used; a
+ *                  delivery's address is where. No.
  */
 final class Settings
 {
@@ -51,14 +59,15 @@ final class Settings
         'checkin'  => 'Check a rental in',
         'payments' => 'Record a payment taken in person',
         'release'  => 'Release a deposit',
-        'keep'     => 'Keep part of a deposit for damage',
+        'keep'     => 'Keep part of a deposit, for damage or the charges at return',
         'confirm'  => 'Confirm or decline a reservation request',
         'delivery' => 'Quote a delivery fee',
         'rent'     => 'Add a rental for a walk-in or a phone call',
+        'service'  => 'Put a unit out of service for some days, and back',
     ];
 
     /** What a Shop manager may do when nothing is set: every step but keeping a deposit. */
-    public const MANAGER_DEFAULT = ['checkout', 'checkin', 'payments', 'release', 'confirm', 'delivery', 'rent'];
+    public const MANAGER_DEFAULT = ['checkout', 'checkin', 'payments', 'release', 'confirm', 'delivery', 'rent', 'service'];
 
     public const DEFAULTS = [
         'gap_days'        => '0',
@@ -75,6 +84,9 @@ final class Settings
         'manager'         => '',
         'alert_email'     => '',
         'terms'           => '',
+        'ask_street'      => '0',
+        'ask_time'        => '0',
+        'ask_jobsite'     => '0',
     ];
 
     /** The least `hold_minutes`: Stripe's page lasts 30 minutes. */
@@ -160,6 +172,30 @@ final class Settings
         $keys = json_decode($set, true);
 
         return is_array($keys) ? array_values(array_intersect(array_keys(self::MANAGER), array_map('strval', $keys))) : self::MANAGER_DEFAULT;
+    }
+
+    /** Whether the account signed in may take a counter step: an administrator any, a Shop manager those `managerMay()` names. */
+    public static function lets(string $step): bool
+    {
+        return Auth::hasRole('admin') || (Auth::hasRole('shop_manager') && in_array($step, self::managerMay(), true));
+    }
+
+    /** Whether a rental's renter is asked for their street address. */
+    public static function asksStreet(): bool
+    {
+        return self::get('ask_street') === '1';
+    }
+
+    /** Whether a pickup's time of day is asked. */
+    public static function asksTime(): bool
+    {
+        return self::get('ask_time') === '1';
+    }
+
+    /** Whether a pickup is asked where it will be used. */
+    public static function asksJobsite(): bool
+    {
+        return self::get('ask_jobsite') === '1';
     }
 
     /** Forget what was read, after a save. */

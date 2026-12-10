@@ -1218,6 +1218,10 @@ ob_start();
             <?php require ROOT_PATH . '/admin/templates/partials/share-draft.php'; ?>
         <?php endif; ?>
 
+        <?php if (\Cms\Rentals\Item::isType((string) $contentType['key'])): ?>
+            <?= \Cms\Rentals\Units::serviceForms((int) $id) ?>
+        <?php endif; ?>
+
         <?php foreach (array_slice($revisions, 0, 5) as $revision): ?>
             <form id="restore-<?= (int) $revision['id'] ?>" method="post"
                   action="<?= h(Url::admin('revisions/' . (int) $revision['id'] . '/restore')) ?>" hidden>

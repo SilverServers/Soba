@@ -21,9 +21,31 @@ namespace Cms\Helpers;
  * visitor's browser (`search-copy.js`), so the copy finds what the site finds.
  *
  * `lineFeeds()` is how a line ends where words are stored: in a LF.
+ *
+ * `a()` is "a" or "an" before a word.
  */
 final class Words
 {
+    /**
+     * "A" OR "AN" BEFORE A WORD, as the word is said rather than spelled: "an
+     * event", "an hour", "a unit", "a user", "a one-day course". Lower case;
+     * a sentence's first word takes `ucfirst()`. The one place the choice is
+     * made, for every label that puts a type's, a role's or a term's name
+     * after it.
+     */
+    public static function a(string $word): string
+    {
+        $word = mb_strtolower(ltrim($word));
+        if (preg_match('/^(hour|honest|honou?r|heir)/', $word) === 1) {
+            return 'an';
+        }
+        if (preg_match('/^(eu|one\b|once|uni(?![dmn])|us[eu]|ut[ei]|ur[aei])/', $word) === 1) {
+            return 'a';
+        }
+
+        return preg_match('/^[aeiou]/', $word) === 1 ? 'an' : 'a';
+    }
+
     /**
      * A post with every CRLF and lone CR in it as LF, lists included. A
      * browser posts a textarea's line breaks as CRLF whatever the box held,

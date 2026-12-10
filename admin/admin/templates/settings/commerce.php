@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Cms\Commerce\Business;
 use Cms\Commerce\Countries;
 use Cms\Commerce\Money;
 use Cms\Commerce\PaymentMethods;
@@ -722,31 +723,68 @@ $shopCountry = Countries::isValid($opt('commerce_country')) ? strtoupper($opt('c
                 <div class="form-card__section">
                     <?= panel_title('Receipts and the checkout', 'receipts') ?>
 
-                    <?php // WHOSE RECEIPT IT IS. A business registered for GST/HST
-                          // has to give its registration number on a receipt; the
-                          // name and address are where a customer writes to. ?>
+                    <?php // WHOSE RECEIPT IT IS: the name and address are where a
+                          // customer writes to, and a business registered for a
+                          // tax gives its number for each, GST and PST in British
+                          // Columbia, GST and QST in Quebec (`Commerce\Business`). ?>
                     <div class="form-grid form-grid--2">
                         <div class="field">
                             <label class="label" for="f-business-name">Business name</label>
                             <input class="input" type="text" id="f-business-name" name="commerce_business_name"
                                    value="<?= h($opt('commerce_business_name')) ?>" autocomplete="organization">
                         </div>
-                        <div class="field">
-                            <label class="label" for="f-tax-number">GST/HST number</label>
-                            <input class="input" type="text" id="f-tax-number" name="commerce_tax_number"
-                                   value="<?= h($opt('commerce_tax_number')) ?>" autocomplete="off" spellcheck="false"
-                                   placeholder="123456789 RT0001">
-                        </div>
                     </div>
                     <div class="field">
                         <label class="label" for="f-business-address">Business address</label>
                         <textarea class="textarea" id="f-business-address" name="commerce_business_address" rows="3"
                                   autocomplete="street-address"><?= h($opt('commerce_business_address')) ?></textarea>
+                    </div>
+
+                    <?php
+                    // ONE NUMBER'S ROW, for the rows and for the template the
+                    // repeater clones, as the tax rates above are drawn.
+                    $numberRow = static function (int|string $i, ?array $row): string {
+                        $row  = $row ?? ['name' => '', 'number' => ''];
+                        $name = 'tax_numbers[' . $i . ']';
+
+                        return '<div class="repeater__row" data-repeater-row>'
+                             . '<div class="repeater__fields form-grid form-grid--12">'
+                             . '<div class="field field--quarter"><label class="label">Name</label>'
+                             . '<input class="input" type="text" name="' . $name . '[name]" value="' . h($row['name']) . '"'
+                             . ' maxlength="' . Business::NAME_MAX . '" placeholder="GST" autocomplete="off"></div>'
+                             . '<div class="field field--half"><label class="label">Registration number</label>'
+                             . '<input class="input" type="text" name="' . $name . '[number]" value="' . h($row['number']) . '"'
+                             . ' maxlength="' . Business::NUMBER_MAX . '" placeholder="123456789 RT0001"'
+                             . ' autocomplete="off" spellcheck="false"></div>'
+                             . '</div>'
+                             . '<button type="button" class="icon-btn" data-repeater-remove'
+                             . ' data-tip="Remove this number" aria-label="Remove this number">'
+                             . \Cms\Ui\Icons::render('trash-can', 'icon icon--sm') . '</button>'
+                             . '</div>';
+                    };
+                    // A SHOP WITH NONE is shown one blank row to fill in.
+                    $numberRowsDrawn = $numberRows !== [] ? $numberRows : [null];
+                    ?>
+                    <fieldset class="field">
+                        <legend class="label">Tax registration numbers</legend>
+                        <div class="repeater" data-repeater data-tax-numbers>
+                            <div class="repeater__rows" data-repeater-rows>
+                                <?php foreach ($numberRowsDrawn as $i => $row): ?>
+                                    <?= $numberRow($i, $row) ?>
+                                <?php endforeach; ?>
+                            </div>
+                            <div class="form-actions form-actions--bare">
+                                <button type="button" class="btn" data-repeater-add>Add a number</button>
+                            </div>
+                            <template data-repeater-template><?= $numberRow('__ROW__', null) ?></template>
+                        </div>
                         <p class="form-help">
-                            The three are printed at the foot of every receipt and
+                            One for each tax you are registered for, with the name it
+                            goes by. The business name, its address and each number,
+                            in this order, are printed at the foot of every receipt and
                             order confirmation. Blank ones are left out.
                         </p>
-                    </div>
+                    </fieldset>
 
                     <?php $pages = \Cms\Models\Page::all(); ?>
                     <div class="field">

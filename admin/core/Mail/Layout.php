@@ -15,7 +15,9 @@ use Cms\Ui\Theme;
  *
  * The top is the site's, as Settings → Branding has it: the bar in the
  * sign-in pages' theme's colour, and on it the logo in the version for that
- * colour, or the Site title. The message under it is the text: its blank
+ * colour, as a picture every mail program shows (`Branding::emailLogo()`), or
+ * the Site title. The logo's own words are the Site title in the bar's ink,
+ * so a reader with pictures off reads it on the bar all the same. The message under it is the text: its blank
  * lines part paragraphs, a line break stays one, an address is a link, and a
  * paragraph indented four spaces (a sign-in code) is set large, as the text
  * sets it apart, and one ruled off with dashes (a receipt's lines and totals)
@@ -50,10 +52,15 @@ final class Layout
         $bar    = self::colour((string) $paint['nav'], self::INK);
         $page   = self::colour((string) $paint['page'], '#f3f4f6');
         $onBar  = Theme::isDark($bar) ? '#ffffff' : self::INK;
-        $logo   = Branding::logoFor(Theme::isDark($bar));
-        $top    = $logo !== ''
-            ? '<img src="' . self::e($logo) . '" alt="' . self::e($site) . '" style="display:block;max-height:40px;max-width:240px;border:0;">'
-            : '<span style="font-family:' . self::FONT . ';font-size:18px;font-weight:600;color:' . $onBar . ';">' . self::e($site) . '</span>';
+        $name   = 'font-family:' . self::FONT . ';font-size:18px;font-weight:600;color:' . $onBar . ';';
+        $logo   = Branding::emailLogo(Theme::isDark($bar));
+        // ITS SIZE IS WRITTEN ON IT TWICE: the attributes are what Outlook for
+        // Windows reads, which takes no size from a style, and the PNG is
+        // twice the size it is shown at.
+        $top    = $logo !== null
+            ? '<img src="' . self::e($logo['url']) . '" width="' . $logo['width'] . '" height="' . $logo['height'] . '" alt="' . self::e($site) . '" style="display:block;width:'
+                . $logo['width'] . 'px;height:auto;max-width:100%;border:0;' . $name . '">'
+            : '<span style="' . $name . '">' . self::e($site) . '</span>';
         $foot   = $home !== ''
             ? '<a href="' . self::e($home) . '" style="color:' . self::MUTED . ';">' . self::e($site !== '' ? $site : $home) . '</a>'
             : self::e($site);

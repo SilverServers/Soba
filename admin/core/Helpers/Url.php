@@ -118,8 +118,9 @@ final class Url
     }
 
     /**
-     * A Page's address: its slug, or `/` for the front page's own Page, in
-     * the Page's own language.
+     * A Page's address: the part of each page above it, then its own
+     * (`/about/team`; `pageTrail()`), or `/` for the front page's own Page,
+     * in the Page's own language.
      *
      * @param array<string, mixed> $page a row of `pages`
      */
@@ -131,7 +132,24 @@ final class Url
     /** @param array<string, mixed> $page */
     public static function pageOfPath(array $page): string
     {
-        return self::inLanguage((string) ($page['slug'] ?? ''), (string) ($page['lang'] ?? ''));
+        return self::inLanguage(self::pageTrail($page), (string) ($page['lang'] ?? ''));
+    }
+
+    /**
+     * What follows its language's prefix in a Page's address, with no slash
+     * at either end: the part of each page above it, outermost first, then
+     * its own (`Models\Page::pathOf()`). The front page's own Page is
+     * FRONT_PAGE alone whatever it is under, where the CMS serves `/`: its
+     * address is `/`. What a request is compared with to know whether it
+     * asked for a Page at its address (`Public\PageController`).
+     *
+     * @param array<string, mixed> $page a row of `pages`, or part of one
+     */
+    public static function pageTrail(array $page): string
+    {
+        $slug = (string) ($page['slug'] ?? '');
+
+        return $slug === self::FRONT_PAGE && self::servesFrontPage() ? $slug : \Cms\Models\Page::pathOf($page);
     }
 
     /**
@@ -144,6 +162,22 @@ final class Url
     public static function term(array $term, string $taxonomyPublicSlug, ?string $lang = null): string
     {
         return self::base() . self::inLanguage(trim($taxonomyPublicSlug, '/') . '/' . (string) ($term['slug'] ?? ''), $lang ?? self::drawnIn());
+    }
+
+    /**
+     * Where a type's entries are listed: its archive, in the page's language
+     * or the one given; the address it names in its archive's place
+     * (`Registry::archiveAt()`), as it is named; or null for a type with
+     * neither. What links to a type's list from outside it asks this.
+     */
+    public static function archiveOf(string $typeKey, ?string $lang = null): ?string
+    {
+        if (\Cms\ContentType\Registry::hasArchive($typeKey)) {
+            return self::archive((string) \Cms\ContentType\Registry::publicSlug($typeKey), $lang);
+        }
+        $at = \Cms\ContentType\Registry::archiveAt($typeKey);
+
+        return $at === null ? null : self::base() . self::pagePath($at);
     }
 
     /** A type's archive, in the page's language or the one given. */

@@ -144,10 +144,11 @@ class Shortcode
      * (`[gallery]`), and a gallery field's pictures (`FieldDisplay`).
      *
      * Each item is as `Gallery::getItems()` gives one: its attachment_id, its
-     * file's visibility, filename, site_path, original_name and alt_text, and
-     * its title, caption, link_url and thumb_attachment_id, any of which may be
-     * missing. The settings are a gallery's own: `layout`, `columns` and
-     * `lightbox`. `$group` names the pictures that open in full together.
+     * file's visibility, filename, site_path, original_name, alt_text and
+     * focal point (focus_x, focus_y), and its title, caption, link_url and
+     * thumb_attachment_id, any of which may be missing. The settings are a
+     * gallery's own: `layout`, `columns` and `lightbox`. `$group` names the
+     * pictures that open in full together.
      *
      * @param list<array<string, mixed>> $items
      * @param array<string, mixed>       $settings
@@ -173,7 +174,8 @@ class Shortcode
             // the lightbox on, the link moves to the words under it — its
             // title, on a line of its own, and its caption — so both stay
             // reachable. `Url::resolve()` turns a `javascript:` link into `#`.
-            $thumb   = !empty($item['thumb_attachment_id']) ? Media::getUrl((int) $item['thumb_attachment_id']) : '';
+            $thumbOf = !empty($item['thumb_attachment_id']) ? Media::find((int) $item['thumb_attachment_id']) : null;
+            $thumb   = $thumbOf !== null ? Media::urlOf($thumbOf) : '';
             $title   = trim((string) ($item['title'] ?? ''));
             $caption = trim((string) ($item['caption'] ?? ''));
             $link    = trim((string) ($item['link_url'] ?? ''));
@@ -187,10 +189,13 @@ class Shortcode
             }
             // Without a thumbnail, the image's own smaller widths, at a column's width.
             $set   = $thumb === '' && $visibility === 'public' ? \Cms\Media\Sizes::srcset((int) $item['attachment_id']) : '';
+            // A TILE THAT CUTS ITS PICTURE cuts it about the focal point of the
+            // picture it shows (`Media::positionStyle()`): the thumbnail's
+            // when it has one, else the item's own.
             $html .= '<img src="' . htmlspecialchars($thumb !== '' ? $thumb : $url) . '"'
                    . ($set !== '' ? ' srcset="' . htmlspecialchars($set) . '" sizes="(min-width: 860px) ' . (int) ceil(860 / max(1, $columns))
                        . 'px, ' . (int) ceil(100 / max(1, $columns)) . 'vw"' : '')
-                   . ' alt="' . $alt . '" loading="lazy">';
+                   . ' alt="' . $alt . '" loading="lazy"' . Media::positionStyle($thumbOf ?? $item) . '>';
             if ($href !== '') {
                 $html .= '</a>';
             }

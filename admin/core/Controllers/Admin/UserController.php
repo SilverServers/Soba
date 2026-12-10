@@ -235,8 +235,9 @@ class UserController
         $errors  = [];
 
         // THE ADMIN THEME (`Ui\Theme`): the account's own, set by the user or
-        // by an administrator. The default is kept as NULL (migration 070), so
-        // the account follows whatever the default is.
+        // by an administrator. The site's theme, the one in use (Settings →
+        // Admin themes), is kept as NULL (migration 070), so the account
+        // follows whichever theme the site puts in use.
         if (isset($_POST['theme_preset'])) {
             $themePreset = (string) $_POST['theme_preset'];
             if (!\Cms\Ui\Theme::offers($themePreset)) {
@@ -250,16 +251,15 @@ class UserController
             }
         }
 
-        // ITS CORNERS, beside the theme and set by the same people: Square or
-        // Rounded (`Ui\Theme::CORNERS`), kept as NULL when they are the
-        // corners of the theme the account now wears, so it follows its theme.
+        // ITS CORNERS, beside the theme and set by the same people: Square,
+        // the default, kept as NULL, or Rounded (`Ui\Theme::CORNERS`). They
+        // are the account's own under every theme: no theme names corners.
         if (isset($_POST['radius_pref'])) {
             $radius = (string) $_POST['radius_pref'];
             if (!isset(\Cms\Ui\Theme::CORNERS[$radius])) {
                 $errors[] = 'Choose Square or Rounded corners.';
             } else {
-                $wears  = \Cms\Ui\Theme::resolve(User::find($targetId));
-                $stored = $radius === \Cms\Ui\Theme::corners($wears) ? null : $radius;
+                $stored = $radius === \Cms\Ui\Theme::DEFAULT_RADIUS ? null : $radius;
                 User::update($targetId, ['radius_pref' => $stored]);
                 if ($isSelf) {
                     Auth::refreshSessionField('radius_pref', $stored);

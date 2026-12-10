@@ -8,7 +8,8 @@ use Cms\Helpers\Url;
 /**
  * THE DAY SHEET ON PAPER (`Controllers\Admin\RentalController::sheet()`): a
  * day's pickups and deliveries and its returns, a row each with a box to tick,
- * the renter, the phone, the items and units, and the address of a delivery.
+ * the renter and a pickup's time, the phone, the items and units, and the
+ * address of a delivery.
  *
  * @var string               $day
  * @var array<string, mixed> $sheet `Rentals\Board::sheet()`
@@ -27,7 +28,8 @@ $table = static function (array $rows, string $what): void {
     echo '<table class="print-doc__items" data-sheet-paper-' . $what . '><thead><tr><th>Done</th><th>Renter</th><th>Phone</th><th>Items and units</th><th>Delivery</th></tr></thead><tbody>';
     foreach ($rows as $r) {
         $items = implode('<br>', array_map(static fn (array $l): string => h($l['title'] . ' ' . implode(', ', array_map(static fn (array $u): string => (string) $u['number'], $l['units']))), $r['lines']));
-        echo '<tr><td></td><td><strong>' . h((string) $r['name']) . '</strong> #' . (int) $r['id'] . '</td><td>' . h((string) $r['phone']) . '</td><td>' . $items
+        $at = $what === 'pickups' && (string) ($r['pickup_time'] ?? '') !== '' ? '<br>' . h(\Cms\Rentals\Availability::timeName((string) $r['pickup_time'])) : '';
+        echo '<tr><td></td><td><strong>' . h((string) $r['name']) . '</strong> #' . (int) $r['id'] . $at . '</td><td>' . h((string) $r['phone']) . '</td><td>' . $items
             . '</td><td>' . (!empty($r['delivery']) ? nl2br(h((string) $r['delivery_address'])) : '') . '</td></tr>';
     }
     echo '</tbody></table>';

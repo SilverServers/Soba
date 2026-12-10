@@ -19,11 +19,13 @@ namespace Cms\ContentType;
  *   'admin_slug'   => 'events',          // /admin/events, /admin/events/new, etc.
  *   'public_slug'  => 'events',          // /events/{post-slug} on public site; null = no pages
  *   'pages'        => true,              // false: entries have no page of their own (hasPages())
+ *   'archive'      => true,              // false: no archive of its own; '/workshops/': an address in its place (hasArchive())
  *   'menu_icon'    => 'calendar',        // Lucide icon name
  *   'supports'     => ['title','content'],// Core fields shown on edit screen
  *   'fields'       => [ ... ],           // Field group (see FieldRenderer for schema)
  *   'archetypes'   => ['post'],          // One or more of: 'post', 'event', 'listing', 'product', 'bookable', 'rentable', …
  *   'archetype_keys' => ['rental_rate_day' => 'rate_daily'], // an archetype's field kept in one of its own (fieldKey())
+ *   'without'      => ['product_sku'],   // archetype fields it has no use for (without())
  *   'title_label'  => 'Name',            // its own word for the title (titleLabel())
  *   'terms'        => ['location' => ['min' => 1, 'max' => 1]],   // over a taxonomy's own rule (Term::countRule())
  * ]
@@ -50,6 +52,11 @@ class Registry
             // WHETHER ITS ENTRIES HAVE PAGES OF THEIR OWN: on, unless the
             // definition says false. `hasPages()` asks it with the slug.
             'pages'        => true,
+            // WHETHER ITS ENTRIES ARE LISTED AT ITS PUBLIC URL: on, unless the
+            // definition says false, for a type listed nowhere of its own, or
+            // names the address of the page that lists them in its place
+            // (`hasArchive()`, `archiveAt()`). Its entries keep their pages.
+            'archive'      => true,
             'menu_icon'    => 'file-text',
             'supports'     => ['title', 'content'],
             'fields'       => [],
@@ -57,6 +64,10 @@ class Registry
             // archetype field's key: a type that kept an archetype's facts in
             // fields of its own names them (`fieldKey()`).
             'archetype_keys' => [],
+            // WHICH OF ITS ARCHETYPES' FIELDS IT HAS NO USE FOR, by the
+            // archetype field's key: a course taken online has no SKU, no
+            // delivery and no stock to count (`without()`).
+            'without'      => [],
             'source'       => 'code', // 'code' | 'database'
             'archetypes'   => ['post'],
             // WHICH KIND OF THING OWNS THIS KIND OF THING — 'club' on the Club
@@ -136,6 +147,34 @@ class Registry
         $named = self::$contentTypes[$typeKey]['archetype_keys'][$archetypeKey] ?? null;
 
         return is_string($named) && $named !== '' ? $named : $archetypeKey;
+    }
+
+    /**
+     * The archetype fields a type leaves out (`'without'`), by their keys.
+     *
+     * None is a field the type declares itself: a field of its own under an
+     * archetype's key is the type's, and stays. A name that is no field of its
+     * archetypes has nothing to leave out.
+     *
+     * THE EDITOR DOES NOT DRAW A FIELD LEFT OUT, so saving never writes it
+     * (`ContentTypeSchema::codeFields()`), and an entry's page, its card and
+     * the shop read it as never set (`ContentTypeSchema::kept()`): the field's
+     * default stands, whatever an entry kept from before its type left the
+     * field out. One of the site's field groups that holds the key keeps the
+     * field (`ContentTypeSchema::leftOut()`).
+     *
+     * @return list<string>
+     */
+    public static function without(string $key): array
+    {
+        $type  = self::$contentTypes[$key] ?? null;
+        $named = $type === null ? [] : array_filter((array) ($type['without'] ?? []), 'is_string');
+        if ($named === []) {
+            return [];
+        }
+        $own = array_column(array_filter((array) ($type['fields'] ?? []), 'is_array'), 'key');
+
+        return array_values(array_diff(array_unique($named), $own));
     }
 
     /**
@@ -289,6 +328,40 @@ class Registry
         $slug = (string) ($type['public_slug'] ?? '');
 
         return trim($slug, " /") === '' ? null : $slug;
+    }
+
+    /**
+     * Whether a type has an archive of its own, the list of its entries at
+     * its Public URL.
+     *
+     * On by default. Off for a type whose entries have no pages, and for one
+     * that says `'archive' => false` or names an address in its archive's
+     * place (`'archive' => '/workshops/'`), as a type made in the admin does
+     * with The type's own list page under Archive. Such a type's entries keep
+     * their pages and their place in the sitemap; the archive's address, its
+     * feed, its row under Settings → SEO → Archives, its line in the sitemap
+     * and All of them in the menu editor are not offered.
+     */
+    public static function hasArchive(string $key): bool
+    {
+        return self::hasPages($key) && (self::get($key)['archive'] ?? true) === true;
+    }
+
+    /**
+     * The path of the page that lists a type's entries in its archive's place
+     * (`'archive' => '/workshops/'`), with its leading slash and no trailing
+     * one, or null: for a type with its own archive, with none, or with no
+     * pages. Another site's address is not one.
+     */
+    public static function archiveAt(string $key): ?string
+    {
+        $at = self::get($key)['archive'] ?? true;
+        if (!is_string($at) || str_contains($at, '://')) {
+            return null;
+        }
+        $at = trim($at, " /");
+
+        return $at === '' ? null : '/' . $at;
     }
 
     /**
