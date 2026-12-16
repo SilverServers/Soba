@@ -180,10 +180,15 @@ class ContentTypeController
         $bulkAuthors = \Cms\ContentType\StaffView::panel((string) $contentType['key'], 'author') ? User::authors() : null;
         $showAddress = \Cms\ContentType\StaffView::listPart((string) $contentType['key'], 'address');
         $showBulk    = \Cms\ContentType\StaffView::listPart((string) $contentType['key'], 'bulk');
+        $showMeta    = \Cms\ContentType\StaffView::listPart((string) $contentType['key'], 'meta');
 
         // ── A PRODUCT'S LINE: what it sells for, its code and its stock ────
         // For a page of products, read in two queries rather than two a row.
         $isProductType = in_array('product', (array) ($contentType['archetypes'] ?? []), true);
+        // THE STOCK FILTER AND THE BULK EDIT'S PRICES AND COUNT, each where the
+        // type has the field it reads (`Stock::keptBy()`, `ProductBulk::offered()`).
+        $keepsStock    = $isProductType && \Cms\Commerce\Stock::keptBy((string) $contentType['key']);
+        $bulkShop      = $isProductType ? \Cms\Commerce\ProductBulk::offered((string) $contentType['key']) : [];
         $productLines  = [];
         if ($isProductType && $posts !== []) {
             $ids   = array_map(static fn (array $r): int => (int) $r['id'], $posts);
@@ -383,7 +388,8 @@ class ContentTypeController
         // here on the same terms as `handleUpdate()` keeps them — the panel's
         // marker says it was drawn, and an empty list then means none.
         if (!empty($_POST['variations_panel'])
-            && in_array('product', (array) ($contentType['archetypes'] ?? []), true)) {
+            && in_array('product', (array) ($contentType['archetypes'] ?? []), true)
+            && \Cms\Commerce\Variation::cardFor((string) $contentType['key'], 0)) {
             $rows = $_POST['variations'] ?? [];
             \Cms\Commerce\Variation::sync($id, is_array($rows) ? $rows : []);
         }
@@ -536,7 +542,7 @@ class ContentTypeController
         // whose type has no pages (`Registry::hasPages()`): it had no address.
         $publicSlug = (string) Registry::publicSlug((string) $this->contentType['key']);
         if ($publicSlug !== '' && $slug !== (string) $post['slug']
-            && in_array((string) $post['status'], ['published', 'password', 'members'], true)
+            && in_array((string) $post['status'], ['published', Post::UNLISTED, 'password', 'members'], true)
             && !Post::isScheduled($post)) {
             // Under its language's prefix, for a translation (/fr/news/…).
             $in = (string) $post['lang'] !== '' ? '/' . $post['lang'] : '';
@@ -574,7 +580,10 @@ class ContentTypeController
         // means leave it alone.
         // A COURSE AUTHOR'S SAVE LEAVES THE OPTIONS AS THEY ARE: their prices
         // are an administrator's, and the panel is not drawn for one.
-        if (!empty($_POST['variations_panel']) && $isProduct && !Auth::isCourseAuthor()) {
+        // A TYPE SOLD AS ONE THING draws no card, so a save naming its rows is
+        // kept only for an entry that has options already (`Variation::cardFor()`).
+        if (!empty($_POST['variations_panel']) && $isProduct && !Auth::isCourseAuthor()
+            && \Cms\Commerce\Variation::cardFor((string) $this->contentType['key'], (int) $vars['id'])) {
             $rows = $_POST['variations'] ?? [];
             \Cms\Commerce\Variation::sync(
                 (int) $vars['id'],
@@ -1466,7 +1475,7 @@ class ContentTypeController
             $terms[(string) $taxKey] = ['on' => $ints($in['on'] ?? []), 'keep' => $ints($in['keep'] ?? [])];
         }
 
-        $status = in_array($_POST['bulk_status'] ?? '', ['published', 'members', 'private', Post::SAMPLE], true)
+        $status = in_array($_POST['bulk_status'] ?? '', ['published', Post::UNLISTED, 'members', 'private', Post::SAMPLE], true)
             ? (string) $_POST['bulk_status'] : '';
 
         // Whoever the entry form shows its Author panel to chooses an author
@@ -1481,7 +1490,7 @@ class ContentTypeController
 
         $shop = ['changes' => [], 'error' => null];
         if (in_array('product', (array) ($this->contentType['archetypes'] ?? []), true)) {
-            $shop = \Cms\Commerce\ProductBulk::request($_POST);
+            $shop = \Cms\Commerce\ProductBulk::request($_POST, \Cms\Commerce\ProductBulk::offered((string) $this->contentType['key']));
         }
 
         return ($terms === [] && $status === '' && $author === null && $shop['changes'] === [] && $shop['error'] === null)
@@ -1709,9 +1718,10 @@ class ContentTypeController
 
         $month = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $get('month')) === 1 ? $get('month') : '';
 
-        // SOLD OUT OR RUNNING LOW, on a list of things for sale.
+        // SOLD OUT OR RUNNING LOW, on a list of things for sale that keep stock.
         $isProduct = in_array('product', (array) ($this->contentType['archetypes'] ?? []), true);
-        $stock     = $isProduct && in_array($get('stock'), ['out', 'low'], true) ? $get('stock') : '';
+        $stock     = $isProduct && \Cms\Commerce\Stock::keptBy((string) $this->contentType['key'])
+            && in_array($get('stock'), ['out', 'low'], true) ? $get('stock') : '';
 
         // ONE LANGUAGE (`Site\Language`): `own`, the site's, or the second
         // language's prefix.
@@ -1869,7 +1879,7 @@ class ContentTypeController
      */
     private function resolveStatusAndPassword(array $postData, ?array $existing): array
     {
-        $allowed = ['published', 'password', 'members', 'private', Post::SAMPLE];
+        $allowed = ['published', Post::UNLISTED, 'password', 'members', 'private', Post::SAMPLE];
         $status  = in_array($postData['status'] ?? '', $allowed, true)
             ? $postData['status']
             : 'private';   // unrecognised fails towards NOT public — see PageController

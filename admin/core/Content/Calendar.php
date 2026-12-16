@@ -83,7 +83,7 @@ final class Calendar
     {
         $stmt = Database::getInstance()->prepare(
             'SELECT p.id, p.title, p.slug, p.lang, p.content, p.excerpt, p.updated_at FROM posts p
-             WHERE p.post_type = :pt AND p.slug = :slug AND ' . Post::live('p') . ' LIMIT 1'
+             WHERE p.post_type = :pt AND p.slug = :slug AND ' . Post::reachableSql('p') . ' LIMIT 1'
         );
         $stmt->execute([':pt' => $typeKey, ':slug' => $slug]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);

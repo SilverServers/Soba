@@ -36,7 +36,7 @@ final class Challenge
 
     /** @var array<string, string> mode => what it means, in the order offered */
     public const MODES = [
-        'failure' => 'After a failed attempt from the same address',
+        'failure' => 'After a failed attempt',
         'always'  => 'At every sign-in',
         'off'     => 'Never',
     ];

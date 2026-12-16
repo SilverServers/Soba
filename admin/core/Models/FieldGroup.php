@@ -443,6 +443,11 @@ class FieldGroup
             // A gallery field's columns and full-size pictures (its layout is `layout`, above).
             if (isset($field['columns']))             $settings['columns']             = (int)    $field['columns'];
             if (isset($field['lightbox']))            $settings['lightbox']            = (int)    $field['lightbox'];
+            // A number's places, and what is shown before and after it, as the
+            // entry box and the field as printed read them (`FieldDisplay::number()`).
+            if (isset($field['decimals']))            $settings['decimals']            = (int)    $field['decimals'];
+            if (isset($field['prefix']))              $settings['prefix']              = (string) $field['prefix'];
+            if (isset($field['suffix']))              $settings['suffix']              = (string) $field['suffix'];
 
             // ── THE FOUR EVERY TYPE HAS ─────────────────────────────────────
             // Presentation, Validation and Conditional Logic are per-field on

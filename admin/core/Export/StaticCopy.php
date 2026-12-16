@@ -509,8 +509,10 @@ final class StaticCopy
                 }
                 // NO SAMPLE ENTRY: these are read here, outside the pages the
                 // copy draws, and a static copy is the published site's
-                // wherever it is made (`Post::samplesShown()`).
-                $stmt = $pdo->prepare('SELECT slug FROM posts WHERE post_type = :t AND ' . Post::live('', $lang)
+                // wherever it is made (`Post::samplesShown()`). AN UNLISTED
+                // ONE, which no page links to, is started here, so its address
+                // works in the copy as on the site (`Post::reachableSql()`).
+                $stmt = $pdo->prepare('SELECT slug FROM posts WHERE post_type = :t AND ' . Post::reachableSql('', $lang)
                     . " AND status <> '" . Post::SAMPLE . "' ORDER BY id");
                 $stmt->execute([':t' => (string) $key]);
                 foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $entry) {

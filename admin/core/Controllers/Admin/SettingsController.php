@@ -114,6 +114,9 @@ class SettingsController
         \Cms\Forms\Captcha::PROVIDER_KEY => 'builtin',
         \Cms\Forms\Captcha::SITE_KEY     => '',
         \Cms\Forms\Captcha::SECRET_KEY   => '',
+        // The sign-in pages' question: the setting Security → Blocking →
+        // CAPTCHA keeps, shown beside the forms' captcha (`Security\Challenge`).
+        \Cms\Security\Challenge::MODE_KEY => 'failure',
     ];
 
     public function showGeneral(array $vars = []): void
@@ -183,6 +186,18 @@ class SettingsController
 
         // THE SITE'S OWN WORDS IN THE SECOND LANGUAGE, when the screen drew
         // them (a second language is chosen); untouched otherwise.
+        // THE SIGN-IN PAGES' QUESTION, beside the forms' captcha. Not posted,
+        // it stays as it is; changed, it asks for the password given in the
+        // last ten minutes, as Security → Blocking does for the same setting.
+        $signIn        = (string) ($_POST[\Cms\Security\Challenge::MODE_KEY] ?? \Cms\Security\Challenge::mode());
+        $signInRefused = false;
+        if (!isset(\Cms\Security\Challenge::MODES[$signIn])) {
+            $errors[] = 'Choose when the sign-in pages ask a question.';
+        } elseif ($signIn !== \Cms\Security\Challenge::mode() && !\Cms\Security\TwoStep::confirmed()) {
+            $errors[]      = 'To change when the sign-in pages ask a question, confirm your password first.';
+            $signInRefused = true;
+        }
+
         $secondWords = [];
         foreach (\Cms\Site\Language::SECOND_WORDS as $secondKey) {
             if (array_key_exists($secondKey, $_POST)) {
@@ -212,6 +227,7 @@ class SettingsController
                     trim((string) ($_POST[\Cms\Forms\Captcha::SITE_KEY] ?? '')),
                 \Cms\Forms\Captcha::SECRET_KEY =>
                     trim((string) ($_POST[\Cms\Forms\Captcha::SECRET_KEY] ?? '')),
+                \Cms\Security\Challenge::MODE_KEY => $signIn,
             ];
             $saved = false;
 
@@ -255,6 +271,13 @@ class SettingsController
             \Cms\Forms\Captcha::SECRET_KEY =>
                 trim((string) ($_POST[\Cms\Forms\Captcha::SECRET_KEY] ?? '')),
         ]);
+
+        // Written only when it changed: saving the screen as it was writes no
+        // row a site never had.
+        if ($signIn !== \Cms\Security\Challenge::mode()) {
+            Option::set(\Cms\Security\Challenge::MODE_KEY, $signIn);
+            \Cms\Security\Challenge::forget();
+        }
 
         $options = Option::getMany(self::GENERAL_KEYS);
         $saved   = true;
@@ -305,7 +328,8 @@ class SettingsController
      */
     /**
      * SETTINGS → BRANDING (`Ui\Branding`): the site's logo, in a version for
-     * light backgrounds and one for dark, and the sign-in pages' theme.
+     * light backgrounds and one for dark, the sign-in pages' theme, and the
+     * words of the site's own on them.
      */
     public function showBranding(array $vars = []): void
     {
@@ -313,6 +337,7 @@ class SettingsController
         $s = \Cms\Ui\Branding::settings();
         $this->renderBranding([], isset($_GET['saved']), [
             'logo_light' => $s['logo_light'], 'logo_dark' => $s['logo_dark'], 'signin_theme' => $s['signin_theme'],
+            'signin_words' => $s['signin_words'],
         ]);
     }
 
@@ -324,6 +349,7 @@ class SettingsController
             'logo_light'   => max(0, (int) ($_POST['logo_light'] ?? 0)),
             'logo_dark'    => max(0, (int) ($_POST['logo_dark'] ?? 0)),
             'signin_theme' => (string) ($_POST['signin_theme'] ?? ''),
+            'signin_words' => \Cms\Ui\Branding::words(is_string($_POST['signin_words'] ?? null) ? $_POST['signin_words'] : ''),
         ];
         $errors = [];
         foreach (['logo_light' => 'The logo for light backgrounds', 'logo_dark' => 'The logo for dark backgrounds'] as $key => $what) {
@@ -344,6 +370,7 @@ class SettingsController
             \Cms\Ui\Branding::LOGO_LIGHT_KEY   => (string) $posted['logo_light'],
             \Cms\Ui\Branding::LOGO_DARK_KEY    => (string) $posted['logo_dark'],
             \Cms\Ui\Branding::SIGNIN_THEME_KEY => $posted['signin_theme'],
+            \Cms\Ui\Branding::SIGNIN_WORDS_KEY => $posted['signin_words'],
         ]);
         \Cms\Ui\Branding::reset();
         // THE PNG AN EMAIL SHOWS (`Media\EmailLogo`) is deleted for a

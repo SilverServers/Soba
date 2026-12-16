@@ -64,16 +64,41 @@ final class ProductBulk
     ];
 
     /**
+     * WHAT A TYPE'S BULK EDIT OFFERS of price, sale price and the count in
+     * stock: each where the type has its field, under the type's own key for
+     * it (`Registry::fieldKey()`). A type that leaves one out, as an item
+     * rented by the day leaves out all three, is not offered it.
+     *
+     * @return list<string> of 'price', 'sale' and 'stock'
+     */
+    public static function offered(string $type): array
+    {
+        $out = [];
+        foreach (['price' => Product::PRICE, 'sale' => Product::SALE_PRICE, 'stock' => Stock::QTY] as $what => $key) {
+            if (\Cms\ContentType\ContentTypeSchema::field($type, \Cms\ContentType\Registry::fieldKey($type, $key)) !== null) {
+                $out[] = $what;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * What the panel asks of prices and counts, read once for the selection:
-     * the changes, or the sentence saying why a figure is not one.
+     * the changes, or the sentence saying why a figure is not one. Only what
+     * the type is offered (`offered()`) is read.
      *
      * @param array<string, mixed> $post
+     * @param list<string>         $offered
      * @return array{changes: array<string, array{how: string, amount: int, percent: bool}>, error: ?string}
      */
-    public static function request(array $post): array
+    public static function request(array $post, array $offered = ['price', 'sale', 'stock']): array
     {
         $changes = [];
         foreach (['price' => self::PRICE, 'sale' => self::SALE, 'stock' => self::STOCK] as $what => $hows) {
+            if (!in_array($what, $offered, true)) {
+                continue;
+            }
             $in  = is_array($post['bulk_' . $what] ?? null) ? $post['bulk_' . $what] : [];
             $how = (string) ($in['how'] ?? '');
             if (!isset($hows[$how])) {

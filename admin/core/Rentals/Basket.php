@@ -208,7 +208,7 @@ final class Basket
      */
     public static function answer(?array $item, string $pickup, string $return, int $quantity): array
     {
-        if ($item === null || $item['status'] !== 'published') {
+        if ($item === null || !in_array($item['status'], ['published', \Cms\Models\Post::UNLISTED], true)) {
             return ['ok' => false, 'error' => 'That item is not on the site.', 'text' => null];
         }
         $quantity = max(1, min(self::MOST, $quantity));
@@ -275,7 +275,7 @@ final class Basket
             }
             [$postId, $pickup, $return] = $parsed;
             $item = Item::find($postId);
-            if ($item === null || $item['status'] !== 'published') {
+            if ($item === null || !in_array($item['status'], ['published', \Cms\Models\Post::UNLISTED], true)) {
                 $notices[] = 'An item in your basket is no longer on the site, so it was taken out.';
                 continue;
             }

@@ -125,7 +125,7 @@ final class Credits
         if ($add > 0) {
             $bp = self::fromInput((string) ($posted['credit_add_share'] ?? ''));
             if (!isset($people[$add])) {
-                $problems[] = 'The person to credit is not a staff account that can sign in.';
+                $problems[] = 'The person to credit is not a user who can sign in.';
             } elseif (isset($rows[$add])) {
                 $problems[] = $people[$add] . ' is credited on this course already.';
             } elseif ($bp === null) {
@@ -136,7 +136,7 @@ final class Credits
         }
         foreach (array_keys($rows) as $user) {
             if (!isset($people[$user]) && !in_array($user, array_column(self::forCourse($courseId), 'user_id'), true)) {
-                $problems[] = 'Someone credited is not a staff account.';
+                $problems[] = 'Someone credited is not a user.';
                 unset($rows[$user]);
             }
         }

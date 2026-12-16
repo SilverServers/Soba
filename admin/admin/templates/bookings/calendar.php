@@ -185,7 +185,7 @@ ob_start();
                 <?php if ($board['times'] !== []): ?>
                     <p class="form-help" data-calendar-pool><?= (int) $board['pool'] > 0 ? 'At most ' . $n((int) $board['pool'], 'person', 'people') . ' out at once' : 'No limit on people out at once' ?><?= $board['people'] > 0 ? ' · ' . $n((int) $board['people'], 'person', 'people') . ' booked' : '' ?></p>
                     <?php if ($board['online_closed'] && !$board['closed_day']): ?>
-                        <p class="form-help" data-calendar-online-closed>Booking online has closed for this day; staff still book it.</p>
+                        <p class="form-help" data-calendar-online-closed>Booking online has closed for this day; it can still be booked here.</p>
                     <?php endif; ?>
                 <?php endif; ?>
                 <div class="form-actions form-actions--bare">

@@ -21,6 +21,7 @@ use Cms\Auth\Auth;
  *         // or 'template' => 'dashboard/this-week.php', in admin/site/, given $user
  *     ]);
  *     \Cms\Site\DashboardPanels::instead();   // in place of the CMS's own panels
+ *     \Cms\Site\DashboardPanels::own(['counts' => 'admin', 'recent-sales' => false]);
  *
  * A panel's body is HTML: what its callable returns, or what its template
  * prints. It is the site's own code and is printed as it is, so escaping what
@@ -29,6 +30,13 @@ use Cms\Auth\Auth;
  * steps, each type's count, recently edited), in the order declared; with
  * `instead()`, in their place, for anyone who sees at least one, so an
  * account the site gives no panel still has the CMS's.
+ *
+ * THE CMS'S OWN PANELS, EACH KEPT TO THE ROLES A SITE NAMES (`own()`): the
+ * least role that sees one, or false for no one, as a type's `'panels'` are
+ * for its editor. A name only narrows: a panel stays with whoever its own
+ * door lets in (Recent sales with whoever opens the orders, Next steps with
+ * administrators), and one a site does not name is drawn as it always was.
+ * What a role does not see is not read for it (`DashboardController`).
  *
  * A row that is not one (a bad key, no title, an unknown role or width,
  * neither a callable nor a template, a template outside admin/site/) is said
@@ -53,6 +61,25 @@ final class DashboardPanels
     private static array $panels = [];
 
     private static bool $instead = false;
+
+    /**
+     * THE CMS'S OWN PANELS, by the key a site names each with, in the order
+     * the dashboard draws them.
+     */
+    public const OWN = [
+        'next-steps'       => 'Next steps',
+        'form-entries'     => 'Unread form entries',
+        'sales-this-month' => 'Sales this month',
+        'counts'           => 'The counts',
+        'rentals-today'    => 'Rentals today',
+        'courses'          => 'Courses',
+        'newest-members'   => 'Newest members',
+        'recent-sales'     => 'Recent sales',
+        'recently-edited'  => 'Recently edited',
+    ];
+
+    /** @var array<string, string|false> each own panel a site names => the least role that sees it, or false */
+    private static array $own = [];
 
     private static bool $loaded = false;
 
@@ -83,6 +110,51 @@ final class DashboardPanels
     public static function instead(bool $instead = true): void
     {
         self::$instead = $instead;
+    }
+
+    /**
+     * Keep the CMS's own panels to the roles named: `['counts' => 'admin']`,
+     * `false` for no one. A key that is not one of `OWN`, or a role that is
+     * not one, is said in the log and left out; a later name for a panel
+     * replaces an earlier one.
+     *
+     * @param array<string, mixed> $roles
+     */
+    public static function own(array $roles): void
+    {
+        foreach ($roles as $key => $role) {
+            $problem = match (true) {
+                !is_string($key) || !isset(self::OWN[$key]) => 'it is not one of ' . implode(', ', array_keys(self::OWN)),
+                $role !== false && (!is_string($role) || !isset(Auth::ROLE_LEVELS[$role])) => 'its role is not false or one of ' . implode(', ', array_keys(Auth::ROLE_LEVELS)),
+                default => null,
+            };
+            if ($problem !== null) {
+                error_log('Dashboard panels: the dashboard\'s own "' . $key . '" left as it is: ' . $problem);
+                continue;
+            }
+            self::$own[$key] = $role;
+        }
+    }
+
+    /**
+     * Whether `$user` may see the CMS's own panel `$key`, as far as the site
+     * says: the CMS's own are drawn for them (`ownShown()`), and the site
+     * names no role for it or one they have. The panel's own door is the
+     * caller's to ask as well.
+     *
+     * @param array<string, mixed> $user
+     */
+    public static function ownSees(string $key, array $user): bool
+    {
+        if (!isset(self::OWN[$key]) || !self::ownShown($user)) {
+            return false;
+        }
+        if (!array_key_exists($key, self::$own)) {
+            return true;
+        }
+        $role = self::$own[$key];
+
+        return $role !== false && (Auth::ROLE_LEVELS[(string) ($user['role'] ?? '')] ?? -1) >= Auth::ROLE_LEVELS[$role];
     }
 
     /**
@@ -153,6 +225,7 @@ final class DashboardPanels
     {
         self::$panels  = [];
         self::$instead = false;
+        self::$own     = [];
         self::$loaded  = true;
     }
 

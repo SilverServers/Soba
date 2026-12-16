@@ -34,15 +34,21 @@ use Cms\Ui\Status;
  * Recent activity reuses the entry list's exact row vocabulary, so the two
  * screens read as one system rather than two takes on a list.
  *
- * @var list<array{label:string,label_single:string,admin_slug:string,menu_icon:string,count:int}> $stats
- * @var int                        $pageCount
+ * EACH OF THE CMS'S OWN is drawn where the controller read it, which is
+ * where the site lets this account see it (`Site\DashboardPanels::own()`):
+ * a panel's rows are null, or false, or 0, where it is not.
+ *
+ * @var list<array{label:string,label_single:string,admin_slug:string,menu_icon:string,count:int}>|null $stats
+ * @var int|null                   $pageCount
+ * @var array<string, int>|null    $monthSales  this month's sales (`Commerce\Reports::summary()`), or null when not shown
+ * @var bool                       $nextSteps   whether a new site's next steps are shown
  * @var int                        $unreadSubmissions
  * A SITE'S OWN PANELS come first (`Site\DashboardPanels`): what its code
  * declares in admin/config/dashboard.php, each its title over a card, in a
  * row of twelve columns shared by width; and, where the site asks, in place
  * of everything below them.
  *
- * @var list<array<string, mixed>> $recentPosts
+ * @var list<array<string, mixed>>|null $recentPosts
  * @var list<array<string, mixed>> $coursePanel the courses most recently changed, with members and lessons; [] for none or no right to them
  * @var list<array<string, mixed>>|null $memberPanel the newest members, or null when not shown
  * @var list<array<string, mixed>>|null $salesPanel  the latest paid orders, or null when not shown
@@ -116,7 +122,7 @@ ob_start();
     <?php // ── A NEW SITE'S NEXT STEPS (`Ui\Welcome`) ─────────────────────────
           // Each a whole-card link, as the cards below are; an administrator
           // hides them for good. ?>
-    <?php if (\Cms\Ui\Welcome::shown($user)): ?>
+    <?php if ($nextSteps): ?>
         <div class="panel__section" data-welcome>
             <div class="panel__heading">
                 <h3>Next steps</h3>
@@ -146,12 +152,13 @@ ob_start();
           // than a click handler, which is what gives it keyboard, middle-click
           // and open-in-new-tab for free. `data-row-href` would need a delegated
           // handler, and no such handler ships in this package. ?>
+    <?php $pageTile = $pageCount !== null && \Cms\Helpers\Modules::enabled('pages'); ?>
+    <?php if (($stats ?? []) !== [] || $pageTile || $monthSales !== null): ?>
     <div class="card-grid card-grid--stats">
         <?php // THIS MONTH'S SALES, first, on a site that sells: the figure a
               // shop opens its admin for, linking to the report it is read from. ?>
-        <?php if (\Cms\Helpers\Modules::enabled('commerce') && \Cms\ContentType\Registry::withArchetype('product') !== []): ?>
-            <?php [$monthFrom, $monthTo] = \Cms\Commerce\Reports::named('this-month');
-                  $month = \Cms\Commerce\Reports::summary($monthFrom, $monthTo); ?>
+        <?php if ($monthSales !== null): ?>
+            <?php $month = $monthSales; ?>
             <a class="card stat" href="<?= h(Url::admin('reports')) ?>" data-dashboard-sales>
                 <div class="card__head">
                     <?= icon(Sidebar::iconFor('reports'), 'card__glyph icon icon--lg') ?>
@@ -161,7 +168,7 @@ ob_start();
                 <p class="stat__sub"><?= (int) $month['orders'] ?> <?= (int) $month['orders'] === 1 ? 'order' : 'orders' ?></p>
             </a>
         <?php endif; ?>
-        <?php foreach ($stats as $stat): ?>
+        <?php foreach ($stats ?? [] as $stat): ?>
             <a class="card stat" href="<?= h(Url::admin((string) $stat['admin_slug'])) ?>">
                 <div class="card__head">
                     <?php // The type's OWN registered glyph. Identical shells
@@ -179,7 +186,7 @@ ob_start();
         <?php // Pages are hierarchical and standalone — NOT a Content Type — so
               // they are not in the Registry and are named here explicitly.
               // No card when the pages module is switched off (Helpers\Modules). ?>
-        <?php if (\Cms\Helpers\Modules::enabled('pages')): ?>
+        <?php if ($pageTile): ?>
         <a class="card stat" href="<?= h(Url::admin('pages')) ?>">
             <div class="card__head">
                 <?= icon(Sidebar::iconFor('pages'), 'card__glyph icon icon--lg') ?>
@@ -189,6 +196,7 @@ ob_start();
         </a>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
 
     <?php // ── COURSES, MEMBERS AND RECENT SALES ──────────────────────────────
           // The CMS's own panels, as a site's are laid out: a third each, a
@@ -282,7 +290,8 @@ ob_start();
     <?php endif; ?>
 
     <?php // ── WHAT WAS I LAST DOING ───────────────────────────────────────── ?>
-    <div class="panel__section">
+    <?php if ($recentPosts !== null): ?>
+    <div class="panel__section" data-dashboard-recent>
         <div class="panel__heading">
             <h3>Recently edited</h3>
         </div>
@@ -339,6 +348,7 @@ ob_start();
             </div>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
     <?php endif; ?>
 
 </div>

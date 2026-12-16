@@ -735,7 +735,7 @@ $shopCountry = Countries::isValid($opt('commerce_country')) ? strtoupper($opt('c
                         </div>
                     </div>
                     <div class="field">
-                        <label class="label" for="f-business-address">Business address</label>
+                        <label class="label" for="f-business-address">Address</label>
                         <textarea class="textarea" id="f-business-address" name="commerce_business_address" rows="3"
                                   autocomplete="street-address"><?= h($opt('commerce_business_address')) ?></textarea>
                     </div>

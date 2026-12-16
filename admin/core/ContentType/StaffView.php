@@ -17,7 +17,7 @@ use Cms\Helpers\Words;
  * DECLARED per type, in code or on its Content Types screen (migration 140):
  *
  *     'panels' => ['author' => 'admin', 'seo' => 'admin'],
- *     'list'   => ['address' => 'admin', 'author_filter' => 'admin', 'bulk' => 'admin', 'group_by' => 'section'],
+ *     'list'   => ['address' => 'admin', 'author_filter' => 'admin', 'bulk' => 'admin', 'meta' => 'admin', 'group_by' => 'section'],
  *
  * and per taxonomy, in code or on its screen in Structure → Taxonomies:
  *
@@ -39,7 +39,7 @@ final class StaffView
     public const PANELS = ['author' => 'editor', 'seo' => 'author'];
 
     /** A list's parts, and who sees each unless the type says. */
-    public const LIST = ['address' => 'author', 'author_filter' => 'editor', 'bulk' => 'author'];
+    public const LIST = ['address' => 'author', 'author_filter' => 'editor', 'bulk' => 'author', 'meta' => 'author'];
 
     /** What each is called on the Content Types screen and in the log. */
     public const NAMES = [
@@ -48,6 +48,7 @@ final class StaffView
         'address'       => 'Addresses',
         'author_filter' => 'Author filter',
         'bulk'          => 'Bulk actions',
+        'meta'          => 'Author and date',
     ];
 
     /** The choices the Content Types and Taxonomies screens offer for each, by what they post. */

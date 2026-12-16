@@ -35,7 +35,7 @@ $current = (int) $lesson['id'];
             <p class="post-header__meta"><?= $minutes === 1 ? '1 minute' : (int) $minutes . ' minutes' ?></p><?php /* audit-ok: a count and its noun */ ?>
         <?php endif; ?>
         <?php if ($staffPreview): ?>
-            <p class="post-header__meta" data-lesson-staff>You are reading this as staff: nothing you do here is counted.</p><?php /* audit-ok: the system describing its own state */ ?>
+            <p class="post-header__meta" data-lesson-staff>You are reading this signed in to the admin: nothing you do here is counted.</p><?php /* audit-ok: the system describing its own state */ ?>
         <?php endif; ?>
     </header>
 

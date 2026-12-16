@@ -111,6 +111,24 @@ final class Variation
         return $row === false ? null : $row;
     }
 
+    /**
+     * WHETHER A TYPE IS SOLD IN OPTIONS, and its editor draws the Options
+     * card: not a course, nor a type whose registration names `options` in
+     * `'without'`, each sold as one thing. An entry that has options already
+     * keeps its card (`cardFor()`), so they can be seen and taken off.
+     */
+    public static function offered(string $postType): bool
+    {
+        return !\Cms\Content\Courses::isCourseType($postType)
+            && !in_array('options', \Cms\ContentType\Registry::without($postType), true);
+    }
+
+    /** Whether an entry's editor draws the Options card and its save keeps the rows (`offered()`); 0 for a new entry. */
+    public static function cardFor(string $postType, int $postId): bool
+    {
+        return self::offered($postType) || ($postId > 0 && self::has($postId));
+    }
+
     /** Does this product have any variants at all? */
     public static function has(int $postId): bool
     {

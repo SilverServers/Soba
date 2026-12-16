@@ -371,7 +371,7 @@ final class Import
             // KEPT AS IT WAS THERE, when the person asked: published, or behind
             // its password, which comes as its hash (`statusOf()`).
             if ($keepStatus) {
-                [$fields['status'], $hash] = self::statusOf($row);
+                [$fields['status'], $hash] = self::statusOf($row, true);
                 if ($hash !== null) {
                     $fields['password_hash'] = $hash;
                 }
@@ -578,22 +578,24 @@ final class Import
     }
 
     /**
-     * HOW A ROW WAS THERE, AS IT CAN BE HERE: published, behind a password with
-     * the password's hash the file carries, a sample (`Post::SAMPLE`), or
-     * Private. A row behind a password whose file carries no usable hash (a
-     * file made before exports carried one) is Private: kept behind a password
-     * nobody knows, it could never be opened.
+     * HOW A ROW WAS THERE, AS IT CAN BE HERE: published, an entry's Unlisted
+     * (`Post::UNLISTED`; a page has none, so a page's is Private), behind a
+     * password with the password's hash the file carries, a sample
+     * (`Post::SAMPLE`), or Private. A row behind a password whose file carries
+     * no usable hash (a file made before exports carried one) is Private: kept
+     * behind a password nobody knows, it could never be opened.
      *
      * @param  array<string, mixed> $row
      * @return array{0: string, 1: ?string} the status, and the hash for 'password'
      */
-    private static function statusOf(array $row): array
+    private static function statusOf(array $row, bool $page = false): array
     {
         $hash = is_string($row['password_hash'] ?? null) && \Cms\Auth\Password::isHash($row['password_hash'])
             ? $row['password_hash'] : null;
 
         return match ((string) ($row['status'] ?? '')) {
             'published' => ['published', null],
+            'unlisted'  => $page ? ['private', null] : ['unlisted', null],
             'password'  => $hash !== null ? ['password', $hash] : ['private', null],
             'sample'    => ['sample', null],
             default     => ['private', null],
@@ -617,6 +619,7 @@ final class Import
             $status === 'published' => 'published there' . ($at !== null ? ', ' . \Cms\Helpers\Dates::short($at) : ''),
             $status === 'password'  => self::statusOf($row)[0] === 'password' ? 'behind a password there' : 'behind a password there that the file does not carry',
             $status === 'sample'    => 'a sample there',
+            $status === 'unlisted'  => 'unlisted there',
             $status !== ''          => 'private there',
             default                 => '',
         }];

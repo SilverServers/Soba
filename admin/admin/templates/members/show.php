@@ -164,7 +164,7 @@ ob_start();
                                         <a class="list__row-link list__row-title" href="<?= h($edit) ?>"><?= h((string) $a['title']) ?></a>
                                         <div class="list__row-sub">
                                             <?php if ((string) $a['source'] === 'granted'): ?>
-                                                Given by <?= h((string) $a['given_by'] !== '' ? (string) $a['given_by'] : 'staff') ?>
+                                                Given by <?= h((string) $a['given_by'] !== '' ? (string) $a['given_by'] : 'the admin') ?>
                                             <?php else: ?>
                                                 <?= h(\Cms\Members\Access::SOURCES[(string) $a['source']] ?? '') ?><?php if ($from !== null): ?>, <a href="<?= h(Url::admin('orders/' . (int) $from['id'])) ?>"><?= h(Order::number($from)) ?></a><?php endif; ?>
                                             <?php endif; ?>

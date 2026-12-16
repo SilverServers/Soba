@@ -90,7 +90,9 @@ final class ProductSheet
             $price   = Money::parse((string) ($meta[Product::PRICE] ?? ''));
             $sale    = Money::parse((string) ($meta[Product::SALE_PRICE] ?? ''));
             $sku     = trim((string) ($meta[Product::SKU] ?? ''));
-            $shown   = in_array((string) $post['status'], ['published', 'password'], true) ? '1' : '-1';
+            // Unlisted is sold by its address as a published product is, hidden
+            // from the catalogue: Published, as a store's own export says it.
+            $shown   = in_array((string) $post['status'], ['published', \Cms\Models\Post::UNLISTED, 'password'], true) ? '1' : '-1';
 
             $row = [
                 (string) $id, $options === [] ? 'simple' : 'variable', $sku, (string) $post['title'], $shown,

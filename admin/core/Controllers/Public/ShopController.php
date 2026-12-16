@@ -196,7 +196,7 @@ class ShopController
         // a publish date still to come or has had its unpublish date answers
         // 404 at its address, and a post made by hand reaches no further.
         $row = $product !== null ? \Cms\Models\Post::find($postId) : null;
-        if ($row !== null && (!in_array(\Cms\Models\Post::siteStatus($row), ['published', 'password'], true)
+        if ($row !== null && (!in_array(\Cms\Models\Post::siteStatus($row), ['published', \Cms\Models\Post::UNLISTED, 'password'], true)
                 || \Cms\Models\Post::isScheduled($row) || \Cms\Models\Post::hasEnded($row))) {
             $product = null;
         }
@@ -272,7 +272,7 @@ class ShopController
         $product = Product::find($postId);
         $row     = $product !== null ? \Cms\Models\Post::find($postId) : null;
         if ($row === null || !\Cms\Bookings\Offering::isType((string) $row['post_type'])
-            || !in_array(\Cms\Models\Post::siteStatus($row), ['published', 'password', 'members'], true)
+            || !in_array(\Cms\Models\Post::siteStatus($row), ['published', \Cms\Models\Post::UNLISTED, 'password', 'members'], true)
             || \Cms\Models\Post::isScheduled($row) || \Cms\Models\Post::hasEnded($row)
             // FOR MEMBERS, booked by those it is open to (`Members\Access::mayRead()`).
             || !\Cms\Members\Access::mayRead($row)) {

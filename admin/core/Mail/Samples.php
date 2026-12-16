@@ -89,7 +89,7 @@ final class Samples
         return match ($key) {
             'order-refunded' => ['refund' => ['amount' => 2000, 'shipping' => 0, 'taxLines' => [], 'reason' => 'One came back.',
                 'items' => [['name' => 'A sample product', 'variation_label' => '', 'quantity' => 1]]]],
-            'order-note'     => ['note' => 'The note staff write on the order goes here.'],
+            'order-note'     => ['note' => 'The note written on the order goes here.'],
             'order-reminder' => ['lapses_at' => time() + 86400],
             default          => [],
         };
@@ -106,7 +106,7 @@ final class Samples
     }
 
     /**
-     * A rental from tomorrow for three days, held on the card at pickup, with
+     * A rental from tomorrow for four days, held on the card at pickup, with
      * part of its deposit kept, for the emails' previews.
      *
      * @return array<string, mixed>

@@ -73,7 +73,7 @@ ob_start();
                                 </label>
                             <?php endforeach; ?>
                         </div>
-                        <p class="form-help">From each item's own day, week and month rates; a part never costs more than the next rate up.</p>
+                        <p class="form-help">From each item's own day, week and month rates; a part never costs more than the next rate up. A rental's days are every day from its pickup day through its return day: back the same day is one day, Monday to Thursday four, Monday to Sunday a week.</p>
                     </div>
                     <div class="field">
                         <div class="check-list">
@@ -100,7 +100,7 @@ ob_start();
                         <div class="field field--half">
                             <label class="label" for="f-rental-most">Longest rental online</label>
                             <input class="input" type="number" id="f-rental-most" name="most_days" min="1" max="365" value="<?= $v('most_days') ?>">
-                            <p class="form-help">Days. Staff can rent for longer.</p>
+                            <p class="form-help">Days, the pickup and return days both counted. A rental added in the admin can be longer.</p>
                         </div>
                     </div>
                 </div>
@@ -116,7 +116,7 @@ ob_start();
                         <div class="field field--half">
                             <label class="label" for="f-rental-hold-days">A deposit is held on the card for up to</label>
                             <input class="input" type="number" id="f-rental-hold-days" name="hold_days" min="1" max="6" value="<?= $v('hold_days') ?>">
-                            <p class="form-help">Days. A longer rental's deposit is charged at pickup and refunded at check-in.</p>
+                            <p class="form-help">Days from the pickup day to the return day: Monday to Sunday is six. A rental whose return day is further from its pickup has its deposit charged at pickup and refunded at check-in.</p>
                         </div>
                         <div class="field field--half">
                             <label class="label" for="f-rental-cap">The most a rental's deposits come to</label>
@@ -223,7 +223,7 @@ ob_start();
                         </div>
                         <template data-repeater-template><?= $returnRow('__ROW__', null) ?></template>
                     </div>
-                    <p class="form-help">Offered at check-in, to be ticked when it applies, such as a cleaning fee. The hours over what an item's day includes and the days late are worked out from the item's own rates, and fuel not brought back as it went out is charged as staff type it.</p>
+                    <p class="form-help">Offered at check-in, to be ticked when it applies, such as a cleaning fee. The hours over what an item's day includes and the days late are worked out from the item's own rates, and fuel not brought back as it went out is charged as typed at check-in.</p>
                 </div>
 
                 <div class="form-card__section">
@@ -235,7 +235,7 @@ ob_start();
                                 <span>Renters can ask for delivery</span>
                             </label>
                         </div>
-                        <p class="form-help">Staff quote its fee, which is taken in person.</p>
+                        <p class="form-help">Its fee is quoted on the rental's screen and taken in person.</p>
                     </div>
                     <div class="field">
                         <label class="label" for="f-rental-delivery-terms">Delivery terms</label>
@@ -261,7 +261,7 @@ ob_start();
                         <input type="checkbox" id="f-rental-ask-time" name="ask_time" value="1"<?= ($form['ask_time'] ?? '0') === '1' ? ' checked' : '' ?>>
                         <span class="check-list__body">
                             <span class="check-list__name">The time they pick up</span>
-                            <span class="check-list__note">Within the hours Business details gives for that day, or at any time on a day open by appointment. A delivery's time is arranged by staff.</span>
+                            <span class="check-list__note">Within the hours Business details gives for that day, or at any time on a day open by appointment. A delivery's time is arranged with the renter.</span>
                         </span>
                     </label>
                     <label class="check-list__row check-list__row--stacked" for="f-rental-ask-jobsite">
@@ -272,7 +272,7 @@ ob_start();
                         </span>
                     </label>
                     </div>
-                    <p class="form-help">Anything else, such as a business's name, is asked by a field group placed on the Rentals of a type, under Structure → Field groups.</p>
+                    <p class="form-help">Anything else, such as an emergency contact, is asked by a field group placed on the Rentals of a type, under Structure → Field groups.</p>
                 </div>
 
                 <div class="form-card__section">

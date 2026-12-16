@@ -38,7 +38,8 @@ use Cms\Ui\AdminMenu;
  * that is ("Appearance"); with neither, the page's own path.
  *
  * Already in the log, better, and so left out: signing in and out,
- * re-confirming, choosing a password, setting up two-step sign-in.
+ * re-confirming, choosing a password, setting up two-step sign-in, adding a
+ * passkey.
  */
 final class Audit
 {
@@ -46,7 +47,7 @@ final class Audit
     public const BOOKKEEPING = ['security_log', 'user_sessions', 'migrations', 'mail_log'];
 
     /** Paths the security log already records with their own words. */
-    public const ELSEWHERE = ['/admin/login', '/admin/logout', '/admin/confirm', '/admin/choose-password', '/admin/two-step'];
+    public const ELSEWHERE = ['/admin/login', '/admin/logout', '/admin/confirm', '/admin/choose-password', '/admin/two-step', '/admin/passkeys'];
 
     private static ?string $path = null;
 
@@ -76,7 +77,7 @@ final class Audit
             $screen = self::screen(
                 self::$path,
                 (string) ($_SERVER['HTTP_REFERER'] ?? ''),
-                static fn (string $page): array => AdminMenu::sidebarSpec($page)
+                static fn (string $page): array => AdminMenu::sidebarSpec($page, true)
             );
             SecurityLog::record(
                 SecurityLog::CHANGE,

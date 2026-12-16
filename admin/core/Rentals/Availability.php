@@ -182,7 +182,7 @@ final class Availability
         if ($span !== null) {
             return $span;
         }
-        if ($item === null || $item['status'] !== 'published') {
+        if ($item === null || !in_array($item['status'], ['published', \Cms\Models\Post::UNLISTED], true)) {
             return 'That item is not on the site.';
         }
         if ($item['rates']['day'] === null) {

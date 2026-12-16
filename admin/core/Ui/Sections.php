@@ -205,6 +205,8 @@ final class Sections
             // Two-step sign-in. The phone the code comes from, on the
             // step itself and on the app it is set up with.
             'two-step'            => 'mobile',
+            // A passkey: the key a device keeps for this site.
+            'passkeys'            => 'key',
             'authenticator-app'   => 'mobile',
             'email-code'          => 'envelope',
             // Ten codes, numbered, for the day the phone is lost.

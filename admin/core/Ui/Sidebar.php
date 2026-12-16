@@ -257,6 +257,7 @@ final class Sidebar
 
             // Appearance
             'menus'          => 'list-ul',
+            'admin-menu'     => 'bars',
 
             // Structure
             'content-types'  => 'layer-group',

@@ -360,11 +360,17 @@ class FieldRenderer
             . ($step !== null ? ' step="' . View::escape($step) . '"' : '')
             . '>';
 
-        // A PREFIX, such as $, in front of the box: shown, never kept.
+        // A PREFIX, such as $, in front of the box, and a suffix, such as kg,
+        // after it: shown, never kept.
         $prefix = trim((string) ($field['prefix'] ?? ''));
+        $suffix = trim((string) ($field['suffix'] ?? ''));
 
-        return $prefix === '' ? $input
-            : '<div class="prefixed"><span class="prefixed__prefix">' . View::escape($prefix) . '</span>' . $input . '</div>';
+        return $prefix === '' && $suffix === '' ? $input
+            : '<div class="prefixed">'
+                . ($prefix !== '' ? '<span class="prefixed__prefix">' . View::escape($prefix) . '</span>' : '')
+                . $input
+                . ($suffix !== '' ? '<span class="prefixed__suffix">' . View::escape($suffix) . '</span>' : '')
+                . '</div>';
     }
 
     private static function renderDate(string $name, mixed $value, array $field): string

@@ -60,7 +60,7 @@ final class Agreement
         $name   = 'rental-' . $rentalId . '-agreement' . ($stage === 'back' ? '-back' : '');
         $label  = 'Rental #' . $rentalId . ' agreement' . ($stage === 'back' ? ', back in' : '');
         $pdfId  = Signing::keep(self::pdf($rental, $stage, false), 'pdf', 'application/pdf', $name . '.pdf', $label);
-        $office = Signing::keep(self::pdf($rental, $stage, true), 'pdf', 'application/pdf', $name . '-business.pdf', $label . ', the business\'s copy');
+        $office = Signing::keep(self::pdf($rental, $stage, true), 'pdf', 'application/pdf', $name . '-business.pdf', $label . ', the owner\'s copy');
 
         $pdo = Database::getInstance();
         $pdo->prepare('INSERT INTO rental_agreements (rental_id, stage, pdf_id, office_pdf_id) VALUES (?, ?, ?, ?)')
@@ -97,7 +97,7 @@ final class Agreement
     /** An agreement's title, as it is listed and attached: "Rental agreement, at check-out". */
     public static function title(array $agreement, bool $office = false): string
     {
-        return 'Rental agreement, ' . ((string) $agreement['stage'] === 'back' ? 'back in' : 'at check-out') . ($office ? ', the business\'s copy' : '');
+        return 'Rental agreement, ' . ((string) $agreement['stage'] === 'back' ? 'back in' : 'at check-out') . ($office ? ', the owner\'s copy' : '');
     }
 
     /** Its file name as it is saved: "rental-12-agreement.pdf". */
@@ -166,7 +166,7 @@ final class Agreement
             ->fields([
                 'Rental'  => '#' . $id,
                 'Written' => ($stage === 'back' ? 'With everything back, ' : 'At check-out, ') . Dates::stamp($now->getTimestamp()),
-                'Copy'    => $office ? 'The business\'s, with each unit\'s serial number' : 'The renter\'s',
+                'Copy'    => $office ? 'The owner\'s, with each unit\'s serial number' : 'The renter\'s',
             ])
             ->rule();
         foreach (Signing::parties($id, $site) as $party => $fields) {
@@ -177,7 +177,7 @@ final class Agreement
         $delivered = !empty($rental['delivery']);
         $time      = (string) ($rental['pickup_time'] ?? '') !== '' ? ' at ' . Availability::timeName(substr((string) $rental['pickup_time'], 0, 5)) : '';
         $rows      = [
-            $delivered ? 'Delivered to' : 'Picked up' => $delivered ? trim((string) $rental['delivery_address']) : 'At the business',
+            $delivered ? 'Delivered to' : 'Picked up' => $delivered ? trim((string) $rental['delivery_address']) : 'At the counter',
             'Out'      => Basket::dayWords((string) $rental['pickup_on']) . $time,
             'Due back' => self::due($rental),
         ];
@@ -263,11 +263,11 @@ final class Agreement
         // ── FOR THE BUSINESS: staff's name and signature ────────────────────
         $staff = trim((string) ($rental['staff_name'] ?? ''));
         if ($staff !== '') {
-            $pdf->rule()->subheading('For the business')
+            $pdf->rule()->subheading('For the owner')
                 ->paragraph('Checked out by ' . $staff . ', ' . Dates::stamp((string) $rental['staff_signed_at']) . ', who drew this signature.');
             $png = Signing::fileBytes((int) ($rental['staff_signature_id'] ?? 0));
             if ($png !== null) {
-                $pdf->image($png, 200.0, 'Staff\'s signature, as drawn.');
+                $pdf->image($png, 200.0, 'The site\'s signature, as drawn.');
             }
         }
 

@@ -45,9 +45,10 @@ final class Status
 {
     /**
      * The status vocabulary, in the order the `posts.status` ENUM declares it,
-     * but for Members, which the column added last (migration 155) and the
-     * select offers beside Password, the other status that asks something of
-     * a visitor.
+     * but for Members, which the column added in migration 155 and the select
+     * offers beside Password, the other status that asks something of a
+     * visitor, and Unlisted, added in migration 176 and offered beside
+     * Published, the other status anyone reads.
      *
      * @return array<string, array{label: string, icon: string, class: string}>
      */
@@ -55,6 +56,9 @@ final class Status
     {
         return [
             'published' => ['label' => 'Published', 'icon' => 'check',          'class' => 'status--active'],
+            // Read at its address by anyone, listed nowhere (`Post::reachable()`;
+            // migration 176). Entries only: a page has no such status.
+            'unlisted'  => ['label' => 'Unlisted',  'icon' => 'link',           'class' => ''],
             'password'  => ['label' => 'Password',  'icon' => 'lock',           'class' => ''],
             // Read by members signed in, or one course's (`Members\Access::mayRead()`).
             'members'   => ['label' => 'Members',   'icon' => 'user-group',     'class' => ''],

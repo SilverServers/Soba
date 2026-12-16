@@ -39,48 +39,75 @@ class DashboardController
             return;
         }
 
+        // EACH OF THE CMS'S OWN PANELS IS READ ONLY WHERE IT IS DRAWN: for a
+        // role the site keeps it from (`Site\DashboardPanels::own()`), or
+        // when the site's panels stand in its place (`instead()`), nothing
+        // below is asked of the database, and the template draws what is not
+        // null.
+        $sees = static fn (string $key): bool => \Cms\Site\DashboardPanels::ownSees($key, $user);
+
         // Live entry counts per type. Trash is excluded — a card reading "12
         // News" that counts three deleted ones is a screen telling its owner
         // something untrue about their own site.
-        $countRows = $pdo->query(
-            "SELECT post_type, COUNT(*) AS cnt
-             FROM posts WHERE status != 'trash' GROUP BY post_type"
-        )->fetchAll(PDO::FETCH_KEY_PAIR);  // ['news' => 3, 'event' => 1, ...]
+        $stats     = null;
+        $pageCount = null;
+        if ($sees('counts')) {
+            $countRows = $pdo->query(
+                "SELECT post_type, COUNT(*) AS cnt
+                 FROM posts WHERE status != 'trash' GROUP BY post_type"
+            )->fetchAll(PDO::FETCH_KEY_PAIR);  // ['news' => 3, 'event' => 1, ...]
 
-        // ONE CARD PER REGISTERED CONTENT TYPE, FROM THE REGISTRY.
-        // Not from `ContentTypeDefinition::all()` — that answers the narrower
-        // question "what is in the content_types table", and handing that to a
-        // surface labelled "what is in this install" would tell the owner they
-        // have no content types while five are working in the sidebar.
-        $stats = [];
-        foreach (Registry::all() as $key => $cpt) {
-            $stats[] = [
-                'label'        => $cpt['label'],
-                'label_single' => $cpt['label_single'],
-                'admin_slug'   => $cpt['admin_slug'],
-                'menu_icon'    => $cpt['menu_icon'],
-                'count'        => (int) ($countRows[$key] ?? 0),
-            ];
+            // ONE CARD PER REGISTERED CONTENT TYPE, FROM THE REGISTRY.
+            // Not from `ContentTypeDefinition::all()` — that answers the narrower
+            // question "what is in the content_types table", and handing that to a
+            // surface labelled "what is in this install" would tell the owner they
+            // have no content types while five are working in the sidebar.
+            // EACH TYPE'S TILE AND THE PAGES', unless the column's
+            // arrangement leaves it out (`Ui\ColumnArrangement`).
+            $stats = [];
+            foreach (Registry::all() as $key => $cpt) {
+                if (!\Cms\Ui\ColumnArrangement::showsTile(Auth::role(), (string) $key)) {
+                    continue;
+                }
+                $stats[] = [
+                    'label'        => $cpt['label'],
+                    'label_single' => $cpt['label_single'],
+                    'admin_slug'   => $cpt['admin_slug'],
+                    'menu_icon'    => $cpt['menu_icon'],
+                    'count'        => (int) ($countRows[$key] ?? 0),
+                ];
+            }
+
+            // Pages are hierarchical and standalone — not a Content Type, so they do
+            // not come from the Registry and get their own count.
+            $pageCount = \Cms\Ui\ColumnArrangement::showsTile(Auth::role(), \Cms\Ui\ColumnArrangement::PAGE)
+                ? (int) $pdo->query("SELECT COUNT(*) FROM pages WHERE status != 'trash'")->fetchColumn()
+                : null;
         }
 
-        // Pages are hierarchical and standalone — not a Content Type, so they do
-        // not come from the Registry and get their own count.
-        $pageCount = (int) $pdo->query(
-            "SELECT COUNT(*) FROM pages WHERE status != 'trash'"
-        )->fetchColumn();
+        // THIS MONTH'S SALES, on a site that sells: the figure a shop opens
+        // its admin for, at the head of the counts.
+        $monthSales = null;
+        if ($sees('sales-this-month') && \Cms\Helpers\Modules::enabled('commerce') && Registry::withArchetype('product') !== []) {
+            [$monthFrom, $monthTo] = \Cms\Commerce\Reports::named('this-month');
+            $monthSales = \Cms\Commerce\Reports::summary($monthFrom, $monthTo);
+        }
+
+        // A NEW SITE'S NEXT STEPS (`Ui\Welcome`), an administrator's until hidden.
+        $nextSteps = $sees('next-steps') && \Cms\Ui\Welcome::shown($user);
 
         // Unread form submissions — the one thing on this screen that is asking
         // for something back. Someone filled in a form and nobody has looked.
         // None when the forms module is switched off: the alert's one action
         // is the inbox, which is not there (`Helpers\Modules`).
-        $unreadSubmissions = \Cms\Helpers\Modules::enabled('forms') ? FormSubmission::countAllUnread() : 0;
+        $unreadSubmissions = $sees('form-entries') && \Cms\Helpers\Modules::enabled('forms') ? FormSubmission::countAllUnread() : 0;
 
         // Recent activity, trash excluded for the same reason as the counts.
         // `updated_at`, not `created_at`: this answers "what was I last working
         // on", and an entry edited this morning that was created in March
         // belongs at the top. With both its dates, so its chip can say
         // Scheduled or Ended (`Status::forEntry()`).
-        $recentPosts = $pdo->query(
+        $recentPosts = !$sees('recently-edited') ? null : $pdo->query(
             "SELECT p.id, p.title, p.post_type, p.status, p.slug, p.updated_at,
                     p.published_at, p.unpublish_at,
                     " . \Cms\Models\User::nameSql('u') . " AS author_name
@@ -96,7 +123,7 @@ class DashboardController
         // courses most recently changed, with their members and lessons; the
         // newest members; the latest paid orders.
         $coursePanel = [];
-        $courseTypes = \Cms\Content\Courses::courseTypes();
+        $courseTypes = $sees('courses') ? \Cms\Content\Courses::courseTypes() : [];
         if ($courseTypes !== [] && Auth::hasRole('editor')) {
             $stmt = $pdo->prepare(
                 "SELECT id, title, post_type, status, slug, updated_at, published_at, unpublish_at
@@ -111,10 +138,10 @@ class DashboardController
                 ];
             }
         }
-        $memberPanel = \Cms\Members\Member::inUse() && Auth::hasRole('shop_manager')
+        $memberPanel = $sees('newest-members') && \Cms\Members\Member::inUse() && Auth::hasRole('shop_manager')
             ? $pdo->query('SELECT id, name, email, created_at FROM members ORDER BY created_at DESC, id DESC LIMIT 5')->fetchAll(PDO::FETCH_ASSOC)
             : null;
-        $salesPanel = \Cms\Helpers\Modules::enabled('commerce') && Registry::withArchetype('product') !== [] && Auth::hasRole('shop_manager')
+        $salesPanel = $sees('recent-sales') && \Cms\Helpers\Modules::enabled('commerce') && Registry::withArchetype('product') !== [] && Auth::hasRole('shop_manager')
             ? $pdo->query("SELECT id, billing_name, email, total, currency, created_at FROM orders
                             WHERE status IN ('processing', 'completed') ORDER BY created_at DESC, id DESC LIMIT 5")->fetchAll(PDO::FETCH_ASSOC)
             : null;
@@ -123,7 +150,7 @@ class DashboardController
         // and the rentals out past their day; each rental once, by what it
         // waits on first.
         $rentalPanel = null;
-        if (\Cms\Rentals\Item::types() !== [] && Auth::hasRole('shop_manager')) {
+        if ($sees('rentals-today') && \Cms\Rentals\Item::types() !== [] && Auth::hasRole('shop_manager')) {
             $sheet       = \Cms\Rentals\Board::sheet(\Cms\Helpers\Dates::today());
             $rentalPanel = [];
             foreach (['requested' => \Cms\Rentals\Board::requested(), 'overdue' => \Cms\Rentals\Board::overdue(),

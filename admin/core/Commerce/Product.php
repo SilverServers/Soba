@@ -197,7 +197,7 @@ final class Product
         // A sample product is asked as this copy treats it (`Post::siteStatus()`):
         // sold where samples are shown, so a copy's shop can be tried, and
         // never in production.
-        if (!in_array(\Cms\Models\Post::siteStatus($post), ['published', 'password'], true)) {
+        if (!in_array(\Cms\Models\Post::siteStatus($post), ['published', \Cms\Models\Post::UNLISTED, 'password'], true)) {
             return null;
         }
 

@@ -61,6 +61,7 @@ final class FieldOptions
         'step'         => 'number',
         'decimals'     => 'number',
         'prefix'       => 'number',
+        'suffix'       => 'number',
         'options'      => 'select',
         'accept'       => 'file',
         'layout'       => 'gallery, repeater',

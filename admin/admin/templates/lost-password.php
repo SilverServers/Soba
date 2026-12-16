@@ -42,6 +42,8 @@ require ROOT_PATH . '/admin/templates/partials/head.php';
 <main class="auth">
     <div class="auth__inner">
         <?= \Cms\Ui\Branding::signInBrand() ?>
+        <?php // The site's own words, and its menu under the form (Settings → Branding). ?>
+        <?= \Cms\Ui\Branding::signInWords() ?>
 
         <?php if ($errors !== []): ?>
             <div class="alert alert--danger" role="alert">
@@ -134,6 +136,7 @@ require ROOT_PATH . '/admin/templates/partials/head.php';
               </div>
             </div>
         <?php endif; ?>
+        <?= \Cms\Ui\Branding::signInMenu() ?>
     </div>
 </main>
 </body>

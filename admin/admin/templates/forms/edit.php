@@ -118,7 +118,7 @@ $pageTitle = $isNew ? 'Add form' : 'Edit ' . (string) $form['title'];
 
 ob_start();
 ?>
-<form class="builder" method="post" action="<?= h($action) ?>" data-form-builder>
+<form class="builder" method="post" action="<?= h($action) ?>" data-form-builder data-captcha="<?= h(\Cms\Forms\Captcha::provider()) ?>">
     <?= Csrf::field() ?>
 
     <?php // THE ONE INPUT THE CONTROLLER READS FOR FIELDS. Every control in the

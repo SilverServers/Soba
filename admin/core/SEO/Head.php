@@ -276,7 +276,10 @@ class Head
         return [
             'title'       => self::buildTitle($own !== '' ? $own : self::titlePattern('content_type'), $tokens),
             'description' => $description,
-            'robots'      => (string) ($meta['_seo_robots'] ?? 'index, follow'),
+            // UNLISTED, read by its address and offered to no search engine
+            // (`Post::UNLISTED`), whatever its own setting says.
+            'robots'      => \Cms\Models\Post::siteStatus($post) === \Cms\Models\Post::UNLISTED
+                ? 'noindex, nofollow' : (string) ($meta['_seo_robots'] ?? 'index, follow'),
             'image'       => $image,
             // `Url::entry()`: the one builder of an entry's address, in its
             // language; none for an entry whose type has no pages.

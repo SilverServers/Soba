@@ -135,9 +135,10 @@ final class Reports
         $stmt->execute($ids);
 
         return array_map(static fn (array $r): array => [
-            'name'  => (string) $r['name'] . ((string) $r['option_label'] !== '' ? ' — ' . (string) $r['option_label'] : ''),
-            'units' => (int) $r['units'],
-            'sales' => (int) $r['sales'],
+            'name'   => (string) $r['name'] . ((string) $r['option_label'] !== '' ? ' — ' . (string) $r['option_label'] : ''),
+            'option' => (string) $r['option_label'],
+            'units'  => (int) $r['units'],
+            'sales'  => (int) $r['sales'],
         ], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 

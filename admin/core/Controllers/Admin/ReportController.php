@@ -36,6 +36,9 @@ class ReportController
         $byDate   = Reports::byDate($from, $to, $by);
         $products = Reports::byProduct($from, $to);
         $options  = Reports::byProduct($from, $to, true);
+        // BY SIZE AND COLOUR only when something sold between the days had an
+        // option: a shop whose sales had none has nothing to read in it.
+        $optionsSold = array_filter($options, static fn (array $r): bool => $r['option'] !== '') !== [];
         $taxes    = Reports::taxes($from, $to);
 
         $pageTitle   = 'Reports';

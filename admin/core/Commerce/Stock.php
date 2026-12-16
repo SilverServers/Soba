@@ -66,6 +66,24 @@ final class Stock
     }
     public const QTY    = 'product_stock_qty';
 
+    /**
+     * WHETHER A TYPE KEEPS STOCK: it has the field that counts it, says it is
+     * counted or says it is in stock, under the type's own key for it
+     * (`Registry::fieldKey()`). A type that leaves all three out, as an item
+     * rented by the day does, is never sold out, and its list offers no
+     * Stock filter.
+     */
+    public static function keptBy(string $type): bool
+    {
+        foreach ([self::MANAGE, self::QTY, Product::STOCK] as $key) {
+            if (ContentTypeSchema::field($type, \Cms\ContentType\Registry::fieldKey($type, $key)) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** Is this product counting units at all? */
     public static function isManaged(array $meta): bool
     {

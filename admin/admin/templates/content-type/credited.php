@@ -47,7 +47,7 @@ ob_start();
                 <?php
                 $id      = (int) $course['id'];
                 $editUrl = Url::admin($adminSlug . '/' . $id . '/edit');
-                $viewUrl = $hasPages && in_array((string) $course['status'], ['published', 'password', 'members'], true) ? Url::entry($course) : null;
+                $viewUrl = $hasPages && in_array((string) $course['status'], ['published', \Cms\Models\Post::UNLISTED, 'password', 'members'], true) ? Url::entry($course) : null;
                 ?>
                 <div class="list__row" data-credited-row="<?= $id ?>">
                     <div class="entry-list__main">

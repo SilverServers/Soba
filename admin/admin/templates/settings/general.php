@@ -6,6 +6,7 @@ use Cms\Assistant\Budget;
 use Cms\Forms\Captcha;
 use Cms\Helpers\Dates;
 use Cms\Helpers\Url;
+use Cms\Security\Challenge;
 use Cms\Security\Csrf;
 
 /**
@@ -380,13 +381,39 @@ $now         = time();
 
                 <div class="form-card__section">
                     <?= panel_title('Spam protection', 'shield-halved') ?>
+                    <p class="form-help">A question a script cannot answer, on the sign-in pages and in a form's
+                        Captcha field. To ask none anywhere, choose Never and None.</p>
+
+                    <?php // THE SIGN-IN PAGES' QUESTION: the setting Security →
+                          // Blocking → CAPTCHA keeps, here too, where spam
+                          // protection is set (`Security\Challenge`). ?>
+                    <div class="field field--narrow">
+                        <label class="label" for="f-signin-question">Sign-in pages</label>
+                        <select class="select" id="f-signin-question" name="<?= h(Challenge::MODE_KEY) ?>">
+                            <?php $asked = $opt(Challenge::MODE_KEY, 'failure'); ?>
+                            <?php foreach (Challenge::MODES as $value => $label): ?>
+                                <option value="<?= h($value) ?>"<?= $asked === $value ? ' selected' : '' ?>>
+                                    <?= h($label) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <p class="form-help">
+                            Sign in, lost password and its reset, and the emailed sign-in. After a failed attempt
+                            from the same address, or at every sign-in. Always the built-in question, never a
+                            service's. The same choice as
+                            <a class="link" href="<?= h(Url::admin('security/blocking') . '?tab=captcha') ?>">Security → Blocking → CAPTCHA</a>.<?php
+                            if (!empty($signInRefused)): ?>
+                            <a class="link" href="<?= h(Url::admin('confirm') . '?return=' . rawurlencode('/admin/settings/general')) ?>">Confirm your password</a>, then change it.<?php
+                            endif; ?><?= \Cms\Auth\Auth::enforcesPasswordChanges() ? '' : ' This is a development install: it never asks the question, because its test tools sign in by script.' ?>
+                        </p>
+                    </div>
 
                     <?php // WHAT THE CAPTCHA FIELD USES, site-wide. A key
                           // pasted once covers every form; the built-in
                           // challenge needs none, which is why it is the
                           // default. `Forms\Captcha` is the whole reasoning. ?>
                     <div class="field field--narrow">
-                        <label class="label" for="f-captcha-provider">Captcha</label>
+                        <label class="label" for="f-captcha-provider">Forms' Captcha field</label>
                         <select class="select" id="f-captcha-provider"
                                 name="<?= h(Captcha::PROVIDER_KEY) ?>">
                             <?php $chosen = $opt(Captcha::PROVIDER_KEY, 'builtin'); ?>
@@ -400,7 +427,8 @@ $now         = time();
                             The built-in one asks a simple question and sends nothing
                             anywhere. The other two are services: they need the keys
                             below, and they load that company's script on every page a
-                            form appears on.
+                            form appears on. None: the field asks nothing, and its form
+                            is sent without it.
                         </p>
                     </div>
 

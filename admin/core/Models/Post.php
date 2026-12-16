@@ -32,6 +32,13 @@ class Post
     public const SAMPLE = 'sample';
 
     /**
+     * An entry read at its address by anyone and listed nowhere (migration
+     * 176): `reachable()` lets it be read, and every list asks `live()` or
+     * `onSite()`, which leave it out. Dated as a published one is.
+     */
+    public const UNLISTED = 'unlisted';
+
+    /**
      * Return all posts of a given type, joined with author username.
      *
      * ── ORDER ───────────────────────────────────────────────────────────────
@@ -191,7 +198,7 @@ class Post
     {
         $a = $alias !== '' ? $alias . '.' : '';
         // A sample entry has a publish date as a live one does (liveDate()).
-        return "(CASE WHEN {$a}status IN ('published', 'password', 'members', 'sample') AND {$a}published_at IS NOT NULL"
+        return "(CASE WHEN {$a}status IN ('published', 'unlisted', 'password', 'members', 'sample') AND {$a}published_at IS NOT NULL"
              . " THEN {$a}published_at ELSE {$a}updated_at END)";
     }
 
@@ -378,8 +385,9 @@ class Post
             'published' => "p.status = 'published' AND $come AND $going",
             'password'  => "p.status = 'password' AND $come AND $going",
             'members'   => "p.status = 'members' AND $come AND $going",
-            'scheduled' => "p.status IN ('published', 'password', 'members') AND p.published_at > UTC_TIMESTAMP()",
-            'ended'     => "p.status IN ('published', 'password', 'members') AND $come AND NOT $going",
+            'unlisted'  => "p.status = 'unlisted' AND $come AND $going",
+            'scheduled' => "p.status IN ('published', 'unlisted', 'password', 'members') AND p.published_at > UTC_TIMESTAMP()",
+            'ended'     => "p.status IN ('published', 'unlisted', 'password', 'members') AND $come AND NOT $going",
             'private'   => "p.status = 'private'",
             // Its chip says Sample whatever its dates (Status::forEntry()).
             'sample'    => "p.status = 'sample'",
@@ -606,7 +614,7 @@ class Post
             "SELECT p.*, " . \Cms\Models\User::bylineSql('u') . " AS author_name
              FROM posts p
              JOIN users u ON u.id = p.author_id
-             WHERE p.slug = :slug AND p.slug_scope = 0 AND p.status IN ('published', 'password', 'members', 'private', 'sample')
+             WHERE p.slug = :slug AND p.slug_scope = 0 AND p.status IN ('published', 'unlisted', 'password', 'members', 'private', 'sample')
                AND " . self::inLanguage('p', $lang) . "
              LIMIT 1"
         );
@@ -859,6 +867,18 @@ class Post
     }
 
     /**
+     * `reachable()` as SQL, for one entry looked up by its address: `live()`,
+     * or Unlisted on the same dates and in the same language. Never for a
+     * list, which asks `live()` and so leaves an Unlisted entry out.
+     */
+    public static function reachableSql(string $alias = '', ?string $lang = null): string
+    {
+        $a = $alias !== '' ? $alias . '.' : '';
+        return '(' . self::live($alias, $lang) . " OR ({$a}status = '" . self::UNLISTED . "' AND {$a}published_at <= UTC_TIMESTAMP() AND "
+            . self::notEnded($alias) . ' AND ' . self::inLanguage($alias, $lang) . '))';
+    }
+
+    /**
      * The stored statuses this copy shows as Published, as SQL: `published`,
      * and `sample` where samples are shown (`samplesShown()`). `$alias` is a
      * literal the caller writes. Not the date or the language: `live()` adds
@@ -909,6 +929,21 @@ class Post
     public static function onSite(array $row): bool
     {
         return self::siteStatus($row) === 'published' && !self::isScheduled($row) && !self::hasEnded($row);
+    }
+
+    /**
+     * AT ITS ADDRESS, for anyone: on the site (`onSite()`), or Unlisted with
+     * its date come and its unpublish date not gone. What one entry's own
+     * page, its calendar file, its basket and its lessons ask, so an entry
+     * read by its address works there as a published one does; never a list,
+     * which asks `live()` or `onSite()` and so leaves an Unlisted one out.
+     *
+     * @param array<string, mixed> $row
+     */
+    public static function reachable(array $row): bool
+    {
+        return self::onSite($row)
+            || (self::siteStatus($row) === self::UNLISTED && !self::isScheduled($row) && !self::hasEnded($row));
     }
 
     /**
@@ -968,7 +1003,7 @@ class Post
     }
 
     /**
-     * Published or password-protected, with an unpublish date that has come —
+     * Published, Unlisted or password-protected, with an unpublish date that has come —
      * the state the admin shows as Ended. Derived like Scheduled: nothing runs
      * at that moment, and from it on the entry or page answers a visitor as a
      * private one does. Any row with `status` and `unpublish_at`, a page's
@@ -978,7 +1013,7 @@ class Post
      */
     public static function hasEnded(array $row): bool
     {
-        if (!in_array(self::siteStatus($row), ['published', 'password', 'members'], true)) {
+        if (!in_array(self::siteStatus($row), ['published', self::UNLISTED, 'password', 'members'], true)) {
             return false;
         }
         $at = trim((string) ($row['unpublish_at'] ?? ''));
@@ -986,7 +1021,7 @@ class Post
     }
 
     /**
-     * Published or password-protected, with a date still to come — the state
+     * Published, Unlisted or password-protected, with a date still to come — the state
      * the admin shows as Scheduled. Derived, not stored: the entry IS
      * published, it is just not time yet, and nothing has to run at the moment
      * it becomes time (there is no cron on shared hosting to run it). A
@@ -998,7 +1033,7 @@ class Post
      */
     public static function isScheduled(array $row): bool
     {
-        if (!in_array(self::siteStatus($row), ['published', 'password', 'members'], true)) {
+        if (!in_array(self::siteStatus($row), ['published', self::UNLISTED, 'password', 'members'], true)) {
             return false;
         }
         $at = trim((string) ($row['published_at'] ?? ''));
@@ -1018,7 +1053,7 @@ class Post
         if ($at !== '') {
             return $at;
         }
-        return in_array($status, ['published', 'password', 'members', self::SAMPLE], true) ? gmdate('Y-m-d H:i:s') : null;
+        return in_array($status, ['published', self::UNLISTED, 'password', 'members', self::SAMPLE], true) ? gmdate('Y-m-d H:i:s') : null;
     }
 
     /**
@@ -1079,7 +1114,7 @@ class Post
         if (array_key_exists('status', $data) || array_key_exists('published_at', $data)) {
             $pdo->prepare(
                 "UPDATE posts SET published_at = UTC_TIMESTAMP()
-                  WHERE id = :id AND status IN ('published', 'password', 'members', 'sample') AND published_at IS NULL"
+                  WHERE id = :id AND status IN ('published', 'unlisted', 'password', 'members', 'sample') AND published_at IS NULL"
             )->execute([':id' => $id]);
         }
     }

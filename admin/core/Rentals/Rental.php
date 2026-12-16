@@ -126,7 +126,7 @@ final class Rental
                     $unit->execute([$lineId, $unitId]);
                 }
             }
-            self::log($id, $status === 'confirmed' ? 'Added by staff' . ($anyway ? ', past the rules named.' : '.')
+            self::log($id, $status === 'confirmed' ? 'Added in the admin' . ($anyway ? ', past the rules named.' : '.')
                 : ($card ? 'Held while it is paid for on Stripe\'s page.' : 'Asked for as a reservation request.'), $who['created_by'] ?? null, $pdo);
             if ($status === 'confirmed') {
                 $pdo->prepare('UPDATE rentals SET confirmed_at = NOW() WHERE id = ?')->execute([$id]);
@@ -188,7 +188,8 @@ final class Rental
     /**
      * HOW THE DEPOSIT IS TAKEN: a reservation's in person, unless the site
      * takes it as a paid-online rental's is; that one held on the card at
-     * pickup, or, for a rental longer than a hold lasts, charged at pickup and
+     * pickup, or, for a rental whose return day is further from its pickup
+     * than a hold lasts (`Pricing::daysBetween()`), charged at pickup and
      * refunded at check-in.
      */
     public static function depositHow(bool $card, string $pickup, string $return): string
@@ -197,7 +198,7 @@ final class Rental
             return 'in_person';
         }
 
-        return Pricing::days($pickup, $return) > Settings::holdDays() ? 'charge' : 'hold';
+        return Pricing::daysBetween($pickup, $return) > Settings::holdDays() ? 'charge' : 'hold';
     }
 
     /** @return array<string, mixed>|null */

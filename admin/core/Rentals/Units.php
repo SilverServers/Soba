@@ -370,7 +370,7 @@ final class Units
         $html  = '<div class="form-card__section" data-rental-units>';
         $html .= '<h2 class="form-card__title">' . Icons::render('arrow-right-arrow-left', 'icon icon--sm') . 'Units</h2>';
         $html .= '<input type="hidden" name="rental_units_card" value="1">';
-        $html .= '<p class="form-help form-help--lead">Each unit has its own number. Its serial number is seen by staff alone. '
+        $html .= '<p class="form-help form-help--lead">Each unit has its own number. Its serial number is shown in the admin alone. '
                . 'A unit that has been rented is kept for its history: take it out of service instead.</p>';
         $html .= '<div class="repeater" data-repeater data-repeater-name="rental_units"><div class="repeater__rows" data-repeater-rows>';
         foreach ($units as $i => $unit) {

@@ -9,10 +9,18 @@ namespace Cms\Rentals;
  *
  * ── THE DAYS A SPAN IS CHARGED FOR (`days()`) ───────────────────────────────
  * A span runs from its pickup day to its return day, whole days in the site's
- * time zone, and is charged for the days between them: out on Monday and back
- * on Thursday is three days, and a same-day return is one day. With closed
- * days free (Settings → Rentals), a day of the span the business is closed
- * (Business details' week) is not charged, and a span is never less than one.
+ * time zone, and is charged for every day from the pickup day through the
+ * return day, both counted: back the same day is one day, out on Monday and
+ * back on Thursday four, Monday to Sunday seven, a week. With closed days free
+ * (Settings → Rentals), a day of the span the business is closed (Business
+ * details' week) is not charged, and a span is never less than one. The
+ * longest a rental may be is counted the same way.
+ *
+ * ── THE DAYS FROM ONE DAY TO ANOTHER (`daysBetween()`) ──────────────────────
+ * Days late and a deposit's hold are measured from one day to the other, the
+ * first counted and the last not: back the day after its return day is one
+ * day late, and Monday to Sunday ends six days after its pickup, within a
+ * card hold of six.
  *
  * ── THE RULE (Settings → Rentals) ───────────────────────────────────────────
  * `cheapest`, the default: the cheapest mix of whole months (28 days), whole
@@ -40,7 +48,7 @@ final class Pricing
     private const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
     /**
-     * The days a span is charged for.
+     * The days a span is charged for: the pickup day through the return day.
      *
      * @param string       $pickup     Y-m-d
      * @param string       $return     Y-m-d, on or after the pickup
@@ -48,14 +56,34 @@ final class Pricing
      */
     public static function days(string $pickup, string $return, array $closedDays = []): int
     {
-        $from = self::day($pickup);
-        $to   = self::day($return);
+        return self::count($pickup, $return, $closedDays, true);
+    }
+
+    /**
+     * The days from one day to a later one, the first counted and the last
+     * not: from a return day to the day it came back is the days late, and
+     * from a pickup day to its return day is how long a card hold must last.
+     *
+     * @param string       $from       Y-m-d
+     * @param string       $to         Y-m-d, on or after $from
+     * @param list<string> $closedDays weekdays not counted (`monday`…), [] to count every day
+     */
+    public static function daysBetween(string $from, string $to, array $closedDays = []): int
+    {
+        return self::count($from, $to, $closedDays, false);
+    }
+
+    /** @param list<string> $closedDays */
+    private static function count(string $first, string $last, array $closedDays, bool $lastCounted): int
+    {
+        $from = self::day($first);
+        $to   = self::day($last);
         if ($from === null || $to === null || $to < $from) {
             return 0;
         }
 
         $days = 0;
-        for ($at = $from; $at < $to; $at = $at->modify('+1 day')) {
+        for ($at = $from; $lastCounted ? $at <= $to : $at < $to; $at = $at->modify('+1 day')) {
             if (!in_array(self::WEEKDAYS[(int) $at->format('N') - 1], $closedDays, true)) {
                 $days++;
             }

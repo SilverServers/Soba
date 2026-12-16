@@ -94,6 +94,9 @@ use Cms\Ui\Status;
  * @var list<array<string, mixed>>|null       $bulkAuthors  null for a role the Author panel is not shown to
  * @var bool                                  $showAddress  each row's address under its title (`StaffView`)
  * @var bool                                  $showBulk     tick boxes and bulk actions (`StaffView`)
+ * @var bool                                  $showMeta     each row's author and date (`StaffView`)
+ * @var bool                                  $keepsStock   the Stock filter: the type keeps stock (`Stock::keptBy()`)
+ * @var list<string>                          $bulkShop     what bulk edit changes of price, sale and stock (`ProductBulk::offered()`)
  * @var array<string, mixed>|null             $group        what the list is grouped by (`StaffView::groupBy()`), or null
  * @var array<int, string>                    $groupOf      each row's value in it, '' for none
  * @var array<string, mixed>|null             $bulkReport
@@ -341,8 +344,9 @@ ob_start();
                 <?php endif; ?>
 
                 <?php // WHAT IS SOLD OUT OR RUNNING LOW, on a list of things for
-                      // sale: a product, or any of its options. ?>
-                <?php if ($isProductType): ?>
+                      // sale that keep stock (`Stock::keptBy()`): a product, or
+                      // any of its options. ?>
+                <?php if ($keepsStock): ?>
                     <label class="filterbar__field">
                         <span class="filterbar__label">Stock</span>
                         <select class="select" name="stock">
@@ -526,8 +530,8 @@ ob_start();
                                 </select>
                             <?php endif; ?>
 
-                            <?php // PUBLISHED, MEMBERS, PRIVATE OR SAMPLE — the four a
-                                  // selection can share. Password needs a
+                            <?php // PUBLISHED, UNLISTED, MEMBERS, PRIVATE OR SAMPLE — the
+                                  // five a selection can share. Password needs a
                                   // password, a course for members is chosen
                                   // on the entry, and Scheduled is a date, not
                                   // a status. ?>
@@ -535,24 +539,27 @@ ob_start();
                             <select class="select" id="bulk-status" name="bulk_status">
                                 <option value="">No change</option>
                                 <option value="published">Published</option>
+                                <option value="unlisted">Unlisted</option>
                                 <option value="members">Members</option>
                                 <option value="private">Private</option>
                                 <option value="sample">Sample</option>
                             </select>
                         </div>
 
-                        <?php if ($isProductType): ?>
+                        <?php if ($bulkShop !== []): ?>
                             <?php // ── PRICE, SALE PRICE AND STOCK ────────────────
                                   // On a type that sells: how each changes, and
                                   // the figure. Every price and count a product
                                   // keeps, its options' included
-                                  // (`Commerce\ProductBulk`). ?>
+                                  // (`Commerce\ProductBulk`), each where the type
+                                  // has its field (`ProductBulk::offered()`). ?>
                             <div class="field" data-bulk-shop>
                                 <?php foreach ([
                                     'price' => ['Price', \Cms\Commerce\ProductBulk::PRICE, '5.00 or 10%'],
                                     'sale'  => ['Sale price', \Cms\Commerce\ProductBulk::SALE, '20%'],
                                     'stock' => ['In stock', \Cms\Commerce\ProductBulk::STOCK, '5'],
                                 ] as $what => [$name, $hows, $example]): ?>
+                                    <?php if (!in_array($what, $bulkShop, true)) { continue; } ?>
                                     <label class="label" for="bulk-<?= h($what) ?>"><?= h($name) ?></label>
                                     <div class="bulk-edit__pair">
                                         <select class="select" id="bulk-<?= h($what) ?>" name="bulk_<?= h($what) ?>[how]">
@@ -566,7 +573,9 @@ ob_start();
                                                aria-label="<?= h($name) ?>: the figure">
                                     </div>
                                 <?php endforeach; ?>
-                                <p class="form-help">Each option's own price changes with its product's, and a sale set here is on now.</p>
+                                <?php if (array_intersect(['price', 'sale'], $bulkShop) !== []): ?>
+                                    <p class="form-help">Each option's own price changes with its product's, and a sale set here is on now.</p>
+                                <?php endif; ?>
                             </div>
                         <?php endif; ?>
                     </div>
@@ -599,7 +608,7 @@ ob_start();
                       && \Cms\ContentType\ArchetypeDefaults::isHandOrdered($contentType['archetypes'] ?? [])): ?>
             <p class="form-help" data-arrange-parent>Choose one <?= h(strtolower((string) $parentType['label_single'])) ?> above to arrange its <?= h(strtolower($label)) ?> by dragging.</p>
         <?php endif; ?>
-        <div class="list entry-list entry-list--select entry-list--copy<?= $showBulk ? '' : ' entry-list--no-bulk' ?><?= $arrange !== null ? ' entry-list--arrange' : '' ?>"<?= $arrange !== null ? ' data-arrange="' . h($arrange['url']) . '"' . ($arrange['parent'] > 0 ? ' data-arrange-parent="' . (int) $arrange['parent'] . '"' : '') : '' ?> id="entry-list"<?= $listColumns !== [] ? ' style="--entry-cols: ' . h(implode(' ', array_map([\Cms\ContentType\ListColumns::class, 'track'], $listColumns))) . '"' : '' ?>>
+        <div class="list entry-list entry-list--select entry-list--copy<?= $showBulk ? '' : ' entry-list--no-bulk' ?><?= $showMeta ? '' : ' entry-list--no-meta' ?><?= $arrange !== null ? ' entry-list--arrange' : '' ?>"<?= $arrange !== null ? ' data-arrange="' . h($arrange['url']) . '"' . ($arrange['parent'] > 0 ? ' data-arrange-parent="' . (int) $arrange['parent'] . '"' : '') : '' ?> id="entry-list"<?= $listColumns !== [] ? ' style="--entry-cols: ' . h(implode(' ', array_map([\Cms\ContentType\ListColumns::class, 'track'], $listColumns))) . '"' : '' ?>>
             <?php // THE HEADING ROW — the redirects list's precedent (`.rd-list__head`):
                   // a `.list__row` itself, so each label sits on the grid of the
                   // cells it names and cannot drift from them. It carries the
@@ -616,7 +625,9 @@ ob_start();
                     <div class="entry-list__col"><?= $column['kind'] === 'field' ? $sortLink('field:' . $column['key'], $column['heading']) : h($column['heading']) ?></div>
                 <?php endforeach; ?>
                 <div>Status</div>
-                <div class="entry-list__when"><?= $sortLink('date', 'Date') ?></div>
+                <?php if ($showMeta): ?>
+                    <div class="entry-list__when"><?= $sortLink('date', 'Date') ?></div>
+                <?php endif; ?>
                 <div aria-hidden="true"></div>
             </div>
 
@@ -736,6 +747,13 @@ ob_start();
                               // there is one term. ?>
                         <?php foreach ($cptTaxonomies as $taxKey => $tax): ?>
                             <?php $termsHere = isset($columnTaxonomies[$taxKey]) ? [] : ($rowTerms[$id][$taxKey] ?? []); ?>
+                            <?php // A LIST GROUPED BY THIS TAXONOMY has the row's term
+                                  // as the heading above it, so the row leaves that
+                                  // one off, and the taxonomy with it when it was
+                                  // the only one (`StaffView::groupBy()`). ?>
+                            <?php if ($group !== null && $group['kind'] === 'tax' && (string) $group['key'] === (string) $taxKey): ?>
+                                <?php $termsHere = array_values(array_filter($termsHere, static fn (array $t): bool => (string) $t['id'] !== (string) ($groupOf[$id] ?? ''))); ?>
+                            <?php endif; ?>
                             <?php if ($termsHere !== []): ?>
                                 <div class="list__row-sub entry-list__terms" data-row-terms="<?= h((string) $taxKey) ?>">
                                     <?= icon('tag', 'icon icon--sm') ?>
@@ -766,6 +784,9 @@ ob_start();
 
                     <?= Status::render(Status::forEntry($post)) ?>
 
+                    <?php // ITS AUTHOR AND DATE, for the roles the type shows
+                          // them to (`'list' => ['meta' => …]`, `StaffView`). ?>
+                    <?php if ($showMeta): ?>
                     <div class="list__row-meta">
                         <?php // THE AUTHOR IS A FILTER — for editors and up. An
                               // author's list is already theirs alone. ?>
@@ -778,6 +799,7 @@ ob_start();
                               // timestamp while the human reads the short date. ?>
                         <time datetime="<?= h(date('c', (int) strtotime($stamp))) ?>"><?= h(Dates::short($stamp)) ?></time>
                     </div>
+                    <?php endif; ?>
 
                     <?php // THE VERBS THE ROW ACTUALLY HAS. This is the screen
                           // an owner spends their day in, so editing an entry

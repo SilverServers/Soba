@@ -52,6 +52,8 @@ $status  = (string) $rental['status'];
 $deposit = (int) $rental['deposit_total'];
 $act     = static fn (string $path): string => h(Url::admin('rentals/' . $id . '/' . $path));
 $depositOpen = $deposit > 0 && in_array((string) $rental['deposit_how'], ['hold', 'charge'], true) && in_array((string) $rental['deposit_status'], ['due', 'asked'], true);
+// A DEPOSIT STILL TO TAKE IN PERSON, which check-out refuses without (`Counter::checkOut()`).
+$depositToTake = $deposit > 0 && (string) $rental['deposit_how'] === 'in_person' && in_array((string) $rental['deposit_status'], ['due', 'asked'], true);
 
 ob_start();
 ?>
@@ -82,10 +84,16 @@ ob_start();
     <?php // TWO COLUMNS AS AN ORDER'S SCREEN HAS THEM (`.panel__grid`): what is
           // rented, the step that is due, the renter, the signed copies, the
           // photos and the history; beside them the deposit, what was taken in
-          // person, a delivery's fee and cancelling. One column on a phone. ?>
-    <div class="panel__grid">
+          // person, a delivery's fee and cancelling. IN ONE COLUMN, ONE CARD IN
+          // THE ORDER THE COUNTER WORKS (`.rental-work`, admin.css): what is
+          // rented, what is still to do (the step due, the deposit, money taken
+          // in person, a delivery's fee), the renter, the signed copies and the
+          // photos, cancelling, and the history last. ?>
+    <div class="panel__grid rental-work">
         <div class="form-main">
-        <div class="form-card">
+        <?php // THREE CARDS, drawn as one on a desktop (admin.css), so that in one
+              // column the side's panels go between them. ?>
+        <div class="form-card" data-rental-part="work">
 
         <div class="form-card__section" data-rental-items>
             <?= panel_title('Items', 'rental-items') ?>
@@ -137,9 +145,40 @@ ob_start();
             <div class="form-card__section" data-rental-checkout>
                 <?= panel_title('Check out', 'rental-checkout') ?>
 
+                <?php // EVERYTHING STILL TO DO BEFORE IT GOES OUT, each where it is done, above the form. ?>
+                <?php if ($unsigned !== [] || $depositToTake || $depositOpen): ?>
+                <div class="rental-todo" data-rental-todo>
                 <?php if ($unsigned !== []): ?>
-                    <p class="form-help form-help--lead" data-rental-unsigned>Still to sign: <?= h(implode(', ', array_column($unsigned, 'title'))) ?>.</p>
-                    <p><a class="btn" href="<?= $act('sign') ?>" data-rental-sign><?= icon('pen', 'icon icon--sm') ?>Sign at the counter</a></p>
+                    <div>
+                        <p class="form-help form-help--lead" data-rental-unsigned>Still to sign: <?= h(implode(', ', array_column($unsigned, 'title'))) ?>.</p>
+                        <p><a class="btn" href="<?= $act('sign') ?>" data-rental-sign><?= icon('pen', 'icon icon--sm') ?>Sign at the counter</a></p>
+                    </div>
+                <?php endif; ?>
+
+                <?php // THE DEPOSIT STILL TO TAKE IN PERSON, recorded here before the form below is filled in. ?>
+                <?php if ($depositToTake): ?>
+                    <div data-rental-deposit-due>
+                        <p class="form-help form-help--lead">Still to take: the deposit of <?= h(Money::format($deposit)) ?>, in person.</p>
+                        <?php if ($may['payments']): ?>
+                            <form method="post" action="<?= $act('payment') ?>" data-rental-deposit-take-form>
+                                <?= Csrf::field() ?>
+                                <input type="hidden" name="what" value="deposit">
+                                <input type="hidden" name="amount" value="<?= h(Money::edit($deposit)) ?>">
+                                <div class="form-grid form-grid--12">
+                                    <div class="field field--half">
+                                        <label class="label" for="f-deposit-method">By</label>
+                                        <select class="select" id="f-deposit-method" name="method" data-rental-deposit-method>
+                                            <?php foreach (Counter::METHODS as $key => $words): ?><option value="<?= h($key) ?>"><?= h($words) ?></option><?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="field field--half"><label class="label" for="f-deposit-ref">Reference</label><input class="input" type="text" id="f-deposit-ref" name="reference" maxlength="120"></div>
+                                </div>
+                                <button class="btn" type="submit" data-rental-deposit-take>Record the deposit</button>
+                            </form>
+                        <?php else: ?>
+                            <p class="form-help" data-rental-deposit-not-mine><?= h(\Cms\Rentals\Settings::MANAGER['payments']) ?> is an administrator's step here (Settings → Rentals).</p>
+                        <?php endif; ?>
+                    </div>
                 <?php endif; ?>
 
                 <?php if ($depositOpen): ?>
@@ -148,6 +187,8 @@ ob_start();
                         <div class="rental-code"><?= \Cms\Security\Qr::svg(Deposit::approvalUrl($rental), 'M', 5) ?></div>
                         <p class="form-help"><a class="link" href="<?= h(Url::admin('rentals/' . $id)) ?>" data-rental-deposit-refresh>See if it is approved</a></p>
                     </div>
+                <?php endif; ?>
+                </div>
                 <?php endif; ?>
 
                 <form method="post" action="<?= $act('checkout') ?>" enctype="multipart/form-data" data-rental-checkout-form>
@@ -211,13 +252,13 @@ ob_start();
                     </div>
                     <?php // STAFF SIGN FOR THE BUSINESS, beside the renter's signatures on the agreement. ?>
                     <div class="field">
-                        <label class="label" for="f-staff-name">Your name, for the business</label>
+                        <label class="label" for="f-staff-name">Your name, signing for the owner</label>
                         <input class="input" type="text" id="f-staff-name" name="staff_name" maxlength="190" autocomplete="name" value="<?= h($staffName) ?>" data-rental-staff-name>
                     </div>
                     <div class="field">
                         <span class="label">Your signature</span>
                         <div class="sign__pad" data-signature>
-                            <canvas class="sign__canvas" data-signature-pad width="600" height="200" aria-label="Your signature, for the business"></canvas>
+                            <canvas class="sign__canvas" data-signature-pad width="600" height="200" aria-label="Your signature, for the owner"></canvas>
                             <input type="hidden" name="staff_signature" data-signature-value data-rental-staff-signature>
                             <button type="button" class="btn btn--sm" data-signature-clear>Clear</button>
                         </div>
@@ -377,6 +418,9 @@ ob_start();
             </div>
         <?php endif; ?>
 
+        </div>
+        <div class="form-card" data-rental-part="facts">
+
         <div class="form-card__section" data-rental-facts>
             <?= panel_title('Renter', 'rental-renter') ?>
             <div class="kv-list">
@@ -406,7 +450,7 @@ ob_start();
                     <div class="kv-list__row"><span class="kv-list__key">Photo ID</span><span class="kv-list__val">Examined by <?= h((string) $rental['id_checked_by']) ?></span></div>
                 <?php endif; ?>
                 <?php if ((string) ($rental['staff_name'] ?? '') !== ''): ?>
-                    <div class="kv-list__row" data-rental-staff><span class="kv-list__key">For the business</span><span class="kv-list__val">Signed by <?= h((string) $rental['staff_name']) ?>, <?= h(Dates::stamp((string) $rental['staff_signed_at'])) ?></span></div>
+                    <div class="kv-list__row" data-rental-staff><span class="kv-list__key">For the owner</span><span class="kv-list__val">Signed by <?= h((string) $rental['staff_name']) ?>, <?= h(Dates::stamp((string) $rental['staff_signed_at'])) ?></span></div>
                 <?php endif; ?>
             </div>
         </div>
@@ -455,6 +499,9 @@ ob_start();
                 </div>
             </div>
         <?php endif; ?>
+
+        </div>
+        <div class="form-card" data-rental-part="history">
 
         <div class="form-card__section" data-rental-history>
             <?= panel_title('History', 'rental-history') ?>

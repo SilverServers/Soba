@@ -52,6 +52,13 @@ class PostController
             return;
         }
 
+        // UNLISTED: read by anyone with its address, and offered to no search
+        // engine, in a header as well as in the page (`Head::forEntry()`), so a
+        // whole-page theme that prints no robots tag says it all the same.
+        if (Post::siteStatus($post) === Post::UNLISTED && !headers_sent()) {
+            header('X-Robots-Tag: noindex, nofollow');
+        }
+
         // The page exists — so the other ending of its address 301s here now, and
         // not before: a 404 stays a 404 (`Url::settle()`).
         \Cms\Helpers\Url::settle();

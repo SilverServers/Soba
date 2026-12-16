@@ -465,7 +465,7 @@ class ArchetypeDefaults
                     'key'          => 'course_by_arrangement',
                     'label'        => 'By arrangement',
                     'type'         => 'checkbox',
-                    'instructions' => 'Shown on the site and never sold: staff give each member access.',
+                    'instructions' => 'Shown on the site and never sold: each member is given access in the admin.',
                 ],
                 [
                     'key'        => 'course_files',

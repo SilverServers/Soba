@@ -651,7 +651,7 @@ class FormController
     private static function markedBy(): string
     {
         $user = Auth::user();
-        return 'marked as spam by ' . ($user !== null ? \Cms\Models\User::displayName($user) : 'staff');
+        return 'marked as spam by ' . ($user !== null ? \Cms\Models\User::displayName($user) : 'a user');
     }
 
     /**

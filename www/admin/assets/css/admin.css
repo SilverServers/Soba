@@ -81,6 +81,30 @@
 .auth__brand > .auth__logo--beside { display: inline-block; max-height: 2.5rem; margin: 0; }
 .auth__logo { display: block; max-width: 100%; max-height: 4rem; width: auto; height: auto; margin: 0 auto; }
 
+/* The name is the way home, as a site's own header logo is: a link with no
+   underline, which says what it is by where it sits. */
+a.auth__brand { text-decoration: none; }
+
+/* The site's own words under the name (Settings → Branding), and its menu
+   (Sign-in pages) a centred row of quiet links under the form, a sub-menu's
+   links in the same row after their parent's. */
+.auth__words { margin-bottom: var(--sp-4); font-size: var(--fs-sm); color: var(--ink-2); text-align: center; }
+.auth__words p + p { margin-top: var(--sp-2); }
+.auth__words a { overflow-wrap: anywhere; }
+.auth__menu { margin-top: var(--sp-4); }
+.auth__menu ul { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.auth__menu li { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
+.auth__menu .menu__link { font-size: var(--fs-xs); color: var(--ink-2); text-decoration: none; }
+.auth__menu a.menu__link:hover { color: var(--ink); }
+/* The underline on the label, not the link: a description wraps the label in
+   a box of its own, and a link's underline does not reach into one. */
+.auth__menu a.menu__link .menu__label { text-decoration: underline; text-underline-offset: 2px; }
+.auth__menu .menu__text { display: inline-flex; flex-direction: column; align-items: center; }
+.auth__menu .menu__desc { color: var(--ink-3); }
+.auth__menu .menu__label--hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 560px) { .auth__menu .menu__item--no-phone { display: none; } }
+@media (min-width: 561px) { .auth__menu .menu__item--no-desktop { display: none; } }
+
 
 /* ═══ 2. THE BRAND AT sm ══════════════════════════════════════════════════ */
 
@@ -475,6 +499,25 @@
 }
 .entry-list--select.entry-list--trash.entry-list--no-bulk .list__row {
   grid-template-columns: minmax(0, 1fr) var(--meta-w) var(--row-actions-w);
+}
+/* A LIST THAT SHOWS ITS READER NO AUTHOR OR DATE (a type's `'list' => ['meta'
+   => …]`, `ContentType\StaffView`) draws no track for them, and the status and
+   the verbs close up. On a phone the verbs keep the second line they share with
+   the author and date; a list arranged by drag, which gives them a line of their
+   own under the author and date, gives them that line straight under the title. */
+.entry-list--select.entry-list--no-meta .list__row {
+  grid-template-columns: var(--check-w) minmax(0, 1fr) var(--entry-cols,) var(--status-w) var(--row-actions-w);
+}
+.entry-list--select.entry-list--no-bulk.entry-list--no-meta .list__row {
+  grid-template-columns: minmax(0, 1fr) var(--entry-cols,) var(--status-w) var(--row-actions-w);
+}
+@container (max-width: 720px) {
+  /* The phone's columns, at these rules' own weight, or the tracks above would
+     outweigh the narrow rule further down and keep the desktop row. */
+  .entry-list--select.entry-list--no-meta .list__row { grid-template-columns: var(--check-w) minmax(0, 1fr) auto; }
+  .entry-list--select.entry-list--no-bulk.entry-list--no-meta .list__row { grid-template-columns: minmax(0, 1fr) auto; }
+  .entry-list--select.entry-list--arrange.entry-list--no-meta .list__row:not(.entry-list__head) { grid-template-areas: "check main state" ". acts acts"; }
+  .entry-list--select.entry-list--arrange.entry-list--no-bulk.entry-list--no-meta .list__row:not(.entry-list__head) { grid-template-areas: "main state" "acts acts"; }
 }
 
 /* THE TICK BOX'S TARGET IS ITS WHOLE CELL, the row's full height — not the
@@ -6159,6 +6202,33 @@ body.is-resizing { user-select: none; cursor: nwse-resize; }
 .menu-item.is-dragging { opacity: 0.35; }
 .menu-rows.is-dropzone { min-height: 60px; }
 
+/* ── APPEARANCE → ADMIN MENU (`column-editor.js`) ───────────────────────────
+   The Menus screen's list, for the admin's own column. A HEADING reads as one
+   by its weight, as the column's group headers do; A HIDDEN ROW keeps its
+   words at full ink and says Hidden beside its mark, its bar's edge dashed so
+   the list shows at a glance what the column leaves out. */
+.column-heading .menu-item__title { font-weight: var(--fw-semi); }
+.menu-item.is-hidden .menu-item__bar { border-style: dashed; }
+
+/* THE PREVIEW: the column as one role sees it, in the aside, its marks and
+   words as the column draws them and a heading's rows set in under it. */
+.column-preview { margin-top: var(--sp-3); }
+.column-preview__list,
+.column-preview__list ul { list-style: none; margin: 0; padding: 0; }
+.column-preview__list { display: flex; flex-direction: column; gap: 2px; }
+.column-preview__row,
+.column-preview__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 5px var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--ink);
+}
+.column-preview__heading { font-weight: var(--fw-semi); }
+.column-preview__row--under { padding-left: calc(var(--sp-2) + var(--sp-4)); }
+.column-preview__glyph { display: inline-flex; flex: none; color: var(--ink-2); }
+
 /* ── BULK SELECT, TOP AND BOTTOM ──────────────────────────────────────────── */
 .bulk-bar {
   display: flex;
@@ -7095,6 +7165,60 @@ span.rental-bar--service:hover { border-color: var(--border-strong); }
   aspect-ratio: 4 / 3;
   object-fit: cover;
   border-radius: var(--r);
+}
+
+/* WHAT IS STILL TO DO BEFORE A RENTAL GOES OUT (`rentals/show.php`'s Check
+   out): the documents to sign and the deposit to take, each where it is done,
+   apart from one another and from the form under them. */
+.rental-todo > * + * { margin-top: var(--sp-4); }
+.rental-todo + form { margin-top: var(--sp-5); }
+
+/* A RENTAL'S SCREEN IN THE ORDER THE COUNTER WORKS IT (`rentals/show.php`).
+   Its main column is three cards: what is rented with the step that is due,
+   the renter with the signed copies and the photos, and the history. On a
+   desktop they are drawn as the one card a column is, each joined to the next
+   along a hairline. In one column (at 1080px, where `.panel__grid` stacks) the
+   columns step aside (`display: contents`) and the side's panels go between
+   the cards, as the work goes: what is rented and the step due, then the
+   deposit, money taken in person and a delivery's fee, then the renter, the
+   signed copies and the photos, then cancelling, and the history last, where
+   stacked they all came after it. The markup keeps the desktop's order, which
+   is the order a screen reader reads at any width. */
+@media (min-width: 1081px) {
+  .rental-work .form-main > .form-card + .form-card {
+    margin-top: 0;
+    border-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  .rental-work .form-main > .form-card:has(+ .form-card) {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  /* …and what follows a card's corners at a join stays square, as mid-card. */
+  .rental-work .form-main > .form-card + .form-card > .form-card__section,
+  .rental-work .form-main > .form-card + .form-card > .form-card__section > :is(.form-card__title, .panel-head) {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  .rental-work .form-main > .form-card:has(+ .form-card) > .form-card__section {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+}
+@media (max-width: 1080px) {
+  .panel__grid.rental-work { display: flex; flex-direction: column; align-items: stretch; }
+  .rental-work > .form-main,
+  .rental-work > .form-aside,
+  .rental-work > .form-aside > .form-card { display: contents; }
+  .rental-work .form-main > .form-card + .form-card { margin-top: 0; }
+  .rental-work [data-rental-part="work"] { order: 1; }
+  .rental-work [data-rental-deposit] { order: 2; }
+  .rental-work [data-rental-payments] { order: 3; }
+  .rental-work [data-rental-delivery-fee] { order: 4; }
+  .rental-work [data-rental-part="facts"] { order: 5; }
+  .rental-work [data-rental-cancel] { order: 6; }
+  .rental-work [data-rental-part="history"] { order: 7; }
 }
 
 /* SIGNED AT THE COUNTER (Rentals → a rental → Sign): each document's wording

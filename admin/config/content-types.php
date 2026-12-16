@@ -115,7 +115,7 @@ declare(strict_types=1);
  * to the role named and those above it, or false for no one; a part not named
  * stays as it is:
  *   'panels' => ['author' => 'admin', 'seo' => 'admin'],
- *   'list'   => ['address' => 'admin', 'author_filter' => 'admin', 'bulk' => 'admin', 'group_by' => 'section'],
+ *   'list'   => ['address' => 'admin', 'author_filter' => 'admin', 'bulk' => 'admin', 'meta' => 'admin', 'group_by' => 'section'],
  * 'group_by' is a Choice field's key or a taxonomy's as 'tax:location'.
  *
  * A type takes its own number of a taxonomy's terms, over the taxonomy's own

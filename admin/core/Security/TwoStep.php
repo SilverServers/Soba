@@ -39,7 +39,9 @@ use Cms\SEO\Head;
  * like an owed password (`Auth::requireAuth()`). As with an owed password,
  * only a PRODUCTION install stops anyone — and only one whose config.php has
  * an app_secret of its own, without which nothing can be sealed
- * (`Sealed::ready()`).
+ * (`Sealed::ready()`). A passkey is two steps in one, so a session it signed
+ * in has met the policy (`markSignedIn()`); the same account's password is
+ * asked as before.
  *
  * ── AND CHANGING IT MEANS PROVING IT IS YOU ─────────────────────────────────
  * Setting up, removing, new backup codes and the Security screens ask for the
@@ -83,6 +85,7 @@ final class TwoStep
 
     private const PENDING_KEY   = 'cms_two_step';
     private const CONFIRMED_KEY = 'cms_confirmed_at';
+    private const PASSKEY_KEY   = 'cms_signed_in_by_passkey';
 
     /** @var array<string, mixed>|null */
     private static ?array $settings = null;
@@ -185,11 +188,12 @@ final class TwoStep
     /**
      * Must the signed-in account set up two-step sign-in before anything else?
      * 'strict' — yes; 'grace' — it is asked, and may say not now; null — no.
+     * Not in a session a passkey signed in (`markSignedIn()`).
      */
     public static function owed(): ?string
     {
         $user = Auth::user();
-        if ($user === null || !self::enforces() || !self::requiredFor($user) || self::methods((int) $user['id']) !== []) {
+        if ($user === null || self::byPasskey() || !self::enforces() || !self::requiredFor($user) || self::methods((int) $user['id']) !== []) {
             return null;
         }
 
@@ -543,6 +547,29 @@ final class TwoStep
     public static function markConfirmed(): void
     {
         $_SESSION[self::CONFIRMED_KEY] = time();
+    }
+
+    /**
+     * HOW THIS SESSION SIGNED IN, as far as the policy goes. A passkey is two
+     * steps in one, the person verified on their own device, so the session it
+     * signed in owes nothing (`owed()`) and starts no grace. Every other way in
+     * clears the mark: a password is asked as before, the passkey's own account
+     * included, since nothing after its password asks a second step unless it
+     * has set one up.
+     */
+    public static function markSignedIn(bool $byPasskey): void
+    {
+        if ($byPasskey) {
+            $_SESSION[self::PASSKEY_KEY] = true;
+        } else {
+            unset($_SESSION[self::PASSKEY_KEY]);
+        }
+    }
+
+    /** Did a passkey sign this session in? */
+    public static function byPasskey(): bool
+    {
+        return ($_SESSION[self::PASSKEY_KEY] ?? false) === true;
     }
 
     /** Within CONFIRM_SECONDS of the password — or a development tree, which never asks. */

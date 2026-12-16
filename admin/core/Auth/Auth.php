@@ -562,10 +562,11 @@ class Auth
      * without Settings, Security or Users.
      */
     public const GRANTABLE = [
-        'business'  => 'Settings → Business details',
-        'menus'     => 'Appearance → Menus',
-        'redirects' => 'Tools → Redirects',
-        'words'     => 'Settings → Words',
+        'admin_menu' => 'Appearance → Admin menu',
+        'business'   => 'Settings → Business details',
+        'menus'      => 'Appearance → Menus',
+        'redirects'  => 'Tools → Redirects',
+        'words'      => 'Settings → Words',
     ];
 
     /** @var array<string, list<string>>|null each role's granted screens, read once a request */

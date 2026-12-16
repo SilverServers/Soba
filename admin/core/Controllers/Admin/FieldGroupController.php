@@ -285,6 +285,18 @@ class FieldGroupController
                     if (isset($settings['max']) && $settings['max'] !== '') {
                         $field['max'] = $settings['max'];
                     }
+                    // ITS PLACES, AND WHAT IS SHOWN BEFORE AND AFTER IT, as a
+                    // table column's (below): the box and the field as printed
+                    // read them (`FieldRenderer`, `FieldDisplay::number()`).
+                    if (isset($settings['decimals']) && is_numeric($settings['decimals'])) {
+                        $field['decimals'] = max(0, min(6, (int) $settings['decimals']));
+                    }
+                    foreach (['prefix', 'suffix'] as $side) {
+                        $shown = trim((string) ($settings[$side] ?? ''));
+                        if ($shown !== '') {
+                            $field[$side] = mb_substr($shown, 0, 8);
+                        }
+                    }
                     break;
 
                 case 'select':
@@ -366,9 +378,11 @@ class FieldGroupController
                             if (isset($sf['settings']['decimals']) && is_numeric($sf['settings']['decimals'])) {
                                 $sfSettings['decimals'] = max(0, min(6, (int) $sf['settings']['decimals']));
                             }
-                            $prefix = trim((string) ($sf['settings']['prefix'] ?? ''));
-                            if ($prefix !== '') {
-                                $sfSettings['prefix'] = mb_substr($prefix, 0, 8);
+                            foreach (['prefix', 'suffix'] as $side) {
+                                $shown = trim((string) ($sf['settings'][$side] ?? ''));
+                                if ($shown !== '') {
+                                    $sfSettings[$side] = mb_substr($shown, 0, 8);
+                                }
                             }
                         }
                         if ($sfType === 'select') {

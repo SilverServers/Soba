@@ -66,7 +66,7 @@ ob_start();
                 <p class="empty__text"><a class="link" href="<?= h(Url::admin('rentals')) ?>">Show the rentals not yet over</a></p>
             <?php else: ?>
                 <p class="empty__title">No rental not yet over</p>
-                <p class="empty__text">A rental appears here once someone rents an item from its page, or staff add one with New rental.</p>
+                <p class="empty__text">A rental appears here once someone rents an item from its page, or one is added with New rental.</p>
             <?php endif; ?>
         </div>
     <?php else: ?>

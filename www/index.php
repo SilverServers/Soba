@@ -26,6 +26,7 @@ use Cms\Controllers\Admin\ToolsController;
 use Cms\Controllers\Admin\UserController;
 use Cms\Controllers\Admin\ImportController;
 use Cms\Controllers\Admin\MenuController as AdminMenuController;
+use Cms\Controllers\Admin\ColumnController;
 use Cms\Controllers\Admin\GalleryController;
 use Cms\Controllers\Admin\FormController as AdminFormController;
 use Cms\Controllers\Api\ExportController;
@@ -393,6 +394,13 @@ $router->addRoute('POST', '/admin/two-step/remove', [TwoStepController::class, '
 $router->addRoute('GET',  '/admin/confirm',         [TwoStepController::class, 'confirm']);
 $router->addRoute('POST', '/admin/confirm',         [TwoStepController::class, 'confirm']);
 
+// An account's passkeys (migration 175): its own added, anyone's removed by an
+// administrator. Signing in with one is `?action=passkey` at the sign-in address.
+use Cms\Controllers\Admin\PasskeyController;
+$router->addRoute('POST', '/admin/passkeys/options',                     [PasskeyController::class, 'options']);
+$router->addRoute('POST', '/admin/passkeys',                             [PasskeyController::class, 'add']);
+$router->addRoute('POST', '/admin/users/{id:\d+}/passkeys/{pid:\d+}/remove', [PasskeyController::class, 'remove']);
+
 // -----------------------------------------------------------------------
 // Admin — pages (static, hierarchical — separate from the Content Type system)
 // -----------------------------------------------------------------------
@@ -554,6 +562,9 @@ $router->addRoute('POST', '/admin/appearance/menus/create',           [AdminMenu
 $router->addRoute('GET',  '/admin/appearance/menus/{id:\d+}/edit',    [AdminMenuController::class, 'showEdit']);
 $router->addRoute('POST', '/admin/appearance/menus/{id:\d+}/edit',    [AdminMenuController::class, 'handleUpdate']);
 $router->addRoute('POST', '/admin/appearance/menus/{id:\d+}/delete',  [AdminMenuController::class, 'handleDelete']);
+// THE ADMIN'S OWN COLUMN, as the site's administrator arranges it (`Ui\ColumnArrangement`).
+$router->addRoute('GET',  '/admin/appearance/admin-menu',             [ColumnController::class, 'index']);
+$router->addRoute('POST', '/admin/appearance/admin-menu',             [ColumnController::class, 'save']);
 
 // -----------------------------------------------------------------------
 // Admin — Users: create + delete (list + edit already exist below)

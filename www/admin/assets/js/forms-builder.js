@@ -455,9 +455,12 @@
                 // WHAT THE VISITOR WILL SEE depends on a SITE setting, not on
                 // this field — so the preview says which one is in force
                 // rather than drawing a question that may not be the one asked.
+                // NONE CHOSEN, it asks nothing, and says where that is set.
                 node = el('div', 'cfield__captcha');
-                node.textContent = 'A challenge the visitor answers. Which one is '
-                                 + 'set in Settings → General.';
+                node.textContent = root.getAttribute('data-captcha') === 'none'
+                    ? 'Asks nothing: Settings → General → Spam protection has None.'
+                    : 'A challenge the visitor answers. Which one is set in '
+                      + 'Settings → General → Spam protection.';
                 break;
 
             case 'embed':

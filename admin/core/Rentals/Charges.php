@@ -77,7 +77,7 @@ final class Charges
                 // back, a closed day free where Settings → Rentals says so.
                 $backOn = self::dayOf($u['back_at'] ?? null);
                 if ($late !== null && $backOn !== null && $backOn > (string) $line['return_on']) {
-                    $lateDays = Pricing::days((string) $line['return_on'], $backOn, $closed);
+                    $lateDays = Pricing::daysBetween((string) $line['return_on'], $backOn, $closed);
                     $rows[]   = ['kind' => 'late', 'charge' => true, 'amount' => $lateDays * $late,
                         'reason' => $name . ': ' . $lateDays . ' day' . ($lateDays === 1 ? '' : 's') . ' late, back ' . Basket::dayWords($backOn)
                             . ', at ' . Money::format($late) . ' a day'];

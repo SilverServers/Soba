@@ -82,7 +82,7 @@ final class Signing
                 'Signed by'   => $name,
                 'Signed on'   => $when,
                 'IP address'  => $ip !== '' ? $ip : 'Not known',
-                'Signed at'   => $where === 'counter' ? 'The counter, with staff' : 'The checkout of ' . ($site !== '' ? $site : 'the website'),
+                'Signed at'   => $where === 'counter' ? 'The counter' : 'The checkout of ' . ($site !== '' ? $site : 'the website'),
             ])
             ->rule();
         // A RENTAL'S PARTIES, at the head of its agreement: the business, from
@@ -162,7 +162,7 @@ final class Signing
             $renter[$detail['label']] = $detail['value'];
         }
 
-        return array_filter(['The business' => $business, 'The renter' => $renter], static fn (array $lines): bool => $lines !== []);
+        return array_filter(['The owner' => $business, 'The renter' => $renter], static fn (array $lines): bool => $lines !== []);
     }
 
     /**

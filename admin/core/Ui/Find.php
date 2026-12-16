@@ -77,7 +77,8 @@ final class Find
     {
         $out  = [];
         $seen = [];
-        foreach ((array) (AdminMenu::sidebarSpec('/admin/find')['nav'] ?? []) as $section) {
+        // A ROW THE COLUMN'S ARRANGEMENT HIDES IS STILL FOUND (`ColumnArrangement`).
+        foreach ((array) (AdminMenu::sidebarSpec('/admin/find', true)['nav'] ?? []) as $section) {
             $group = (string) ($section['label'] ?? '');
             foreach ((array) ($section['items'] ?? []) as $item) {
                 $label = (string) ($item['full'] ?? $item['label'] ?? '');

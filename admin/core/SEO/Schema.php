@@ -216,7 +216,8 @@ class Schema
             }
             // AN ITEM RENTED BY THE DAY offers its rates, each a price for a
             // number of days, leased out (`Rentals\Item::offers()`).
-            $rental = isset($entry['id'], $entry['post_type']) && (string) ($entry['status'] ?? '') === 'published'
+            $rental = isset($entry['id'], $entry['post_type'])
+                && in_array((string) ($entry['status'] ?? ''), ['published', \Cms\Models\Post::UNLISTED], true)
                 ? \Cms\Rentals\Item::fromPost($entry, $meta !== [] ? $meta : null) : null;
             if ($rental !== null && ($rentalOffers = \Cms\Rentals\Item::offers($rental, $url)) !== []) {
                 $schema['offers'] = $rentalOffers;

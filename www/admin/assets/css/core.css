@@ -412,8 +412,15 @@ body {
    The vertical padding goes to zero and --control-h does the work: an <input>
    and a <select> centre their single line of text inside their own box, so a
    declared height is the whole specification. A textarea does not — it is a
-   block of lines — so it keeps the padding above and is excluded here. */
-.input,
+   block of lines — so it keeps the padding above and is excluded here.
+
+   EXCLUDED BY WHAT IT IS, NOT BY ITS CLASS. The exclusion once rested on the
+   `.textarea` class alone, so a `<textarea class="input">` (an order's note, a
+   booking's note and message, Email wording, payment instructions, backup
+   codes) took the zero padding and drew its first line against the top
+   border. `:where()` keeps the rule at one class's weight, so a later
+   `.input--sm` still sets its own padding. */
+.input:not(:where(textarea)),
 .select {
   min-height: var(--control-h);
   padding-top: 0;
@@ -446,11 +453,15 @@ body {
   padding-right: 30px;
 }
 
-.textarea {
+/* A textarea is a block of lines whichever class it carries: the lines are
+   spaced at the body's rhythm and it grows downward only. The 80px floor is
+   the `.textarea` class's; a box that asks for a number of rows gets them. */
+.textarea,
+.input:where(textarea) {
   resize: vertical;
-  min-height: 80px;
   line-height: var(--lh);
 }
+.textarea { min-height: 80px; }
 
 /* A FILE TO CHOOSE is the browser's own control: with no script it alone says
    which file is attached, and the keyboard reaches it. Its button is drawn as

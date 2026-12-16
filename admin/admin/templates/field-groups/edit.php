@@ -425,6 +425,21 @@ $renderRow = static function (
                             <input class="input" type="number" name="<?= h($s) ?>[max]"
                                    value="<?= h((string) ($settings['max'] ?? '')) ?>">
                         </div>
+                        <div class="field">
+                            <label class="label">Decimal places</label>
+                            <input class="input" type="number" min="0" max="6" step="1" name="<?= h($s) ?>[decimals]"
+                                   value="<?= h((string) ($settings['decimals'] ?? '')) ?>" placeholder="0">
+                        </div>
+                        <div class="field">
+                            <label class="label">Shown before it</label>
+                            <input class="input" type="text" maxlength="8" name="<?= h($s) ?>[prefix]"
+                                   value="<?= h((string) ($settings['prefix'] ?? '')) ?>" placeholder="$" autocomplete="off">
+                        </div>
+                        <div class="field">
+                            <label class="label">Shown after it</label>
+                            <input class="input" type="text" maxlength="8" name="<?= h($s) ?>[suffix]"
+                                   value="<?= h((string) ($settings['suffix'] ?? '')) ?>" placeholder="kg" autocomplete="off">
+                        </div>
                     </div>
                 </div>
 
@@ -483,7 +498,7 @@ $renderRow = static function (
                         <input type="checkbox" name="<?= h($s) ?>[gallery_lightbox]" value="1"<?= !empty($settings['lightbox']) ? ' checked' : '' ?>>
                         <span>Open pictures full size on click</span>
                     </label>
-                    <p class="form-help">As a gallery on the Galleries screen is drawn. Staff add pictures many at once, drag them into order and give each a caption.</p>
+                    <p class="form-help">As a gallery on the Galleries screen is drawn. Pictures are added many at once, dragged into order and each given a caption.</p>
                 </div>
 
                 <div class="fields__settings" data-for="relationship"
@@ -770,6 +785,11 @@ $renderSubRow = static function (
                     <label class="label">Shown before it</label>
                     <input class="input" type="text" maxlength="8" name="<?= h($s) ?>[prefix]"
                            value="<?= h((string) ($sub['settings']['prefix'] ?? '')) ?>" placeholder="$" autocomplete="off">
+                </div>
+                <div class="field">
+                    <label class="label">Shown after it</label>
+                    <input class="input" type="text" maxlength="8" name="<?= h($s) ?>[suffix]"
+                           value="<?= h((string) ($sub['settings']['suffix'] ?? '')) ?>" placeholder="kg" autocomplete="off">
                 </div>
             </div>
         </div>
@@ -1075,7 +1095,7 @@ $renderSubRow = static function (
                                 <?php endforeach; ?>
                             </div>
                             <p class="form-help">
-                                And asked of the renter at the checkout, once for a rental of any of the types ticked here, and when staff add a rental: text, a number, a choice or a tick box.
+                                And asked of the renter at the checkout, once for a rental of any of the types ticked here, and when a rental is added in the admin: text, a number, a choice or a tick box.
                             </p>
                         <?php endif; ?>
                     </div>

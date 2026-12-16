@@ -41,7 +41,7 @@ ob_start();
                 <div class="field">
                     <label class="label" for="close-reason">Reason</label>
                     <input class="input" type="text" id="close-reason" name="reason" maxlength="255" autocomplete="off" placeholder="Smoke">
-                    <p class="form-help">Only staff see it, beside the times it closes.</p>
+                    <p class="form-help">Only the admin shows it, beside the times it closes.</p>
                 </div>
                 <?php if ($affected !== []): ?>
                     <?= $affectedList($affected, true) ?>

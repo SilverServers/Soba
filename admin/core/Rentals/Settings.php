@@ -22,9 +22,11 @@ use Cms\Models\Option;
  *   hold_minutes   how long a paid-online basket's units are held while the
  *                  renter pays on Stripe's page. 35, the least: Stripe's page
  *                  lasts 30 minutes, and a card is never paid after its hold.
- *   hold_days      the longest a deposit is held on a card. A rental longer
- *                  than this has its deposit charged at pickup and refunded at
- *                  check-in. 6, under the 7 days a hold the renter approved lasts.
+ *   hold_days      the longest a deposit is held on a card, in days from the
+ *                  pickup day to the return day (`Pricing::daysBetween()`): a
+ *                  rental whose return day is further from its pickup has its
+ *                  deposit charged at pickup and refunded at check-in. 6, under
+ *                  the 7 days a hold the renter approved lasts.
  *   deposit_cap    the most a rental's deposits come to, in minor units; 0 is
  *                  no cap, the deposits adding up. No cap.
  *   reserve_deposit how a reservation's deposit is taken: in person, or held
@@ -33,7 +35,8 @@ use Cms\Models\Option;
  *   delivery_terms the site's delivery terms, in its own words, shown beside
  *                  the delivery choice at the checkout. A quoted fee is taken
  *                  in person and recorded on the rental. None.
- *   most_days      the longest span online. 365.
+ *   most_days      the longest span online, its pickup and return days both
+ *                  counted (`Pricing::days()`). 365.
  *   manager        what a Shop manager may do at the counter besides an
  *                  administrator (`MANAGER`): every step but keeping a deposit
  *                  for damage.

@@ -303,10 +303,14 @@ final class Translation
         return [Language::own() => $url($original), Language::second() => $url($translation)];
     }
 
-    /** On the site: published, its date come and its unpublish date not gone (`Post::onSite()`; a page has no Sample). */
+    /**
+     * At its address for anyone: published, or an entry's Unlisted, its date
+     * come and its unpublish date not gone (`Post::reachable()`; a page has no
+     * Sample and no Unlisted).
+     */
     private static function onSite(array $row): bool
     {
-        return Post::onSite($row);
+        return Post::reachable($row);
     }
 
     /** The original's slug in `$lang`, or the next free one there. */

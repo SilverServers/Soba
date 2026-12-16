@@ -324,12 +324,16 @@ ob_start();
                     // A COURSE AUTHOR DOES NOT SET WHAT A COURSE SELLS FOR: its
                     // price and sale are an administrator's (`Product::PRICE_KEYS`),
                     // not drawn here, kept as stored on a save, and said instead.
+                    // Its options only where it has an Options card at all: one
+                    // with options from before (`Variation::cardFor()`).
                     $priceSaid = null;
                     if ($courseAuthor && in_array('product', $archetypes, true)) {
                         $shownFields = array_filter($shownFields, static fn (array $f): bool => !in_array((string) ($f['key'] ?? ''), \Cms\Commerce\Product::PRICE_KEYS, true));
                         $priceCents  = \Cms\Commerce\Money::parse((string) ($meta[\Cms\Commerce\Product::PRICE] ?? ''));
                         $priceSaid   = ($priceCents === null ? 'This course has no price' : 'This course sells for ' . \Cms\Commerce\Money::format($priceCents))
-                            . '. Its price, its sale and its options are set by an administrator.';
+                            . (\Cms\Commerce\Variation::cardFor((string) $contentType['key'], $id)
+                                ? '. Its price, its sale and its options are set by an administrator.'
+                                : '. Its price and its sale are set by an administrator.');
                     }
                     foreach ($shownFields as $field) {
                         $heading = (string) ($field['_group_title'] ?? ($labelSingle . ' details'));
@@ -544,7 +548,11 @@ ob_start();
                             <p class="form-help" data-price-said><?= h($priceSaid) ?></p>
                         </div>
                     <?php endif; ?>
-                    <?php if (in_array('product', $archetypes, true) && !$sellsOriginal && !$courseAuthor): ?>
+                    <?php // SOLD AS ONE THING, a course or a type that names `options` in
+                          // `'without'`, it has no Options card, unless this entry
+                          // has options already (`Variation::cardFor()`). ?>
+                    <?php if (in_array('product', $archetypes, true) && !$sellsOriginal && !$courseAuthor
+                        && \Cms\Commerce\Variation::cardFor((string) $contentType['key'], $isNew ? 0 : (int) $id)): ?>
                         <?php // AFTER A REFUSED SAVE, THE ROWS AS TYPED — see
                               // `Variation::fromPost()`. Otherwise the stored ones. ?>
                         <?php $variants = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['variations_panel'])
@@ -712,8 +720,10 @@ ob_start();
                                     </option>
                                 <?php endforeach; ?>
                             </select>
-                            <?php // ALL FOUR, each as the public controller
-                                  // treats it. Published: reachable. Private:
+                            <?php // EACH, as the public controller treats
+                                  // it. Published: reachable. Unlisted:
+                                  // reachable, and listed nowhere (`Post::live()`
+                                  // asks for `published` alone). Private:
                                   // PostController 404s it unless `Auth::check()`
                                   // passes, which is any signed-in account and not
                                   // "staff only". Password: the same controller
@@ -723,7 +733,9 @@ ob_start();
                                   // (`Post::siteStatus()`). Hidden and Private are
                                   // one state — see `Ui\Status` and migration 043. ?>
                             <p class="form-help">
-                                Published is reachable by anyone. Private makes the address
+                                Published is reachable by anyone. Unlisted is read by anyone
+                                with its address but listed nowhere, and search engines are
+                                asked to leave it out. Private makes the address
                                 404 for everyone except a signed-in account, so you can
                                 read it back before it goes out. Password asks any visitor
                                 for the password below. Members opens it to members signed
@@ -764,6 +776,27 @@ ob_start();
                                     <option value="<?= (int) $membersFor['id'] ?>"<?= $membersCourse === $membersFor['id'] ? ' selected' : '' ?>>Members of <?= h($membersFor['title']) ?></option>
                                 <?php endforeach; ?>
                             </select>
+                        </div>
+
+                        <?php // UNLISTED: its address, to copy and give
+                              // (`Post::UNLISTED`). Revealed by entry-form.js
+                              // for that status alone, as the password box is;
+                              // the box has no name, so it never posts. ?>
+                        <div class="field" data-unlisted-field<?= $status === \Cms\Models\Post::UNLISTED ? '' : ' hidden' ?>>
+                            <?php if ($viewUrl !== null): ?>
+                                <label class="label" for="f-unlisted-address">Address</label>
+                                <div class="input-row">
+                                    <input class="input input--mono" type="text" id="f-unlisted-address" value="<?= h($viewUrl) ?>"
+                                           readonly spellcheck="false"<?= $status === \Cms\Models\Post::UNLISTED ? '' : ' disabled' ?>>
+                                    <button type="button" class="btn btn--sm" data-copy="#f-unlisted-address">Copy</button>
+                                </div>
+                                <p class="form-help">Anyone with it can read this, signed in or not, for as long as it is Unlisted.</p>
+                            <?php else: ?>
+                                <span class="label">Address</span>
+                                <p class="form-help"><?= $hasPages
+                                    ? 'Given here once it is saved.'
+                                    : 'This type has no pages, so its entries have no address to give.' ?></p>
+                            <?php endif; ?>
                         </div>
 
                         <?php // ── WHEN IT GOES OUT ─────────────────────────────

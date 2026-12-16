@@ -44,6 +44,15 @@ use Cms\Helpers\Url;
  * settings page, one of the CMS's screens or an address, and for an
  * administrator the CMS's own groups beneath (`arrangedSections()`).
  *
+ * ── OR ITS ADMINISTRATOR ARRANGES IT ON A SCREEN ────────────────────────────
+ * Appearance → Admin menu keeps an arrangement in the database
+ * (`ColumnArrangement`): the CMS's own column as a list of its rows and
+ * groups, each row shown or hidden, labelled and placed, each group renamed,
+ * moved or taken away, for everyone or for one role (`arrangedColumn()`).
+ * Every row is one of `catalogue()`'s, the column for no one in particular,
+ * each with the door its screen keeps, so a role still sees only the rows it
+ * may open. The file above is in charge where a site has one.
+ *
  * ── SO THE TOP BAR CARRIES NO DESTINATIONS ──────────────────────────────────
  * `navItems()` returns `[]`. With every destination in the column, pillars in
  * the bar would be a second navigation naming the same places — and two
@@ -105,6 +114,8 @@ final class AdminMenu
         'field-groups'              => ['Field groups', 'field-groups', 'under'],
         'taxonomies'                => ['Taxonomies', 'taxonomies', 'taxonomies'],
         'appearance/menus'          => ['Menus', 'menus', 'under'],
+        // THE COLUMN ITSELF, as the site's administrator arranges it (`ColumnArrangement`).
+        'appearance/admin-menu'     => ['Admin menu', 'admin-menu', 'exact'],
         'tools/import-export'       => ['Import and export', 'import-export', 'exact'],
         'tools/redirects'           => ['Redirects', 'redirects', 'exact'],
         'tools/static-copy'         => ['Static copy', 'static-copy', 'exact'],
@@ -223,7 +234,11 @@ final class AdminMenu
         // ASK THE REGISTRY, never the model. A type
         // registered in code and a type created in the admin are equally real
         // to the router, so both belong here.
-        foreach (Registry::all() as $contentType) {
+        foreach (Registry::all() as $key => $contentType) {
+            // AS THE COLUMN'S ARRANGEMENT OFFERS IT (`ColumnArrangement`): every type unless it is left out.
+            if (!ColumnArrangement::offersNew(Auth::role(), (string) $key)) {
+                continue;
+            }
             $new[] = [
                 'label' => (string) $contentType['label_single'],
                 'href'  => Url::admin(trim((string) $contentType['admin_slug'], '/') . '/new'),
@@ -233,7 +248,7 @@ final class AdminMenu
 
         // Pages are not a Content Type, so they are named explicitly — the same
         // exception the dashboard's card grid makes, for the same reason.
-        if (Auth::hasRole('editor') && Modules::enabled('pages')) {
+        if (Auth::hasRole('editor') && Modules::enabled('pages') && ColumnArrangement::offersNew(Auth::role(), ColumnArrangement::PAGE)) {
             $new[] = ['label' => 'Page', 'href' => Url::admin('pages/new'), 'icon' => 'pages'];
         }
 
@@ -246,10 +261,22 @@ final class AdminMenu
      * Path-independent by design: the column does not change shape as you move
      * through the admin, so a destination is always in the place you last saw
      * it. Only the ACTIVE state and the collapse state differ between renders.
+     *
+     * The site's file first (`Site\Column`), then the arrangement kept for the
+     * account's role or for everyone (`ColumnArrangement`), else the CMS's
+     * own. `$hidden` keeps the rows an arrangement hides, for Find, which
+     * still finds a screen whose row is hidden.
      */
-    public static function sidebarSpec(?string $here = null): array
+    public static function sidebarSpec(?string $here = null, bool $hidden = false): array
     {
-        $here = $here ?? self::here();
+        $here        = $here ?? self::here();
+        $arrangement = ColumnArrangement::forRole(Auth::role());
+        if ($arrangement !== null) {
+            $catalogue = self::catalogue();
+
+            return Sidebar::spec(self::openWhereLit(self::arrangedColumn($here, ColumnArrangement::merged($arrangement, $catalogue),
+                $catalogue, Auth::role(), (int) (Auth::user()['id'] ?? 0), $hidden)));
+        }
         if (Auth::isCourseAuthor()) {
             return Sidebar::spec(self::openWhereLit(self::courseAuthorSections($here)));
         }
@@ -267,51 +294,66 @@ final class AdminMenu
      */
     public static function admits(string $screen): bool
     {
+        return self::admitsAs(Auth::role(), $screen, (int) (Auth::user()['id'] ?? 0));
+    }
+
+    /**
+     * Would this screen let in an account of `$role`, the account `$userId`
+     * where its door asks who (a course's credits)? The doors `admits()`
+     * keeps, for any role: the admin menu editor's preview asks it of each.
+     */
+    public static function admitsAs(?string $role, string $screen, int $userId = 0): bool
+    {
+        if ($role === null) {
+            return false;
+        }
         // A COURSE AUTHOR'S OWN SALES, and none of the CMS's other screens (`Auth\CourseAuthorDoor`).
-        if (Auth::isCourseAuthor()) {
+        if ($role === 'course_author') {
             return $screen === 'sales';
         }
+        $has = static fn (string $least): bool => Auth::roleAllows($role, $least);
 
         return match ($screen) {
             // `PageController` is `requireRole('editor')` on every action.
-            'pages'                                    => Auth::hasRole('editor') && Modules::enabled('pages'),
-            'media'                                    => Auth::check(),
+            'pages'                                    => $has('editor') && Modules::enabled('pages'),
+            'media'                                    => true,
             // `GalleryController` and `PicturePlaceController` are the
             // administrators'; Picture places only once the site lists one.
-            'galleries'                                => Auth::hasRole('admin'),
-            'picture-places'                           => Auth::hasRole('admin') && \Cms\Helpers\Places::all('picture') !== [],
+            'galleries'                                => $has('admin'),
+            'picture-places'                           => $has('admin') && \Cms\Helpers\Places::all('picture') !== [],
             // A switched-off module shows nowhere (`Helpers\Modules`).
-            'forms', 'forms/submissions', 'forms/spam' => Auth::check() && Modules::enabled('forms'),
+            'forms', 'forms/submissions', 'forms/spam' => Modules::enabled('forms'),
             // ── THE SHOP, ONLY WHEN THERE IS ONE, AND ONLY FOR WHOEVER RUNS
             // IT (`commerceSection()`).
             'orders', 'customers', 'reports', 'coupons', 'stock'
-                                                       => self::hasProducts() && Modules::enabled('commerce') && Auth::hasRole('shop_manager'),
+                                                       => self::hasProducts() && Modules::enabled('commerce') && $has('shop_manager'),
             // MEMBERS, once the site has any or anyone can make an account,
             // for whoever sees the customers (`Controllers\Admin\MemberController::ROLE`).
-            'members'                                  => \Cms\Members\Member::inUse() && Auth::hasRole('shop_manager'),
+            'members'                                  => \Cms\Members\Member::inUse() && $has('shop_manager'),
             // BOOKINGS, once a type is Bookable, for whoever runs the shop
             // (`Controllers\Admin\BookingScheduleController::ROLE`).
             'bookings/calendar', 'bookings', 'bookings/schedule'
-                                                       => \Cms\Bookings\Offering::types() !== [] && Auth::hasRole('shop_manager'),
+                                                       => \Cms\Bookings\Offering::types() !== [] && $has('shop_manager'),
             // RENTALS AND THE DOCUMENTS THEY ARE SIGNED WITH, once a type is
             // Rentable, for whoever runs the shop (`Controllers\Admin\RentalController::ROLE`).
             'rentals', 'rentals/calendar', 'rentals/sheet', 'rentals/documents'
-                                                       => \Cms\Rentals\Item::types() !== [] && Auth::hasRole('shop_manager'),
+                                                       => \Cms\Rentals\Item::types() !== [] && $has('shop_manager'),
             // A SCREEN GRANTED BELOW ADMINISTRATOR (`Auth::can()`).
-            'appearance/menus'                         => Modules::enabled('menus') && Auth::can('menus'),
-            'tools/redirects'                          => Auth::can('redirects'),
-            'settings/business'                        => Auth::can('business'),
-            'settings/words'                           => Auth::can('words'),
-            'settings/commerce', 'settings/api'        => self::hasProducts() && Modules::enabled('commerce') && Auth::hasRole('admin'),
+            'appearance/menus'                         => Modules::enabled('menus') && Auth::roleCan($role, 'menus'),
+            'appearance/admin-menu'                    => Auth::roleCan($role, 'admin_menu'),
+            'tools/redirects'                          => Auth::roleCan($role, 'redirects'),
+            'settings/business'                        => Auth::roleCan($role, 'business'),
+            'settings/words'                           => Auth::roleCan($role, 'words'),
+            'settings/commerce', 'settings/api'        => self::hasProducts() && Modules::enabled('commerce') && $has('admin'),
             // HOW BOOKINGS WORK, once a type is Bookable (`BookingSettingsController::ROLE`).
-            'settings/bookings'                        => \Cms\Bookings\Offering::types() !== [] && Auth::hasRole('admin'),
+            'settings/bookings'                        => \Cms\Bookings\Offering::types() !== [] && $has('admin'),
             // HOW RENTALS WORK, once a type is Rentable (`RentalSettingsController::ROLE`).
-            'settings/rentals'                         => \Cms\Rentals\Item::types() !== [] && Auth::hasRole('admin'),
+            'settings/rentals'                         => \Cms\Rentals\Item::types() !== [] && $has('admin'),
             // EVERYONE'S, an administrator's once a type is a course; anyone
             // credited on a course reads their own (`SalesController`).
-            'sales'                                    => (Auth::hasRole('admin') && \Cms\Content\Courses::courseTypes() !== [])
-                                                          || (Auth::check() && \Cms\Content\Credits::coursesOf((int) Auth::user()['id']) !== []),
-            default                                    => isset(self::SCREENS[$screen]) && Auth::hasRole('admin'),
+            'sales'                                    => ($has('admin') && \Cms\Content\Courses::courseTypes() !== [])
+                                                          || ($userId > 0 && \Cms\Content\Credits::coursesOf($userId) !== []),
+            default                                    => isset(self::SCREENS[$screen]) && $has('admin'),
         };
     }
 
@@ -575,12 +617,10 @@ final class AdminMenu
         if ($isAdmin) {
             $sections[] = self::structureSection($here);
         }
-        // Appearance holds Menus alone, so it goes with the menus module, for
-        // whoever may open it (`Auth::can()`: administrators, and a role
-        // config.php grants it).
-        if (Modules::enabled('menus') && Auth::can('menus')) {
-            $sections[] = self::appearanceSection($here);
-        }
+        // Appearance holds Menus and Admin menu, each for whoever may open it
+        // (`Auth::can()`: administrators, and a role config.php grants it),
+        // Menus only with the menus module.
+        $sections[] = self::appearanceSection($here);
         // Tools sits between the two in every column that has it: the CMS's
         // own rows are the administrators', but a site's tool is shown to the
         // roles its row names, so an editor's column can hold the group too.
@@ -945,9 +985,9 @@ final class AdminMenu
 
     private static function appearanceSection(string $here): array
     {
-        return Sidebar::group('appearance', 'Appearance', 'group-appearance', Url::admin('appearance/menus'), [
-            self::row('appearance/menus', $here),
-        ], self::under($here, '/admin/appearance'));
+        $rows = array_values(array_filter([self::screen('appearance/menus', $here), self::screen('appearance/admin-menu', $here)]));
+
+        return Sidebar::group('appearance', 'Appearance', 'group-appearance', (string) ($rows[0]['href'] ?? ''), $rows, self::under($here, '/admin/appearance'));
     }
 
     private static function toolsSection(string $here, bool $isAdmin): array
@@ -1054,6 +1094,329 @@ final class AdminMenu
             // File change detection (`Security\FileCheck`).
             self::row('security/files', $here),
         ], self::under($here, '/admin/security'));
+    }
+
+    // ----------------------------------------------------------------
+    // The column as the site's administrator arranges it
+    // ----------------------------------------------------------------
+
+    /**
+     * THE CMS'S OWN COLUMN FOR NO ONE IN PARTICULAR: every row any role may
+     * open on this site, in the CMS's order, each with its id, its words,
+     * mark and address, how it lights (`lit()`) and the door its screen keeps
+     * (`opensAs()`); the lead rows, then each group with the addresses it is
+     * home to. What `ownSections()` draws for an account is these rows,
+     * those its door lets in, under the same groups: an arrangement of them
+     * left as it is draws the same column (`ColumnArrangement`).
+     *
+     * @return array{lead: list<array<string, mixed>>, groups: list<array{id: string, label: string, icon: string, home: list<string>, rows: list<array<string, mixed>>}>}
+     */
+    public static function catalogue(): array
+    {
+        $row = static fn (string $id, string $label, string $icon, string $href, ?string $path, string $match, array $door,
+                          bool $child = false, ?string $full = null, array $also = []): array
+            => ['id' => $id, 'label' => $label, 'icon' => $icon, 'href' => $href, 'path' => $path, 'match' => $match,
+                'door' => $door, 'child' => $child, 'full' => $full ?? $label, 'also' => $also];
+        $screen = static function (string $key, ?array $door = null) use ($row): array {
+            [$label, $icon, $match] = self::SCREENS[$key];
+
+            return $row('screen:' . $key, $label, $icon, Url::admin($key), '/admin/' . $key, $match, $door ?? ['screen' => $key]);
+        };
+
+        // ── THE LEAD ROWS, as `leadSection()` draws them.
+        $lead = [
+            $row('dashboard', 'Dashboard', 'dashboard', Url::admin(), '/admin', 'exact', ['always' => true]),
+            $row('own-sales', 'Your sales', 'sales', Url::admin('sales'), '/admin/sales', 'under', ['own-sales' => true]),
+        ];
+        foreach (\Cms\Site\Tools::all() as $tool) {
+            if ($tool['place'] === 'top') {
+                $lead[] = $row('tool:' . $tool['path'], (string) $tool['label'], $tool['icon'] !== '' ? (string) $tool['icon'] : 'tools',
+                    Url::admin('tools/' . $tool['path']), '/admin/tools/' . $tool['path'], 'under', ['role' => (string) $tool['role']]);
+            }
+        }
+        foreach (\Cms\Site\SettingsPages::all() as $settingsPage) {
+            if ($settingsPage['place'] === 'top') {
+                $lead[] = $row('site-settings:' . $settingsPage['key'], (string) $settingsPage['label'], $settingsPage['icon'] !== '' ? (string) $settingsPage['icon'] : 'settings',
+                    Url::admin('site-settings/' . $settingsPage['key']), '/admin/site-settings/' . $settingsPage['key'], 'under', ['role' => (string) $settingsPage['role']]);
+            }
+        }
+        if (Modules::enabled('assistant')) {
+            $lead[] = $row('assistant', 'Assistant', 'assistant', Url::admin('assistant'), '/admin/assistant', 'under', ['staff' => true]);
+        }
+        $lead[] = $screen('pages');
+
+        // ── A GROUP PER TOP-LEVEL TYPE, as `contentTypeSections()` draws them.
+        $groups   = [];
+        $types    = Registry::all();
+        $children = [];
+        foreach ($types as $key => $contentType) {
+            $parent = $contentType['nav_parent'] ?? null;
+            if ($parent !== null && $parent !== $key && isset($types[$parent])) {
+                $children[$parent][] = $key;
+            }
+        }
+        $courseParts = [];
+        foreach (\Cms\Content\Courses::courseTypes() as $courseKey) {
+            $module = \Cms\Content\Courses::moduleTypeOf($courseKey);
+            $lesson = $module !== null ? \Cms\Content\Courses::lessonTypeOf($module) : null;
+            foreach ([$module, $lesson] as $part) {
+                if ($part !== null && isset($types[$part])) {
+                    $courseParts[$courseKey][] = '/admin/' . trim((string) $types[$part]['admin_slug'], '/');
+                }
+            }
+        }
+        $terms = static fn (array $tax, bool $child = false, ?string $full = null): array => $row('terms:' . $tax['taxonomy_key'], (string) $tax['label'], 'terms',
+            Url::admin('taxonomies/' . $tax['admin_slug'] . '/terms'), '/admin/taxonomies/' . trim((string) $tax['admin_slug'], '/') . '/terms', 'under',
+            ['role' => 'editor'], $child, $full);
+        foreach ($types as $key => $contentType) {
+            $parent = $contentType['nav_parent'] ?? null;
+            if ($parent !== null && $parent !== $key && isset($types[$parent])) {
+                continue;
+            }
+            $slug  = trim((string) $contentType['admin_slug'], '/');
+            $rows  = [
+                $row('type:' . $key, 'All ' . $contentType['label'], 'all-entries', Url::admin($slug), '/admin/' . $slug, 'list',
+                    ['type' => (string) $key], false, null, $courseParts[$key] ?? []),
+                $row('new:' . $key, 'Add new', 'add-new', Url::admin($slug . '/new'), '/admin/' . $slug . '/new', 'exact', ['role' => 'author']),
+            ];
+            $inGroup = [];
+            foreach ([$key, ...($children[$key] ?? [])] as $member) {
+                foreach (array_keys(TaxonomyRegistry::getForContentType((string) $member)) as $taxKey) {
+                    $inGroup[$taxKey][] = $member;
+                }
+            }
+            $listed = [];
+            foreach ($inGroup as $taxKey => $members) {
+                $tax = TaxonomyRegistry::get((string) $taxKey);
+                if ($tax === null || ($members[0] !== $key && count($members) === 1)) {
+                    continue;
+                }
+                $listed[$taxKey] = true;
+                $rows[] = $terms($tax + ['taxonomy_key' => (string) $taxKey]);
+            }
+            foreach ($children[$key] ?? [] as $childKey) {
+                $child     = $types[$childKey];
+                $childSlug = trim((string) $child['admin_slug'], '/');
+                $rows[]    = $row('type:' . $childKey, (string) $child['label'], (string) $child['menu_icon'], Url::admin($childSlug),
+                    '/admin/' . $childSlug, 'under', ['type' => (string) $childKey], true, $contentType['label'] . ' · ' . $child['label']);
+                foreach (TaxonomyRegistry::getForContentType((string) $childKey) as $taxKey => $tax) {
+                    if (!isset($listed[$taxKey])) {
+                        $rows[] = $terms($tax + ['taxonomy_key' => (string) $taxKey], true, $child['label'] . ' · ' . $tax['label']);
+                    }
+                }
+            }
+            foreach ((array) ($contentType['nav_items'] ?? []) as $navItem) {
+                $role = $navItem['role'] ?? null;
+                if ($role !== null && (!is_string($role) || !isset(Auth::ROLE_LEVELS[$role]))) {
+                    continue;   // said in the log by `contentTypeSections()`
+                }
+                $navSlug = trim((string) ($navItem['slug'] ?? ''), '/');
+                $href    = !empty($navItem['url']) ? (string) $navItem['url'] : Url::admin($navSlug);
+                $rows[]  = $row('nav:' . $key . ':' . (!empty($navItem['url']) ? (string) $navItem['url'] : $navSlug) . ':' . (string) ($navItem['label'] ?? ''),
+                    (string) ($navItem['label'] ?? ''), (string) ($navItem['icon'] ?? 'settings'), $href,
+                    $navSlug !== '' && empty($navItem['url']) ? '/admin/' . $navSlug : null, 'under', ['role' => $role ?? 'author']);
+            }
+            $groups[] = ['id' => 'ct-' . $key, 'label' => (string) $contentType['label'], 'icon' => (string) $contentType['menu_icon'],
+                         'home' => ['/admin/' . $slug], 'rows' => $rows];
+        }
+
+        // ── THE CMS'S OWN GROUPS, as `cmsGroups()` draws them.
+        $group = static fn (string $id, string $label, string $icon, array $home, array $rows): array
+            => ['id' => $id, 'label' => $label, 'icon' => $icon, 'home' => $home, 'rows' => $rows];
+        $groups[] = $group('media', 'Files and media', 'group-media', ['/admin/media', '/admin/galleries', '/admin/picture-places'],
+            [$screen('media'), $screen('galleries'), $screen('picture-places')]);
+        $groups[] = $group('forms', 'Forms', 'group-forms', ['/admin/forms'],
+            [$screen('forms'), $screen('forms/submissions'), $screen('forms/spam')]);
+        $groups[] = $group('commerce', 'Shop', 'orders',
+            ['/admin/orders', '/admin/customers', '/admin/reports', '/admin/sales', '/admin/coupons', '/admin/stock'],
+            [$screen('orders'), $screen('customers'), $screen('reports'),
+             $screen('sales', ['all' => [['role' => 'admin'], ['screen' => 'sales']]]), $screen('coupons'), $screen('stock')]);
+        $groups[] = $group('members', 'Members', 'group-members', ['/admin/members'], [$screen('members')]);
+        $groups[] = $group('bookings', 'Bookings', 'group-bookings', ['/admin/bookings'],
+            [$screen('bookings/calendar'), $screen('bookings'), $screen('bookings/schedule')]);
+        $groups[] = $group('rentals', 'Rentals', 'group-rentals', ['/admin/rentals'],
+            [$screen('rentals'), $screen('rentals/calendar'), $screen('rentals/sheet'), $screen('rentals/documents')]);
+        $groups[] = $group('structure', 'Structure', 'group-structure', ['/admin/content-types', '/admin/field-groups', '/admin/taxonomies'],
+            [$screen('content-types'), $screen('field-groups'), $screen('taxonomies')]);
+        $groups[] = $group('appearance', 'Appearance', 'group-appearance', ['/admin/appearance'],
+            [$screen('appearance/menus'), $screen('appearance/admin-menu')]);
+        $tools = [];
+        foreach (['tools/import-export', 'tools/redirects', 'tools/static-copy', 'tools/broken-links', 'tools/backups', 'tools/system-health', 'tools/email-log'] as $key) {
+            $tools[] = $screen($key);
+        }
+        foreach (\Cms\Site\Tools::all() as $tool) {
+            if ($tool['place'] !== 'top') {
+                $tools[] = $row('tool:' . $tool['path'], (string) $tool['label'], $tool['icon'] !== '' ? (string) $tool['icon'] : 'tools',
+                    Url::admin('tools/' . $tool['path']), '/admin/tools/' . $tool['path'], 'under', ['role' => (string) $tool['role']]);
+            }
+        }
+        $groups[] = $group('tools', 'Tools', 'group-tools', ['/admin/tools'], $tools);
+        $settings = [];
+        $home     = ['/admin/settings', '/admin/users'];
+        foreach (['settings/general', 'settings/branding', 'settings/admin-themes', 'settings/business', 'settings/seo', 'settings/permalinks',
+                  'settings/words', 'settings/email', 'settings/commerce', 'settings/bookings', 'settings/rentals', 'settings/api', 'users'] as $key) {
+            $settings[] = $screen($key);
+        }
+        foreach (\Cms\Site\SettingsPages::all() as $settingsPage) {
+            if ($settingsPage['place'] === 'settings') {
+                $settings[] = $row('site-settings:' . $settingsPage['key'], (string) $settingsPage['label'], $settingsPage['icon'] !== '' ? (string) $settingsPage['icon'] : 'settings',
+                    Url::admin('site-settings/' . $settingsPage['key']), '/admin/site-settings/' . $settingsPage['key'], 'under', ['role' => (string) $settingsPage['role']]);
+                $home[] = '/admin/site-settings/' . $settingsPage['key'];
+            }
+        }
+        $groups[] = $group('settings', 'Settings', 'group-settings', $home, $settings);
+        $security = [];
+        foreach (['security', 'security/login-protection', 'security/two-step', 'security/passwordless', 'security/temporary-access',
+                  'security/activity', 'security/blocking', 'security/https', 'security/files'] as $key) {
+            $security[] = $screen($key);
+        }
+        $groups[] = $group('security', 'Security', 'group-security', ['/admin/security'], $security);
+
+        // ONLY WHAT SOME ROLE MAY OPEN: a row no one could see is no row of
+        // this site's (a switched-off module, a shop with nothing to sell).
+        $opens = static function (array $r): bool {
+            foreach (array_keys(Auth::ROLE_LEVELS) as $role) {
+                if (self::opensAs($role, $r['door'], $role === 'course_author' ? -1 : 0)) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+        $lead = array_values(array_filter($lead, $opens));
+        foreach ($groups as $i => $g) {
+            $groups[$i]['rows'] = array_values(array_filter($g['rows'], $opens));
+        }
+
+        return ['lead' => $lead, 'groups' => array_values(array_filter($groups, static fn (array $g): bool => $g['rows'] !== []))];
+    }
+
+    /**
+     * Would a row's door (`catalogue()`) let in an account of `$role`, the
+     * account `$userId` where it asks who? A course author's column holds only
+     * the way back, their own sales and the lists of their courses
+     * (`Auth\CourseAuthorDoor`); `$userId` -1 stands for one credited on a
+     * course, as a preview asks.
+     *
+     * @param array<string, mixed> $door
+     */
+    public static function opensAs(?string $role, array $door, int $userId = 0): bool
+    {
+        if ($role === null) {
+            return false;
+        }
+        if (isset($door['all'])) {
+            foreach ((array) $door['all'] as $part) {
+                if (!self::opensAs($role, (array) $part, $userId)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+        if ($role === 'course_author') {
+            return isset($door['always']) || isset($door['own-sales'])
+                || (isset($door['type']) && in_array($door['type'], \Cms\Content\Courses::courseTypes(), true));
+        }
+
+        return match (true) {
+            isset($door['always']), isset($door['staff']) => true,
+            isset($door['own-sales']) => !Auth::roleAllows($role, 'admin') && ($userId === -1 || self::admitsAs($role, 'sales', $userId)),
+            isset($door['type'])      => Auth::roleAllows($role, 'author'),
+            isset($door['screen'])    => self::admitsAs($role, (string) $door['screen'], $userId),
+            isset($door['role'])      => Auth::roleAllows($role, (string) $door['role']),
+            default                   => false,
+        };
+    }
+
+    /**
+     * THE COLUMN AN ARRANGEMENT DRAWS for an account of `$role`: its rows in
+     * its order, each the account's door lets in (`opensAs()`) and not hidden
+     * unless `$hidden`; a row at the top level among rows with no heading, the
+     * first run of them the lead; a heading a group that opens, with the rows
+     * under it, its mark the CMS's for one of its own groups and its first
+     * row's for one the site added, and gone when it holds nothing the
+     * account may open. A row is drawn as a child, indented, only in its own
+     * group.
+     *
+     * @param list<array<string, mixed>> $items  `ColumnArrangement::merged()`
+     * @param array{lead: list<array<string, mixed>>, groups: list<array<string, mixed>>} $catalogue
+     * @return list<array<string, mixed>>
+     */
+    private static function arrangedColumn(string $here, array $items, array $catalogue, ?string $role, int $userId, bool $hidden): array
+    {
+        $defs   = [];
+        $groups = [];
+        foreach ($catalogue['lead'] as $r) {
+            $defs[(string) $r['id']] = $r + ['group' => null];
+        }
+        foreach ($catalogue['groups'] as $g) {
+            $groups[(string) $g['id']] = $g;
+            foreach ($g['rows'] as $r) {
+                $defs[(string) $r['id']] = $r + ['group' => (string) $g['id']];
+            }
+        }
+
+        $sections = [];
+        $run      = [];
+        $runs     = 0;
+        $open     = null;   // the group being filled: [id, label, icon, home, rows]
+        $flushRun = static function () use (&$sections, &$run, &$runs): void {
+            if ($run !== []) {
+                $sections[] = $runs === 0 ? Sidebar::lead($run) : Sidebar::section('top-' . $runs, '', $run);
+                $runs++;
+                $run = [];
+            }
+        };
+        $flushGroup = static function () use (&$sections, &$open, $here): void {
+            if ($open !== null && $open['rows'] !== []) {
+                $lit = false;
+                foreach ($open['rows'] as $link) {
+                    $lit = $lit || !empty($link['active']);
+                }
+                foreach ($open['home'] as $base) {
+                    $lit = $lit || self::under($here, (string) $base);
+                }
+                $sections[] = Sidebar::group((string) $open['id'], (string) $open['label'],
+                    $open['icon'] ?? (string) $open['rows'][0]['icon'], (string) $open['rows'][0]['href'], $open['rows'], $lit);
+            }
+            $open = null;
+        };
+
+        foreach ($items as $item) {
+            if (isset($item['heading'])) {
+                $flushRun();
+                $flushGroup();
+                $id   = (string) $item['heading'];
+                $open = ['id' => $id, 'label' => $item['label'] ?? $groups[$id]['label'] ?? $item['name'] ?? $id,
+                         'icon' => isset($groups[$id]) ? (string) $groups[$id]['icon'] : null, 'home' => $groups[$id]['home'] ?? [], 'rows' => []];
+                continue;
+            }
+            $def = $defs[(string) ($item['row'] ?? '')] ?? null;
+            if ($def === null || (!empty($item['hidden']) && !$hidden) || !self::opensAs($role, (array) $def['door'], $userId)) {
+                continue;
+            }
+            $inGroup = (int) ($item['depth'] ?? 0) === 1 && $open !== null;
+            $label   = $item['label'] ?? null;
+            $child   = $inGroup && $def['child'] && $def['group'] === $open['id'];
+            $lit     = match ($def['match']) {
+                'list'  => (self::under($here, (string) $def['path']) && $here !== $def['path'] . '/new')
+                           || ($role === 'course_author' && array_filter((array) $def['also'], static fn (string $p): bool => self::under($here, $p)) !== []),
+                default => self::lit((string) $def['match'], $def['path'], $here) > 0,
+            };
+            $link = Sidebar::link($label ?? (string) $def['label'], (string) $def['href'], $lit, (string) $def['icon'], null, $child,
+                $label !== null ? $label : (string) $def['full']);
+            if ($inGroup) {
+                $open['rows'][] = $link;
+            } else {
+                $flushGroup();
+                $run[] = $link;
+            }
+        }
+        $flushRun();
+        $flushGroup();
+
+        return $sections;
     }
 
     // ----------------------------------------------------------------

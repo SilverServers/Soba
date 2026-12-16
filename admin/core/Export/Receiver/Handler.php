@@ -106,7 +106,7 @@ final class Handler
             return;
         }
         $answer = ['token' => Guard::token()];
-        if (self::has($form, 'captcha')) {
+        if (self::asks($form)) {
             [$nonce, $question] = Captcha::challenge();
             $answer['captcha'] = ['question' => $question, 'nonce' => $nonce];
         }
@@ -142,7 +142,7 @@ final class Handler
 
         // BEFORE ANY FIELD IS READ, as on the site: a bot learns nothing
         // about the fields from a failed question.
-        if (self::has($form, 'captcha') && !self::captchaPasses()) {
+        if (self::asks($form) && !self::captchaPasses()) {
             self::answer(false, 'That answer was not right. Please try again.', 422, $form, $source);
             return;
         }
@@ -454,6 +454,12 @@ final class Handler
     // ----------------------------------------------------------------
     // Helpers
     // ----------------------------------------------------------------
+
+    /** Does the form ask its question? Not where the site chose None (Settings → General → Spam protection). */
+    private static function asks(array $form): bool
+    {
+        return self::has($form, 'captcha') && Captcha::provider() !== 'none';
+    }
 
     private static function has(array $form, string $type): bool
     {

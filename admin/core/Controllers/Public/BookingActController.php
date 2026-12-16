@@ -23,7 +23,7 @@ use Cms\Security\Csrf;
 final class BookingActController
 {
     /** Who the booking's history says did it. */
-    private const BY = 'Staff, from the request email';
+    private const BY = 'The request email';
 
     public function show(array $vars = []): void
     {

@@ -103,7 +103,7 @@ ob_start();
                 <p class="empty__text"><a class="link" href="<?= h(Url::admin('bookings')) ?>">Show the bookings from today on</a></p>
             <?php else: ?>
                 <p class="empty__title">No booking from today on</p>
-                <p class="empty__text">A booking appears here once someone books a time on an offering's page, or staff book one with New booking.</p>
+                <p class="empty__text">A booking appears here once someone books a time on an offering's page, or one is added with New booking.</p>
             <?php endif; ?>
         </div>
     <?php else: ?>

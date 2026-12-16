@@ -12,8 +12,8 @@ use Cms\Security\Csrf;
  * SECURITY → BLOCKING — three tabs. A FRAGMENT: `SecurityController` owns
  * `ob_start()` and `layout.php`.
  *
- *   CAPTCHA           when the sign-in and lost-password forms ask the
- *                     built-in question (`Security\Challenge`)
+ *   CAPTCHA           when the sign-in pages ask the built-in question
+ *                     (`Security\Challenge`), also on Settings → General
  *   Addresses         banned and allowed IP addresses, with ranges and IPv6
  *                     (`Security\AddressRules`)
  *   User enumeration  the places a site can give its logins away. The CMS has
@@ -33,7 +33,7 @@ $tabUrl = static fn (string $key): string => Url::admin('security/blocking') . '
 
 $captchaGlyphs = ['failure' => 'x', 'always' => 'equals', 'off' => 'toggle-off'];
 $captchaNotes  = [
-    'failure' => 'an owner signing in normally never sees it',
+    'failure' => 'from the same address; an owner signing in normally never sees it',
     'always'  => 'every sign-in answers it',
     'off'     => 'no question',
 ];
@@ -83,7 +83,7 @@ $modeGlyphs = ['off' => 'toggle-off', 'block' => 'location-crosshairs', 'allow' 
                     <div class="form-card__section">
                         <?= panel_title('CAPTCHA', 'captcha') ?>
                         <div class="field">
-                            <span class="label">The sign-in and lost-password forms ask a question</span>
+                            <span class="label">The sign-in pages ask a question</span>
                             <div class="check-list">
                                 <?php foreach (Challenge::MODES as $mode => $label): ?>
                                     <label class="check-list__row">
@@ -97,10 +97,13 @@ $modeGlyphs = ['off' => 'toggle-off', 'block' => 'location-crosshairs', 'allow' 
                             </div>
                             <?php // Challenge has why only the built-in question is
                                   // used here; Forms\Captcha has the providers. ?>
-                            <p class="form-help">A short sum; its answer stays on the server. Only this built-in
-                                question is used here, never hCaptcha or reCAPTCHA: their script would run on the
-                                page where the password is typed. Forms can use them (Settings → General → Spam
-                                protection). A hidden field that only scripts fill is always on the sign-in form.<?= \Cms\Auth\Auth::enforcesPasswordChanges() ? '' : ' This is a development install: it never asks the question, because its test tools sign in by script.' ?></p>
+                            <p class="form-help">Sign in, lost password and its reset, and the emailed sign-in. A
+                                short sum; its answer stays on the server. Only this built-in question is used here,
+                                never hCaptcha or reCAPTCHA: their script would run on the page where the password is
+                                typed. A form's Captcha field is set in
+                                <a class="link" href="<?= h(Url::admin('settings/general')) ?>">Settings → General → Spam protection</a>,
+                                which shows this choice too. A hidden field that only scripts fill is always on the
+                                sign-in form.<?= \Cms\Auth\Auth::enforcesPasswordChanges() ? '' : ' This is a development install: it never asks the question, because its test tools sign in by script.' ?></p>
                         </div>
                     </div>
 

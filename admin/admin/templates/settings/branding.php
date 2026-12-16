@@ -12,12 +12,13 @@ use Cms\Ui\Theme;
 /**
  * SETTINGS → BRANDING (`Ui\Branding`): one sheet. The site's logo, in a version
  * for light backgrounds and one for dark, shown on the admin's top bar, on the
- * sign-in pages and at the top of every email; and the theme the sign-in pages
- * wear. A logo that cannot head an email says so under it.
+ * sign-in pages and at the top of every email; the theme the sign-in pages
+ * wear; and words of the site's own on them. A logo that cannot head an email
+ * says so under it.
  *
  * @var list<string>         $errors
  * @var bool                 $saved
- * @var array<string, mixed> $form   logo_light, logo_dark (media ids) and signin_theme, as kept or as chosen
+ * @var array<string, mixed> $form   logo_light, logo_dark (media ids), signin_theme and signin_words, as kept or as chosen
  */
 ?>
 <div class="page">
@@ -28,7 +29,7 @@ use Cms\Ui\Theme;
     <div class="page__header">
         <div class="page__header-main">
             <h1 class="page__title">Branding</h1>
-            <p class="page__subtitle">The site's logo on the admin's top bar, its sign-in pages and its emails, and the look of those sign-in pages.</p>
+            <p class="page__subtitle">The site's logo on the admin's top bar, its sign-in pages and its emails, and the look and words of those sign-in pages.</p>
         </div>
     </div>
 
@@ -84,6 +85,11 @@ use Cms\Ui\Theme;
                             <?php endforeach; ?>
                         </select>
                         <p class="form-help">The admin theme every page at the sign-in address wears.</p>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="f-signin-words">Words of the site's own</label>
+                        <textarea class="textarea" id="f-signin-words" name="signin_words" rows="3" maxlength="<?= Branding::WORDS_MOST ?>"><?= h((string) $form['signin_words']) ?></textarea>
+                        <p class="form-help">Shown under the logo or Site title on the sign-in, lost password and passwordless pages: who to ask for an account, say. A web address or an email address in them becomes a link. A menu goes under the form there when one is placed in Sign-in pages, under <a class="link" href="<?= h(Url::admin('appearance/menus/locations')) ?>">Menu locations</a>.</p>
                     </div>
                 </div>
 

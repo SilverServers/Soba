@@ -285,7 +285,7 @@ final class Booking
             $stmt->execute([$orderId, $itemIds[$i] ?? null, $id]);
             $b = self::find($id);
             self::log($id, 'Booked by the customer with order ' . $number . ': '
-                . (($b['status'] ?? '') === 'pending' ? 'paying by card, its place held while they pay.' : 'to be paid as the order says, waiting for staff to confirm it.'), 'Shop');
+                . (($b['status'] ?? '') === 'pending' ? 'paying by card, its place held while they pay.' : 'to be paid as the order says, waiting to be confirmed.'), 'Shop');
         }
     }
 

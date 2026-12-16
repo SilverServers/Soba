@@ -267,9 +267,9 @@ final class Forms
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $out[(string) $row['option_key']] = $row['option_value'] === null ? null : (string) $row['option_value'];
         }
-        // The built-in question, whatever the site uses: a service would need
-        // its secret key in the copy.
-        $out['captcha_provider'] = 'builtin';
+        // The built-in question, whatever service the site uses: a service
+        // would need its secret key in the copy. None stays none.
+        $out['captcha_provider'] = \Cms\Forms\Captcha::provider() === 'none' ? 'none' : 'builtin';
         ksort($out);
         return $out;
     }

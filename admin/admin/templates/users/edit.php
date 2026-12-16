@@ -88,11 +88,25 @@ ob_start();
         'email-off'    => 'Codes by email are removed. Your other browsers have been signed out.',
         'forgot'       => 'Forgotten: the second step will be asked for there again.',
         'two-step-off' => 'Two-step sign-in is off for this account, and it has been signed out everywhere.',
+        'passkey-on'      => 'The passkey is added. Sign in with it from the sign-in page.',
+        'passkey-off'     => 'The passkey is removed. Your other browsers have been signed out.',
+        'passkey-removed' => 'The passkey is removed, and this account has been signed out everywhere.',
         'suspended'    => 'Suspended. It is signed out everywhere, and cannot sign in until it is restored.',
         'restored'     => 'Restored. It can sign in again.',
     ][(string) ($_GET['done'] ?? '')] ?? null; ?>
     <?php if ($done !== null): ?>
         <div class="flashes"><div class="flash flash--success"><?= h($done) ?></div></div>
+    <?php endif; ?>
+
+    <?php // A passkey the device made and this site did not keep: what the
+          // check found is in the security log; the person is told to try again. ?>
+    <?php if (($_GET['done'] ?? '') === 'passkey-refused'): ?>
+        <div class="alert alert--danger" role="alert">
+            <?= icon('circle-exclamation', 'alert__icon icon', '', 18) ?>
+            <div class="alert__body">
+                <p class="alert__text">The passkey was not added. Try again.</p>
+            </div>
+        </div>
     <?php endif; ?>
 
     <?php if ($errors !== []): ?>
@@ -388,6 +402,73 @@ ob_start();
 
         </div>
 
+        <?php // ── PASSKEYS (migration 175, `Security\Passkeys`) ──────────────
+              // Each by the name its owner gave it, when it was added and last
+              // used, and Remove. Added only by the account itself, on a site a
+              // browser can hold one for (`WebAuthn::available()`), and never
+              // by a temporary account, which signs in only by its link. An
+              // administrator sees anyone's, and removes one for a lost device,
+              // as with two-step sign-in. The Add controls are drawn hidden and
+              // shown by passkeys.js in a browser that has passkeys. ?>
+        <?php
+        $passkeys     = \Cms\Security\Passkeys::of($targetId);
+        $passkeysHere = \Cms\Security\WebAuthn::available();
+        $canAdd       = $isSelf && $passkeysHere && $temporary === null;
+        ?>
+        <?php if ($temporary === null || $passkeys !== []): ?>
+        <div class="form-card" id="passkeys">
+            <div class="form-card__section">
+                <?= panel_title('Passkeys', 'passkeys') ?>
+                <?php if ($isSelf): ?>
+                    <p class="form-help">Sign in with this device's fingerprint, face or screen lock, in place of your password and second step. Add one on each device you use.</p>
+                <?php endif; ?>
+                <?php if ($isSelf && !$passkeysHere): ?>
+                    <p class="form-help">Passkeys need this site's address to start with https.</p>
+                <?php endif; ?>
+                <?php if ($passkeys !== []): ?>
+                    <div class="list list--bleed entry-list" data-passkeys>
+                        <?php foreach ($passkeys as $pk): ?>
+                            <div class="list__row" data-passkey="<?= (int) $pk['id'] ?>">
+                                <div class="entry-list__main">
+                                    <span class="list__row-title"><?= h($pk['name']) ?></span>
+                                    <div class="list__row-sub">
+                                        Added <?= h(\Cms\Helpers\Dates::stamp($pk['created_at'])) ?><?php
+                                        if ($pk['last_used_at'] !== null): ?> · last used <?= h(\Cms\Helpers\Dates::stamp($pk['last_used_at'])) ?><?php endif; ?>
+                                    </div>
+                                </div>
+                                <div></div>
+                                <div class="list__row-meta"></div>
+                                <div class="list__row-actions">
+                                    <?php if ($isSelf || $isAdmin): ?>
+                                        <button type="submit" class="btn btn--sm" form="passkey-remove-<?= (int) $pk['id'] ?>">Remove</button>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php elseif (!$isSelf): ?>
+                    <p class="form-help">None.</p>
+                <?php endif; ?>
+            </div>
+            <?php if ($canAdd): ?>
+                <div class="form-card__section" hidden data-passkey-add>
+                    <div class="field">
+                        <label class="label" for="f-passkey-name">Name</label>
+                        <input class="input" type="text" id="f-passkey-name" name="name" form="passkey-add" required
+                               maxlength="<?= \Cms\Security\Passkeys::NAME_MAX ?>" autocomplete="off"
+                               value="<?= h(\Cms\Security\Passkeys::suggestedName()) ?>">
+                        <p class="form-help">To tell it from your other passkeys.</p>
+                    </div>
+                    <p class="form-help" role="status" hidden data-passkey-said></p>
+                </div>
+                <div class="form-card__section form-actions" hidden data-passkey-add>
+                    <div class="form-actions__spacer"></div>
+                    <button type="submit" class="btn" form="passkey-add"><?= icon('key', 'icon icon--sm') ?> Add a passkey</button>
+                </div>
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
+
         <?php // ── TWO-STEP SIGN-IN (migration 063) ───────────────────────────
               // What the account HAS, and the buttons to change it. Setting a
               // method up is its own page (/admin/two-step), the one the site's
@@ -594,6 +675,29 @@ ob_start();
               action="<?= h(Url::admin('users/' . $targetId . '/sessions/end-all')) ?>"><?= Csrf::field() ?></form>
     <?php endif; ?>
 
+    <?php if ($canAdd): ?>
+        <?php // What the passkey prompt made, posted by passkeys.js after it
+              // asks /admin/passkeys/options (`PasskeyController`). ?>
+        <form id="passkey-add" method="post" hidden action="<?= h(Url::admin('passkeys')) ?>"
+              data-passkey-options="<?= h(Url::admin('passkeys/options')) ?>">
+            <?= Csrf::field() ?>
+            <input type="hidden" name="id">
+            <input type="hidden" name="client_data">
+            <input type="hidden" name="attestation">
+        </form>
+        <script src="<?= h(\Cms\Helpers\Asset::admin('js/passkeys.js')) ?>" defer></script>
+    <?php endif; ?>
+    <?php foreach ($passkeys as $pk): ?>
+        <?php if ($isSelf || $isAdmin): ?>
+            <form id="passkey-remove-<?= (int) $pk['id'] ?>" method="post" hidden
+                  action="<?= h(Url::admin('users/' . $targetId . '/passkeys/' . (int) $pk['id'] . '/remove')) ?>"
+                  data-confirm="Remove the passkey “<?= h($pk['name']) ?>”?"
+                  data-confirm-detail="<?= $isSelf
+                      ? 'It signs you in no more, and your other browsers are signed out. Your password and every other way in stay.'
+                      : 'It signs them in no more, and they are signed out everywhere. Their password and every other way in stay.' ?>"
+                  data-confirm-verb="Remove"><?= Csrf::field() ?></form>
+        <?php endif; ?>
+    <?php endforeach; ?>
     <?php if ($isSelf): ?>
         <?php foreach ($kinds as $kind => $name): ?>
             <form id="two-step-remove-<?= h($kind) ?>" method="post" hidden action="<?= h(Url::admin('two-step/remove')) ?>"

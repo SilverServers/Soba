@@ -10,8 +10,8 @@ use Cms\Models\Option;
 
 /**
  * SETTINGS → BRANDING: the site's logo on the admin's top bar, on the pages at
- * the sign-in address and at the top of every email, and the theme those
- * sign-in pages wear.
+ * the sign-in address and at the top of every email, the theme those sign-in
+ * pages wear, and words of the site's own on them.
  *
  * The logo comes in two versions, one for light backgrounds and one for dark.
  * Each place shows the version that reads on its own background: the top bar
@@ -24,23 +24,29 @@ use Cms\Models\Option;
  *   branding_logo_light    a media id: the logo for light backgrounds
  *   branding_logo_dark     a media id: the logo for dark backgrounds
  *   branding_signin_theme  a theme's key (`Ui\Theme`): the sign-in pages' look
+ *   branding_signin_words  plain words, shown under the name on the sign-in,
+ *                          lost password and passwordless pages
  */
 final class Branding
 {
     public const LOGO_LIGHT_KEY   = 'branding_logo_light';
     public const LOGO_DARK_KEY    = 'branding_logo_dark';
     public const SIGNIN_THEME_KEY = 'branding_signin_theme';
+    public const SIGNIN_WORDS_KEY = 'branding_signin_words';
 
-    /** @var array{logo_light: int, logo_dark: int, signin_theme: string}|null */
+    /** The most characters the sign-in page's words keep. */
+    public const WORDS_MOST = 1000;
+
+    /** @var array{logo_light: int, logo_dark: int, signin_theme: string, signin_words: string}|null */
     private static ?array $settings = null;
 
-    /** @return array{logo_light: int, logo_dark: int, signin_theme: string} */
+    /** @return array{logo_light: int, logo_dark: int, signin_theme: string, signin_words: string} */
     public static function settings(): array
     {
         if (self::$settings !== null) {
             return self::$settings;
         }
-        $defaults = [self::LOGO_LIGHT_KEY => '0', self::LOGO_DARK_KEY => '0', self::SIGNIN_THEME_KEY => ''];
+        $defaults = [self::LOGO_LIGHT_KEY => '0', self::LOGO_DARK_KEY => '0', self::SIGNIN_THEME_KEY => '', self::SIGNIN_WORDS_KEY => ''];
         // A PAGE THAT CANNOT REACH THE DATABASE (the sign-in page of a site
         // whose database is down) still draws, with the default look.
         try {
@@ -55,7 +61,14 @@ final class Branding
             'logo_light'   => max(0, (int) $raw[self::LOGO_LIGHT_KEY]),
             'logo_dark'    => max(0, (int) $raw[self::LOGO_DARK_KEY]),
             'signin_theme' => Theme::offers($theme) ? $theme : Theme::defaultKey(),
+            'signin_words' => self::words((string) $raw[self::SIGNIN_WORDS_KEY]),
         ];
+    }
+
+    /** Words as kept: one kind of line break, trimmed, at most `WORDS_MOST` characters. */
+    public static function words(string $typed): string
+    {
+        return mb_substr(trim(str_replace(["\r\n", "\r"], "\n", $typed)), 0, self::WORDS_MOST);
     }
 
     /** The theme the pages at the sign-in address wear. */
@@ -148,7 +161,8 @@ final class Branding
     /**
      * The name at the top of each sign-in page: the logo in the version for
      * the sign-in theme's background, its words the Site title; else the Site
-     * title itself.
+     * title itself. A link to the site's home page, as the logo in a site's
+     * own header is.
      */
     public static function signInBrand(): string
     {
@@ -158,14 +172,75 @@ final class Branding
         $logo  = $place === 'name' ? '' : self::logoFor(Theme::isDark(Theme::paint($theme)['page']), $theme);
         $h     = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
+        $home  = '<a class="auth__brand" href="' . $h(\Cms\Helpers\Url::home('')) . '" data-signin-home>';
+
         if ($logo === '') {
-            return '<div class="auth__brand">' . $h($site) . '</div>';
+            return $home . $h($site) . '</a>';
         }
-        return '<div class="auth__brand">'
+        return $home
             . ($place === 'logo-and-name'
                 ? '<img class="auth__logo auth__logo--beside" src="' . $h($logo) . '" alt=""><span>' . $h($site) . '</span>'
                 : '<img class="auth__logo" src="' . $h($logo) . '" alt="' . $h($site) . '">')
-            . '</div>';
+            . '</a>';
+    }
+
+    /**
+     * THE SITE'S OWN WORDS under the name on the sign-in, lost password and
+     * passwordless pages, or '' when none are set: escaped, a blank line
+     * between paragraphs and a line break kept, and each web address and
+     * email address in them a link.
+     */
+    public static function signInWords(): string
+    {
+        $words = self::settings()['signin_words'];
+        if ($words === '') {
+            return '';
+        }
+        $out = '';
+        foreach (preg_split('/\n\s*\n/', $words) ?: [] as $paragraph) {
+            if (trim($paragraph) !== '') {
+                $out .= '<p>' . nl2br(self::linked(trim($paragraph)), false) . '</p>';
+            }
+        }
+
+        return '<div class="auth__words" data-signin-words>' . $out . '</div>';
+    }
+
+    /**
+     * THE MENU PLACED IN SIGN-IN PAGES (Appearance → Menu locations), drawn
+     * as any menu is, under the form; '' when none is placed. A page that
+     * cannot reach the database still draws, without it.
+     */
+    public static function signInMenu(): string
+    {
+        try {
+            $menu = \Cms\Helpers\MenuRenderer::render(\Cms\ContentType\MenuLocationRegistry::SIGN_IN);
+        } catch (\Throwable $e) {
+            error_log('CMS branding: the sign-in pages without their menu, because ' . $e->getMessage());
+            return '';
+        }
+
+        return $menu === '' ? '' : '<div class="auth__menu" data-signin-menu>' . $menu . '</div>';
+    }
+
+    /** Escaped words, each web address and email address in them a link, a stop or bracket after one left outside it. */
+    private static function linked(string $text): string
+    {
+        $h     = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $parts = preg_split('~(https?://[^\s<>"]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})~', $text, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$text];
+        $out   = '';
+        foreach ($parts as $i => $part) {
+            if ($i % 2 === 0) {
+                $out .= $h($part);
+                continue;
+            }
+            $after = preg_match('~[.,;:!?)\]]+$~', $part, $m) ? $m[0] : '';
+            $part  = substr($part, 0, strlen($part) - strlen($after));
+            $href  = str_contains($part, '://') ? $part : 'mailto:' . $part;
+            $out  .= '<a class="link" href="' . $h($href) . '">' . $h($part) . '</a>' . $h($after);
+        }
+
+        return $out;
     }
 
     /**

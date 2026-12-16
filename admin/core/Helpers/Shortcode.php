@@ -622,6 +622,13 @@ class Shortcode
                 continue;
             }
 
+            // A CAPTCHA WITH NONE CHOSEN (Settings → General → Spam
+            // protection) is not drawn at all, its label with it, and
+            // `Captcha::passes()` asks nothing of the post.
+            if ($type === 'captcha' && Captcha::provider() === 'none') {
+                continue;
+            }
+
             if ($type === 'hidden') {
                 $html .= '<input type="hidden" name="' . $name . '" value="' . $default . '">';
                 continue;

@@ -276,8 +276,9 @@ ob_start();
                             <label class="label" for="f-status">Status</label>
                             <select class="select" id="f-status" name="status" data-status-select>
                                 <?php foreach (Status::labels() as $key => $statusLabel): ?>
-                                    <?php // Sample is an entry's (`Post::SAMPLE`): a page has none. ?>
-                                    <?php if ($key === 'trash' || $key === 'sample') { continue; } ?>
+                                    <?php // Sample and Unlisted are an entry's (`Post::SAMPLE`,
+                                          // `Post::UNLISTED`): a page has neither. ?>
+                                    <?php if (in_array($key, ['trash', 'sample', 'unlisted'], true)) { continue; } ?>
                                     <option value="<?= h($key) ?>"<?= $status === $key ? ' selected' : '' ?>>
                                         <?= h($statusLabel) ?>
                                     </option>

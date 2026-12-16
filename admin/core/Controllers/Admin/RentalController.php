@@ -418,7 +418,7 @@ class RentalController
         $shown     = \Cms\Bookings\BookForm::shown($questions, $answers);
         $items = [];
         foreach (\Cms\Rentals\Item::types() as $type) {
-            $stmt = Database::getInstance()->prepare("SELECT id, title FROM posts WHERE post_type = ? AND status = 'published' ORDER BY title, id");
+            $stmt = Database::getInstance()->prepare("SELECT id, title FROM posts WHERE post_type = ? AND status IN ('published', '" . \Cms\Models\Post::UNLISTED . "') ORDER BY title, id");
             $stmt->execute([$type]);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $items[(int) $r['id']] = (string) $r['title'];

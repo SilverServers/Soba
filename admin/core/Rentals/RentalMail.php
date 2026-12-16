@@ -303,7 +303,7 @@ final class RentalMail
         $to = trim(Settings::get('alert_email'));
         $to = $to !== '' ? $to : Mailer::adminAddress();
         if ($to === '' || filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
-            Rental::log((int) $rental['id'], 'Staff were not emailed about the request: there is no address to send it to. Set one on Settings → Rentals.');
+            Rental::log((int) $rental['id'], 'The request was not emailed: there is no address to send it to. Set one on Settings → Rentals.');
 
             return false;
         }
@@ -323,8 +323,8 @@ final class RentalMail
         $email = trim((string) $rental['email']);
         $sent  = Mailer::send([$to], ($site !== '' ? $site . ' — ' : '') . 'reservation request #' . (int) $rental['id'] . ': ' . $name, $body,
             filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? ['reply_to' => $email, 'reply_to_name' => $name] : []);
-        Rental::log((int) $rental['id'], $sent ? 'Emailed staff at ' . $to . ' to confirm or decline it.'
-            : 'The email asking staff at ' . $to . ' to confirm or decline it could not be sent. Check Settings → Email.');
+        Rental::log((int) $rental['id'], $sent ? 'Emailed ' . $to . ' to confirm or decline it.'
+            : 'The email asking ' . $to . ' to confirm or decline it could not be sent. Check Settings → Email.');
 
         return $sent;
     }

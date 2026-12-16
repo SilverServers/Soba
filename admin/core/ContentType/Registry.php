@@ -25,7 +25,7 @@ namespace Cms\ContentType;
  *   'fields'       => [ ... ],           // Field group (see FieldRenderer for schema)
  *   'archetypes'   => ['post'],          // One or more of: 'post', 'event', 'listing', 'product', 'bookable', 'rentable', …
  *   'archetype_keys' => ['rental_rate_day' => 'rate_daily'], // an archetype's field kept in one of its own (fieldKey())
- *   'without'      => ['product_sku'],   // archetype fields it has no use for (without())
+ *   'without'      => ['product_sku'],   // archetype fields it has no use for (without()); 'options', its Options card
  *   'title_label'  => 'Name',            // its own word for the title (titleLabel())
  *   'terms'        => ['location' => ['min' => 1, 'max' => 1]],   // over a taxonomy's own rule (Term::countRule())
  * ]
@@ -154,7 +154,8 @@ class Registry
      *
      * None is a field the type declares itself: a field of its own under an
      * archetype's key is the type's, and stays. A name that is no field of its
-     * archetypes has nothing to leave out.
+     * archetypes has nothing to leave out, but `options`, which leaves out a
+     * product's Options card (`Commerce\Variation::offered()`).
      *
      * THE EDITOR DOES NOT DRAW A FIELD LEFT OUT, so saving never writes it
      * (`ContentTypeSchema::codeFields()`), and an entry's page, its card and

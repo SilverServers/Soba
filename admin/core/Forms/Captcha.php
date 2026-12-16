@@ -27,6 +27,12 @@ use Cms\Models\Option;
  * that cannot verify — which is a form nobody can submit, and the worst of the
  * three outcomes.
  *
+ * ── OR NONE ─────────────────────────────────────────────────────────────────
+ * Settings → General → Spam protection may choose None: a form's Captcha field
+ * is then not drawn, and its form is sent without an answer, with no form
+ * edited. The sign-in pages' question is a setting of its own
+ * (`Security\Challenge`), shown beside it.
+ *
  * ── HOW THE BUILT-IN ONE WORKS ──────────────────────────────────────────────
  * A small arithmetic question whose ANSWER IS NEVER IN THE PAGE. The form
  * carries the question and a sealed token — a nonce, an expiry, and a keyed
@@ -63,11 +69,12 @@ final class Captcha
             'builtin'   => 'Built in (a simple question)',
             'hcaptcha'  => 'hCaptcha',
             'recaptcha' => 'reCAPTCHA',
+            'none'      => 'None',
         ];
     }
 
     /**
-     * The provider actually in force.
+     * The provider actually in force, or 'none'.
      *
      * A service with no keys is NOT in force, however it is configured: the
      * built-in one answers instead. A widget that cannot verify is a form
@@ -76,13 +83,17 @@ final class Captcha
      */
     public static function provider(): string
     {
+        $chosen = (string) (Option::get(self::PROVIDER_KEY, 'builtin') ?? 'builtin');
+        // NONE IS NONE, in a static copy too: no form asks.
+        if ($chosen === 'none') {
+            return 'none';
+        }
         // A STATIC COPY ASKS THE BUILT-IN QUESTION (`Export\Forms`): a
         // service's answer is checked with its secret key, which does not
         // leave the site with a copy.
         if (defined('CMS_EXPORT')) {
             return 'builtin';
         }
-        $chosen = (string) (Option::get(self::PROVIDER_KEY, 'builtin') ?? 'builtin');
         if (!isset(self::providers()[$chosen]) || $chosen === 'builtin') {
             return 'builtin';
         }
@@ -96,7 +107,7 @@ final class Captcha
     /** Is a third-party service in force? The template asks before linking JS. */
     public static function isRemote(): bool
     {
-        return self::provider() !== 'builtin';
+        return !in_array(self::provider(), ['builtin', 'none'], true);
     }
 
     /** The vendor's script URL, or '' when the built-in challenge is in force. */
@@ -118,6 +129,9 @@ final class Captcha
     public static function render(string $inputId): string
     {
         $provider = self::provider();
+        if ($provider === 'none') {
+            return '';
+        }
 
         if ($provider !== 'builtin') {
             $site  = htmlspecialchars(trim((string) (Option::get(self::SITE_KEY, '') ?? '')));
@@ -245,6 +259,10 @@ final class Captcha
     public static function passes(): bool
     {
         $provider = self::provider();
+        // NONE: nothing was asked, so nothing is owed.
+        if ($provider === 'none') {
+            return true;
+        }
 
         if ($provider === 'builtin') {
             return self::passesBuiltin();

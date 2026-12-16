@@ -17,6 +17,7 @@ use Cms\Security\Csrf;
 use Cms\Security\Factors;
 use Cms\Security\LoginRedirection;
 use Cms\Security\LoginUrl;
+use Cms\Security\Passkeys;
 use Cms\Security\Passwordless;
 use Cms\Security\PasswordPolicy;
 use Cms\Security\PasswordReset;
@@ -26,6 +27,7 @@ use Cms\Security\Throttle;
 use Cms\Security\TrustedBrowsers;
 use Cms\Security\TwoStep;
 use Cms\Security\Usernames;
+use Cms\Security\WebAuthn;
 
 /**
  * THE DOOR. Every sign-in goes through `handleLogin()`, in this order, and there
@@ -56,6 +58,12 @@ use Cms\Security\Usernames;
  *                    the browser — then the attempt limits, the address's and
  *                    the name's, on a failure. A sign-in is logged when the
  *                    session starts, not before.
+ *
+ * A PASSKEY (`?action=passkey`, `Security\Passkeys`) is two steps in one and
+ * cannot be guessed: like the links a person is mailed, it is taken before
+ * step 1, and none of steps 1 to 6 is asked of it, nor is the site's two-step
+ * policy asked of the session it starts. What it shares with every other way
+ * in is the last word before a session starts (`signIn()`).
  */
 class AuthController
 {
@@ -125,6 +133,13 @@ class AuthController
         // guess, and whoever was given it may be anywhere.
         if ($action === 'access') {
             $this->handleAccess();
+            return;
+        }
+        // And a PASSKEY: a device's signature cannot be guessed, so neither
+        // the lockout nor the question stands in its way, and it is its own
+        // second step (`Passkeys`).
+        if ($action === 'passkey-options' || $action === 'passkey') {
+            $this->handlePasskey($action);
             return;
         }
 
@@ -402,8 +417,9 @@ class AuthController
      * @param array<string, mixed> $user    the account row, as a session carries it
      * @param string|null          $method  the second step it passed, if any
      * @param string|null          $via     how it got in without a password, if it did
+     * @param bool                 $passkey whether a passkey signed it in, which meets the site's two-step policy
      */
-    private function signIn(array $user, string $typed, ?string $method, ?string $via = null): never
+    private function signIn(array $user, string $typed, ?string $method, ?string $via = null, bool $passkey = false): never
     {
         $id = (int) $user['id'];
         // THE LAST WORD BEFORE A SESSION STARTS: a second step can take
@@ -423,8 +439,11 @@ class AuthController
         SecurityLog::record(SecurityLog::SIGN_IN, $typed, $id, $how !== '' ? $how : null);
         Auth::startSession($user);
         TwoStep::markConfirmed();
+        // A PASSKEY IS TWO STEPS IN ONE: its session is asked to set up
+        // nothing, and no grace starts. Any other way in clears the mark.
+        TwoStep::markSignedIn($passkey);
 
-        if (TwoStep::enforces() && TwoStep::requiredFor($user) && TwoStep::methods($id) === []) {
+        if (!$passkey && TwoStep::enforces() && TwoStep::requiredFor($user) && TwoStep::methods($id) === []) {
             TwoStep::markAsked($id);
         }
 
@@ -582,6 +601,60 @@ class AuthController
             exit;
         }
         $this->signIn($user, (string) $user['username'], null, $via);
+    }
+
+    // ── Signing in with a passkey (`Passkeys`) ──────────────────────────────
+
+    /**
+     * POST `?action=passkey-options` — the challenge for the browser's passkey
+     * prompt, as JSON; POST `?action=passkey` — what the device answered.
+     * A good answer signs its account in with no password, no second step
+     * and no question. A refused one is logged with why, against the account
+     * whose passkey it named, and is not counted as a guess.
+     */
+    private function handlePasskey(string $action): void
+    {
+        if (!WebAuthn::available()) {
+            $this->render();
+            return;
+        }
+
+        if ($action === 'passkey-options') {
+            Cache::noStore();
+            header('Content-Type: application/json; charset=utf-8');
+            if (!Csrf::validate()) {
+                http_response_code(403);
+                echo json_encode(['error' => 'This page had expired. Please sign in again.']);
+                return;
+            }
+            echo json_encode(['publicKey' => Passkeys::requestOptions()], JSON_UNESCAPED_SLASHES);
+            return;
+        }
+
+        if (!Csrf::validate()) {
+            $this->render('This page had expired. Please sign in again.');
+            return;
+        }
+
+        $answer = Passkeys::signIn($_POST);
+        $user   = $answer['user'] !== null ? Auth::accountRow($answer['user']) : null;
+        if ($user === null) {
+            $owner = $answer['owner'] !== null ? User::find($answer['owner']) : null;
+            SecurityLog::record(SecurityLog::SIGN_IN_FAILED, $owner !== null ? (string) $owner['username'] : null,
+                $answer['owner'], 'passkey: ' . $answer['detail']);
+            $this->render('That passkey did not sign you in.', null, null, 422);
+            return;
+        }
+
+        $id   = (int) $user['id'];
+        $name = (string) $user['username'];
+        // A TEMPORARY account signs in only by its link, whatever it holds.
+        if (TemporaryAccess::is($id)) {
+            SecurityLog::record(SecurityLog::SIGN_IN_FAILED, $name, $id, 'temporary account: passkey refused');
+            $this->render(TemporaryAccess::MESSAGE, null, null, 403);
+            return;
+        }
+        $this->signIn($user, $name, null, 'passkey ' . $answer['detail'], true);
     }
 
     // ── Temporary access (`TemporaryAccess`) ───────────────────────────────

@@ -11,15 +11,23 @@ namespace Cms\ContentType;
  * The admin menu builder reads from here to populate the location dropdown.
  * The public MenuRenderer uses findByLocation() to output menus.
  *
+ * SIGN-IN PAGES is the CMS's own location, there on every site whatever its
+ * `config/menus.php` registers: a menu placed in it is drawn under the form
+ * of the sign-in, lost password and passwordless pages (`Ui\Branding`).
+ *
  * A SITE WITH A SECOND LANGUAGE (`Site\Language`) has each location twice:
  * the location itself, and its twin for the second language (`primary--fr`,
  * "Primary Navigation (French)"), with a menu and settings of its own. A page
- * drawn in the second language shows the twin's menu (`inLanguage()`).
+ * drawn in the second language shows the twin's menu (`inLanguage()`). Sign-in
+ * pages has none: those pages are drawn in no language of the site's.
  */
 class MenuLocationRegistry
 {
     /** Between a location and the second language's prefix, in its twin's slug. */
     public const TWIN = '--';
+
+    /** The CMS's own location, on the sign-in pages. */
+    public const SIGN_IN = 'sign_in';
 
     /** @var array<string, array{label: string}> */
     private static array $locations = [];
@@ -37,15 +45,18 @@ class MenuLocationRegistry
      */
     public static function all(): array
     {
-        $second = \Cms\Site\Language::prefix();
+        $locations = self::$locations + [self::SIGN_IN => ['label' => 'Sign-in pages']];
+        $second    = \Cms\Site\Language::prefix();
         if ($second === '') {
-            return self::$locations;
+            return $locations;
         }
         $name = \Cms\Site\Language::nameOf($second);
         $all  = [];
-        foreach (self::$locations as $slug => $location) {
+        foreach ($locations as $slug => $location) {
             $all[$slug] = $location;
-            $all[self::inLanguage((string) $slug, $second)] = ['label' => $location['label'] . ' (' . $name . ')'];
+            if ($slug !== self::SIGN_IN) {
+                $all[self::inLanguage((string) $slug, $second)] = ['label' => $location['label'] . ' (' . $name . ')'];
+            }
         }
 
         return $all;

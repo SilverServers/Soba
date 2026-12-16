@@ -152,7 +152,7 @@ final class SecurityController
             [SecurityLog::SIGN_IN, SecurityLog::SIGN_IN_FAILED, SecurityLog::LOCKOUT, SecurityLog::LOCKOUT_LIFTED,
              SecurityLog::ACCOUNT_LOCKED, SecurityLog::ACCOUNT_UNLOCKED,
              SecurityLog::PASSWORD_CHANGED, SecurityLog::PASSWORDS_RESET, SecurityLog::SIGN_IN_MOVED,
-             SecurityLog::PASSWORD_RESET, SecurityLog::TWO_STEP_CHANGED,
+             SecurityLog::PASSWORD_RESET, SecurityLog::TWO_STEP_CHANGED, SecurityLog::PASSKEY_CHANGED,
              SecurityLog::ACCOUNT_SUSPENDED, SecurityLog::ACCOUNT_RESTORED, SecurityLog::FILES_CHANGED, SecurityLog::ACCESS_GIVEN],
             1,
             8

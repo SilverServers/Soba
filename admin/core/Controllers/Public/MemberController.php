@@ -274,7 +274,7 @@ class MemberController
     {
         $this->requireCsrf();
         $course = \Cms\Models\Post::find((int) ($_POST['course_id'] ?? 0));
-        if ($course === null || !Courses::isCourseType((string) $course['post_type']) || !\Cms\Models\Post::onSite($course)) {
+        if ($course === null || !Courses::isCourseType((string) $course['post_type']) || !\Cms\Models\Post::reachable($course)) {
             $this->notice('That ' . Courses::noun($course !== null ? (string) $course['post_type'] : null) . ' is not on the site.');
             $this->redirect(BASE_URL . '/account');
         }
@@ -304,7 +304,7 @@ class MemberController
         $this->requireCsrf();
         $lesson = \Cms\Models\Post::find((int) ($_POST['lesson_id'] ?? 0));
         $course = $lesson !== null && Courses::isLessonType((string) $lesson['post_type']) ? Courses::courseOf($lesson) : null;
-        if ($lesson === null || $course === null || !\Cms\Models\Post::onSite($lesson)) {
+        if ($lesson === null || $course === null || !\Cms\Models\Post::reachable($lesson)) {
             $this->notice('That lesson is not on the site.');
             $this->redirect(BASE_URL . '/account');
         }
@@ -337,7 +337,8 @@ class MemberController
         $out = [];
         foreach (Access::forMember($memberId, true) as $row) {
             $course = \Cms\Models\Post::find((int) $row['course_id']);
-            if ($course !== null && \Cms\Models\Post::onSite($course)) {
+            // The member's own: an Unlisted course they opened is theirs to resume.
+            if ($course !== null && \Cms\Models\Post::reachable($course)) {
                 $out[] = ['title' => (string) $course['title'], 'url' => Url::entry($course), 'type' => (string) $course['post_type'], 'given_at' => (string) $row['given_at']]
                        + \Cms\Members\Progress::summary($memberId, $course);
             }

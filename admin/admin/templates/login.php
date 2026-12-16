@@ -61,6 +61,8 @@ require ROOT_PATH . '/admin/templates/partials/head.php';
 <main class="auth">
     <div class="auth__inner">
         <?= \Cms\Ui\Branding::signInBrand() ?>
+        <?php // The site's own words, and its menu under the form (Settings → Branding). ?>
+        <?= \Cms\Ui\Branding::signInWords() ?>
 
         <?php if ($notice !== null && $error === null): ?>
             <div class="flashes">
@@ -122,10 +124,22 @@ require ROOT_PATH . '/admin/templates/partials/head.php';
                   // (`Passwordless::offered()`). Each label says what arrives,
                   // a code or a link: side by side, two that both said
                   // "continue with email" could not be told apart. Links, not
-                  // buttons: each is a page of its own. ?>
+                  // buttons: each is a page of its own.
+                  //
+                  // A PASSKEY first (`Security\Passkeys`), wherever a browser
+                  // can use one for this site's address (`WebAuthn::available()`):
+                  // a button, since the browser's own prompt is its page.
+                  // Drawn hidden, and shown by passkeys.js only in a browser
+                  // that has passkeys, so it is never a button that does nothing. ?>
             <?php $passwordless = array_filter(['code' => \Cms\Security\Passwordless::offered('code'), 'link' => \Cms\Security\Passwordless::offered('link')]); ?>
-            <?php if ($passwordless !== []): ?>
-                <div class="field auth__ways">
+            <?php $passkey = \Cms\Security\WebAuthn::available(); ?>
+            <?php if ($passwordless !== [] || $passkey): ?>
+                <?php // With the passkey alone in it, hidden as the button is. ?>
+                <div class="field auth__ways"<?= $passwordless === [] ? ' hidden' : '' ?>>
+                    <?php if ($passkey): ?>
+                        <button class="btn" type="button" hidden data-passkey-sign-in="<?= h($action . '?action=passkey-options') ?>"><?= icon('key', 'icon icon--sm') ?> Sign in with a passkey</button>
+                        <p class="form-help" role="status" hidden data-passkey-said></p>
+                    <?php endif; ?>
                     <?php if (isset($passwordless['code'])): ?>
                         <a class="btn" href="<?= h($action . '?action=code') ?>"><?= icon('hashtag', 'icon icon--sm') ?> Email me a code</a>
                     <?php endif; ?>
@@ -168,6 +182,21 @@ require ROOT_PATH . '/admin/templates/partials/head.php';
             </div>
           </div>
         </form>
+
+        <?php // What the passkey prompt answered, posted here by passkeys.js
+              // (`AuthController::handlePasskey()`). ?>
+        <?php if ($passkey): ?>
+            <form id="passkey-sign-in" method="post" hidden action="<?= h($action . '?action=passkey') ?>">
+                <?= Csrf::field() ?>
+                <input type="hidden" name="id">
+                <input type="hidden" name="client_data">
+                <input type="hidden" name="authenticator_data">
+                <input type="hidden" name="signature">
+                <input type="hidden" name="user_handle">
+            </form>
+            <script src="<?= h(\Cms\Helpers\Asset::admin('js/passkeys.js')) ?>" defer></script>
+        <?php endif; ?>
+        <?= \Cms\Ui\Branding::signInMenu() ?>
     </div>
 </main>
 </body>

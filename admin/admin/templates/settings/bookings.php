@@ -77,7 +77,7 @@ ob_start();
                         <div class="field field--half">
                             <label class="label" for="f-booking-gap">Gap after a group</label>
                             <input class="input" type="number" id="f-booking-gap" name="gap" min="0" max="<?= Availability::MOST_GAP ?>" value="<?= h((string) $form['gap']) ?>">
-                            <p class="form-help">Minutes a group's staff and kit are still out after it ends.</p>
+                            <p class="form-help">Minutes the people and kit with a group are still out after it ends.</p>
                         </div>
                         <div class="field field--half">
                             <label class="label" for="f-booking-pool">People out at once</label>

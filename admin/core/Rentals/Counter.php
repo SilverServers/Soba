@@ -51,9 +51,9 @@ final class Counter
     public static function confirm(array $rental, ?int $userId): ?string
     {
         if ((string) $rental['status'] !== 'requested') {
-            return 'Only a reservation request waiting on staff can be confirmed.';
+            return 'Only a reservation request still waiting can be confirmed.';
         }
-        if (!Rental::move((int) $rental['id'], ['requested'], 'confirmed', 'Confirmed by staff.', $userId)) {
+        if (!Rental::move((int) $rental['id'], ['requested'], 'confirmed', 'Confirmed in the admin.', $userId)) {
             return 'It changed while you were looking: open it again.';
         }
         RentalMail::reservationConfirmed(Rental::find((int) $rental['id']) ?? $rental);
@@ -65,9 +65,9 @@ final class Counter
     public static function decline(array $rental, string $reason, ?int $userId): ?string
     {
         if ((string) $rental['status'] !== 'requested') {
-            return 'Only a reservation request waiting on staff can be declined.';
+            return 'Only a reservation request still waiting can be declined.';
         }
-        if (!Rental::move((int) $rental['id'], ['requested'], 'declined', 'Declined by staff' . ($reason !== '' ? ': ' . $reason : '.'), $userId)) {
+        if (!Rental::move((int) $rental['id'], ['requested'], 'declined', 'Declined in the admin' . ($reason !== '' ? ': ' . $reason : '.'), $userId)) {
             return 'It changed while you were looking: open it again.';
         }
         self::orderGoes($rental, 'The reservation request was declined.');
@@ -82,7 +82,7 @@ final class Counter
         if (!in_array((string) $rental['status'], ['pending', 'requested', 'confirmed'], true)) {
             return 'Only a rental not yet out can be cancelled.';
         }
-        if (!Rental::move((int) $rental['id'], ['pending', 'requested', 'confirmed'], 'cancelled', 'Cancelled by staff' . ($reason !== '' ? ': ' . $reason : '.'), $userId)) {
+        if (!Rental::move((int) $rental['id'], ['pending', 'requested', 'confirmed'], 'cancelled', 'Cancelled in the admin' . ($reason !== '' ? ': ' . $reason : '.'), $userId)) {
             return 'It changed while you were looking: open it again.';
         }
 
@@ -147,7 +147,7 @@ final class Counter
         }
         if ((int) $rental['deposit_total'] > 0 && !in_array((string) $rental['deposit_status'], ['held', 'charged', 'taken'], true)) {
             $missing[] = (string) $rental['deposit_how'] === 'in_person'
-                ? 'the deposit has not been taken (record it below)'
+                ? 'the deposit of ' . Money::format((int) $rental['deposit_total']) . ' has not been taken (record it at the top of Check out)'
                 : 'the deposit has not been approved on the renter\'s card yet';
         }
         $lines    = Rental::lines($id);
@@ -157,12 +157,12 @@ final class Counter
         $drawn    = trim($in['staff_signature'] ?? '') !== '';
         if ($staff === '' || !$drawn) {
             $missing[] = match (true) {
-                $staff === '' && !$drawn => 'sign for the business: your name and your signature',
-                $staff === ''            => 'give your name, as you sign for the business',
-                default                  => 'draw your signature for the business',
+                $staff === '' && !$drawn => 'sign for the owner: your name and your signature',
+                $staff === ''            => 'give your name, as you sign for the owner',
+                default                  => 'draw your signature for the owner',
             };
         } elseif (($png = Signing::admit($in['staff_signature'], $why)) === null) {
-            $missing[] = 'your signature for the business could not be read; draw it again';
+            $missing[] = 'your signature for the owner could not be read; draw it again';
         }
         if ($missing !== []) {
             return 'Not checked out: ' . implode('; ', $missing) . '.';
@@ -206,7 +206,7 @@ final class Counter
             $pdo->prepare('UPDATE rentals SET id_checked_by = ?, id_checked_at = NOW() WHERE id = ?')->execute([mb_substr($in['initials'], 0, 40), $id]);
             self::keepPhotos($id, $photos, 'out', $userId, $pdo);
             // STAFF'S SIGNATURE, kept privately as the renter's are; last, so nothing above can still refuse it.
-            $signed = Signing::keep((string) $png, 'png', 'image/png', 'rental-' . $id . '-staff-signature.png', 'Staff signature on rental #' . $id);
+            $signed = Signing::keep((string) $png, 'png', 'image/png', 'rental-' . $id . '-staff-signature.png', 'Counter signature on rental #' . $id);
             $pdo->prepare('UPDATE rentals SET staff_name = ?, staff_signature_id = ?, staff_signed_at = NOW() WHERE id = ?')->execute([mb_substr($staff, 0, 190), $signed, $id]);
             $pdo->commit();
         } catch (\RuntimeException $e) {
@@ -215,7 +215,7 @@ final class Counter
             return 'Not checked out: ' . $e->getMessage();
         }
         Rental::log($id, 'Photo ID examined by ' . $in['initials'] . '.', $userId);
-        Rental::log($id, 'Signed for the business by ' . mb_substr($staff, 0, 190) . '.', $userId);
+        Rental::log($id, 'Signed for the owner by ' . mb_substr($staff, 0, 190) . '.', $userId);
         $units = array_merge(...array_map(static fn (array $l): array => array_map(static fn (array $u): string => $l['title'] . ' ' . $u['number'], $l['units']),
             Rental::lines($id))) ?: [];
         Rental::move($id, ['confirmed'], 'out', 'Checked out: ' . implode(', ', $units) . ($photos !== [] ? ', with ' . count($photos) . ' condition photo' . (count($photos) === 1 ? '' : 's') : '') . '.', $userId);
@@ -637,7 +637,7 @@ final class Counter
         if (Settings::openDaysOnly()) {
             foreach (['pickup' => $pickup, 'return' => $return] as $what => $day) {
                 if (!Availability::opensOn($day)) {
-                    $broken['closed'] = 'The business is closed on the ' . $what . ' day.';
+                    $broken['closed'] = 'It is closed on the ' . $what . ' day.';
                 }
             }
         }

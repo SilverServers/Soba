@@ -45,13 +45,14 @@ class LessonController
         $lesson = $found['lesson'];
         $staff  = Auth::check();
 
-        // A COURSE OR LESSON NOT ON THE SITE is not found, but by staff.
-        if ($course === null || $lesson === null || (!$staff && (!Post::onSite($course) || !Post::onSite($lesson)))) {
+        // A COURSE OR LESSON NOT AT ITS ADDRESS is not found, but by staff; an
+        // Unlisted one is read by whoever has its address (`Post::reachable()`).
+        if ($course === null || $lesson === null || (!$staff && (!Post::reachable($course) || !Post::reachable($lesson)))) {
             Template::notFound($this->courseType);
             return;
         }
         $module = Post::find((int) $lesson['parent_id']);
-        if (!$staff && ($module === null || !Post::onSite($module))) {
+        if (!$staff && ($module === null || !Post::reachable($module))) {
             Template::notFound($this->courseType);
             return;
         }

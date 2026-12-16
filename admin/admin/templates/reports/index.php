@@ -13,8 +13,9 @@ use Cms\Helpers\Url;
  * two days, and whether the sales go by day or by month. Then four figures,
  * each a link to the table it comes from; then the tables, each with the
  * spreadsheet of itself for the same stretch: sales by day or month, what
- * sold by product and by option, and the tax collected by where it was
- * charged, which is what a GST/HST return is filled in from.
+ * sold by product, and by option when something sold had one, and the tax
+ * collected by where it was charged, which is what a GST/HST return is
+ * filled in from.
  *
  * @var string                     $period
  * @var string                     $from
@@ -24,6 +25,7 @@ use Cms\Helpers\Url;
  * @var list<array<string, mixed>> $byDate
  * @var list<array<string, mixed>> $products
  * @var list<array<string, mixed>> $options
+ * @var bool                       $optionsSold whether anything sold had an option
  * @var list<array<string, mixed>> $taxes
  */
 
@@ -160,7 +162,7 @@ ob_start();
                     <p class="form-help">Nothing was sold between these days.</p>
                 <?php else: ?>
                     <div class="report-pair">
-                        <?php foreach (['products' => [$products, 'Product'], 'options' => [$options, 'By size and colour']] as $key => [$rows, $head]): ?>
+                        <?php foreach (['products' => [$products, 'Product']] + ($optionsSold ? ['options' => [$options, 'By size and colour']] : []) as $key => [$rows, $head]): ?>
                             <div class="table-wrap">
                                 <table class="table" data-report="<?= h($key) ?>">
                                     <thead><tr><th><?= h($head) ?></th><th class="num">Units</th><th class="num">Sales</th></tr></thead>
@@ -174,7 +176,7 @@ ob_start();
                             </div>
                         <?php endforeach; ?>
                     </div>
-                    <p class="form-help"><?= $download('products', 'Products as a spreadsheet') ?> · <?= $download('options', 'Sizes and colours as a spreadsheet') ?></p>
+                    <p class="form-help"><?= $download('products', 'Products as a spreadsheet') ?><?= $optionsSold ? ' · ' . $download('options', 'Sizes and colours as a spreadsheet') : '' ?></p>
                 <?php endif; ?>
             </div>
 

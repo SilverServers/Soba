@@ -17,16 +17,16 @@ use PDO;
  * (`booking_most_people`).
  *
  * ── ON THE SCHEDULE WHILE IT IS ON THE SITE ─────────────────────────────────
- * Published, or for members, with its minutes, it has a time at each of the
- * schedule's times (`Schedule`). Anything else, its times nobody has booked
- * go, and the booked ones close.
+ * Published, Unlisted or for members, with its minutes, it has a time at
+ * each of the schedule's times (`Schedule`). Anything else, its times nobody
+ * has booked go, and the booked ones close.
  */
 final class Offering
 {
     public const ARCHETYPE = 'bookable';
 
     /** The statuses an offering is booked at. */
-    public const LIVE = ['published', 'members'];
+    public const LIVE = ['published', \Cms\Models\Post::UNLISTED, 'members'];
 
     /** @var list<array{id: int, title: string, post_type: string, status: string, minutes: int, most: int}>|null */
     private static ?array $all = null;

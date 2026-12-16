@@ -41,7 +41,7 @@ final class FieldDisplay
         return match ((string) ($field['type'] ?? 'text')) {
             'rich_text'    => Sanitizer::clean((string) $stored),
             'textarea'     => nl2br(self::text((string) $stored), false),
-            'number'       => self::text((string) $stored),
+            'number'       => self::number($field, (string) $stored),
             'phone'        => self::phone((string) $stored),
             'email'        => self::email((string) $stored),
             'date'         => self::when((string) $stored, false),
@@ -58,6 +58,39 @@ final class FieldDisplay
             'taxonomy'     => self::terms((string) $stored),
             default        => self::textOrLink((string) $stored),
         };
+    }
+
+    /**
+     * A NUMBER AS ITS FIELD SHOWS IT: its prefix before it and its suffix
+     * after it, at its decimal places, in a list's column and on a page alike.
+     * A price the shop reads (`Commerce\Product::pricePlaces()`) that names no
+     * prefix or places of its own is money, as the shop prints it: $495.00.
+     * One that is not a number prints as stored.
+     *
+     * @param array<string, mixed> $field
+     */
+    public static function number(array $field, string $stored): string
+    {
+        if (!is_numeric($stored)) {
+            return self::text($stored);
+        }
+        $prefix = trim((string) ($field['prefix'] ?? ''));
+        $suffix = trim((string) ($field['suffix'] ?? ''));
+        $places = isset($field['decimals']) && is_numeric($field['decimals']) ? max(0, min(6, (int) $field['decimals'])) : null;
+        $money  = \Cms\Commerce\Product::pricePlaces($field);
+        if ($money !== null && $prefix === '' && $places === null) {
+            $minor  = \Cms\Commerce\Money::parse($stored);
+            $shown  = $minor !== null ? \Cms\Commerce\Money::format($minor) : $stored;
+        } else {
+            $places ??= $money;
+            $shown  = $places === null ? $stored : number_format((float) $stored, $places, '.', ',');
+            // A WORD BEFORE IT IS SPACED FROM IT (USD 5), a sign is not ($5).
+            $shown  = $prefix === '' ? $shown : $prefix . (preg_match('/\p{L}$/u', $prefix) === 1 ? ' ' : '') . $shown;
+        }
+        // AND A WORD AFTER IT (12 kg), where a sign is not (50%).
+        $shown .= $suffix === '' ? '' : (preg_match('/^\p{L}/u', $suffix) === 1 ? ' ' : '') . $suffix;
+
+        return self::text($shown);
     }
 
     /**
@@ -218,13 +251,17 @@ final class FieldDisplay
         return $items === [] ? '' : '<ul>' . implode('', $items) . '</ul>';
     }
 
-    /** Linked entries, by title — only the ones a visitor can open. */
+    /**
+     * Linked entries, by title — only the ones a visitor can open: an Unlisted
+     * one too, since linking it here was the writer's own choice, as a link
+     * in its text would be (`Post::reachable()`).
+     */
     private static function entries(string $stored): string
     {
         $links = [];
         foreach ((array) json_decode($stored, true) as $id) {
             $post = Post::find((int) $id);
-            if ($post === null || !Post::onSite($post)) {
+            if ($post === null || !Post::reachable($post)) {
                 continue;
             }
             $tp   = (string) Registry::publicSlug((string) $post['post_type']);

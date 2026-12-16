@@ -80,7 +80,7 @@ $letRentals   = \Cms\Rentals\Rental::sweep();
 $rentalNotes  = \Cms\Rentals\Lifecycle::remind();
 $flaggedHolds = \Cms\Rentals\Lifecycle::flagHolds();
 echo 'Let go ' . $letRentals . ' rental' . ($letRentals === 1 ? '' : 's') . ' not paid for while its units were held; sent '
-    . $rentalNotes . ' rental reminder' . ($rentalNotes === 1 ? '' : 's') . '; told staff of ' . $flaggedHolds . ' deposit hold'
+    . $rentalNotes . ' rental reminder' . ($rentalNotes === 1 ? '' : 's') . '; warned of ' . $flaggedHolds . ' deposit hold'
     . ($flaggedHolds === 1 ? '' : 's') . " running out.\n";
 
 // SHOP WEBHOOKS THAT FAILED, sent again when their next try is due, and the

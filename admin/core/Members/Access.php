@@ -38,7 +38,7 @@ final class Access
     public const SOURCES = [
         'bought'  => 'Bought',
         'free'    => 'Taken free',
-        'granted' => 'Given by staff',
+        'granted' => 'Given in the admin',
     ];
 
     /** @var array<string, bool> what `has()` found in this request, forgotten by every change */

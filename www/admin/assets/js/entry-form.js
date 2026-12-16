@@ -29,7 +29,7 @@
         return null;
     }
 
-    /* ═══ 1. STATUS → PASSWORD, AND MEMBERS ═══════════════════════════════
+    /* ═══ 1. STATUS → PASSWORD, MEMBERS, AND UNLISTED'S ADDRESS ═══════════
        A password box that is always on screen asks every author to think about
        a setting that applies to one status in five. It appears when it is the
        thing you are configuring and is gone otherwise.
@@ -38,9 +38,10 @@
        input still POSTs, so switching away from Password and saving would keep
        re-hashing a password nobody can see. */
     function bindStatus(select) {
-        // THE PASSWORD BOX FOR PASSWORD, AND WHO IT IS FOR, FOR MEMBERS: each
-        // shown and sent for its own status alone.
-        var boxes = [['[data-password-field]', 'password'], ['[data-members-field]', 'members']];
+        // THE PASSWORD BOX FOR PASSWORD, WHO IT IS FOR, FOR MEMBERS, AND THE
+        // ADDRESS TO GIVE, FOR UNLISTED: each shown for its own status alone.
+        var boxes = [['[data-password-field]', 'password'], ['[data-members-field]', 'members'],
+                     ['[data-unlisted-field]', 'unlisted']];
 
         function sync() {
             for (var i = 0; i < boxes.length; i++) {
@@ -692,12 +693,17 @@
         var why = '';
         if (el.type === 'number') {
             // A spreadsheet's figure is the same number typed: the column's own
-            // prefix and thousands in threes come off ($1,250.00 is 1250.00);
-            // anything else that is not a number is refused, never guessed at.
+            // prefix and suffix and thousands in threes come off ($1,250.00 is
+            // 1250.00, 12 kg is 12); anything else that is not a number is
+            // refused, never guessed at.
             var box    = closest(el, '.prefixed');
-            var prefix = box ? box.querySelector('.prefixed__prefix').textContent.trim() : '';
+            var pre    = box ? box.querySelector('.prefixed__prefix') : null;
+            var post   = box ? box.querySelector('.prefixed__suffix') : null;
+            var prefix = pre ? pre.textContent.trim() : '';
+            var suffix = post ? post.textContent.trim() : '';
             var n      = v.replace(/\u00a0/g, ' ');
             if (prefix && n.indexOf(prefix) === 0) { n = n.slice(prefix.length).trim(); }
+            if (suffix && n.length > suffix.length && n.slice(-suffix.length) === suffix) { n = n.slice(0, -suffix.length).trim(); }
             if (/^-?\d{1,3}([, ]\d{3})+(\.\d+)?$/.test(n)) { n = n.replace(/[, ]/g, ''); }
             if (n !== '' && !/^-?(\d+(\.\d*)?|\.\d+)$/.test(n)) {
                 why = '"' + v + '" is not a number.';
@@ -1427,13 +1433,14 @@
 
     // A COURSE PUBLISHED UNFINISHED ASKS FIRST (`Content\Courses::missing()`):
     // the form names what it lacks while it is not on the site, and Published
-    // chosen arms the question confirm.js asks; any other status disarms it.
+    // or Unlisted chosen, each read by anyone, arms the question confirm.js
+    // asks; any other status disarms it.
     (function () {
         var form   = doc.querySelector('form[data-publish-ask]');
         var status = form ? form.querySelector('#f-status') : null;
         if (!form || !status) { return; }
         function arm() {
-            if (status.value === 'published') {
+            if (status.value === 'published' || status.value === 'unlisted') {
                 form.setAttribute('data-confirm', form.getAttribute('data-publish-ask'));
                 form.setAttribute('data-confirm-detail', form.getAttribute('data-publish-ask-detail') || '');
                 form.setAttribute('data-confirm-verb', 'Publish anyway');

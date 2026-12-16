@@ -37,7 +37,7 @@ final class Gate
     public static function draw(array $row, string $canonical, ?string $typeKey = null): void
     {
         $course = !empty($row['members_course_id']) ? Post::find((int) $row['members_course_id']) : null;
-        if ($course !== null && !Post::onSite($course)) {
+        if ($course !== null && !Post::reachable($course)) {
             $course = null;
         }
         $here = (string) (parse_url($canonical, PHP_URL_PATH) ?: '/');

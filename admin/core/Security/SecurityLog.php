@@ -41,6 +41,8 @@ final class SecurityLog
     public const SESSION_ENDED    = 'session_ended';
     /** An account's two-step sign-in was set up, changed or turned off (migration 063) — `detail` says which. */
     public const TWO_STEP_CHANGED = 'two_step_changed';
+    /** A passkey added or removed (migration 175): 'added “name”', 'removed “name”', '… by <administrator>'. */
+    public const PASSKEY_CHANGED  = 'passkey_changed';
     /** A NAME ran out of attempts and is locked from addresses it has never signed in from (migration 064). */
     public const ACCOUNT_LOCKED   = 'account_locked';
     /** A locked name was let back in — by the emailed link, or by `user_id` from the Lockouts tab. */
@@ -142,6 +144,9 @@ final class SecurityLog
             self::PASSWORD_RESET   => str_contains($detail, 'wrong')
                 ? ['rotate', 'Password replaced', '']
                 : ['rotate', 'Reset by link', ''],
+            self::PASSKEY_CHANGED  => str_starts_with($detail, 'added')
+                ? ['key', 'Passkey added', 'status--active']
+                : ['key', 'Passkey removed', ''],
             self::TWO_STEP_CHANGED => match (true) {
                 str_contains($detail, 'set up')       => ['mobile', 'Two-step set up', 'status--active'],
                 str_contains($detail, 'backup codes') => ['list-ol', 'New backup codes', ''],
@@ -156,6 +161,8 @@ final class SecurityLog
                 $detail === 'trap username'             => ['user-slash', 'Trap name', ''],
                 $detail === 'hidden field filled'       => ['location-crosshairs', 'Bot', ''],
                 $detail === 'wrong CAPTCHA answer'      => ['equals', 'Wrong answer', ''],
+                // A passkey's answer that did not check (`Passkeys::signIn()`).
+                str_starts_with($detail, 'passkey')     => ['key', 'Passkey refused', ''],
                 // The right password, for an account that is suspended.
                 $detail === 'account suspended'         => ['pause', 'Suspended account', ''],
                 default                                 => ['x', 'Wrong password', ''],

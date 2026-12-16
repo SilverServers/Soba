@@ -113,8 +113,8 @@ final class BookingMail
         $email = trim((string) $booking['email']);
         $sent  = Mailer::send([$to], ($site !== '' ? $site . ' — ' : '') . 'booking request: ' . (string) $booking['title'] . ', ' . $when . ', ' . $name, $body,
             filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? ['reply_to' => $email, 'reply_to_name' => $name] : []);
-        Booking::log((int) $booking['id'], $sent ? 'Emailed staff at ' . $to . ' to confirm or decline it.'
-            : 'The email asking staff at ' . $to . ' to confirm or decline it could not be sent. Check Settings → Email.', 'Bookings');
+        Booking::log((int) $booking['id'], $sent ? 'Emailed ' . $to . ' to confirm or decline it.'
+            : 'The email asking ' . $to . ' to confirm or decline it could not be sent. Check Settings → Email.', 'Bookings');
 
         return $sent;
     }
