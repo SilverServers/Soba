@@ -88,6 +88,10 @@
   width: auto;
   display: block;
   flex: none;
+  /* A FULL BAR NARROWS THE BRAND, and no picture is wider than its box: a wide
+     logo is drawn smaller there, whole, and never pressed out of shape. */
+  object-fit: contain;
+  object-position: left center;
 }
 
 /* Non-production environment badge. A NEUTRAL chip — the TEXT carries the
@@ -256,7 +260,7 @@
   font-size: 11px;
   font-weight: var(--fw-medium);
   border-radius: var(--r);
-  background: var(--accent);
+  background: var(--accent-solid, var(--accent));
   color: var(--ink-on-strong);
   margin-left: 2px;
 }

@@ -212,6 +212,25 @@
     });
 
     /**
+     * A LINK FIELD'S OPEN — `[data-link-field]` holds the address box and its
+     * Open link (`ContentType\FieldRenderer::renderLink()`). Open follows what
+     * is typed, shown only while it is an http(s) address or a path on this
+     * site, the rule the field is checked by on save
+     * (`SEO\Redirects::isAllowedTarget()`); a path opens on the public site
+     * (`data-link-base`).
+     */
+    document.addEventListener('input', function (e) {
+        var box = e.target.closest ? e.target.closest('[data-link-field]') : null;
+        var open = box ? box.querySelector('[data-link-open]') : null;
+        if (!open || e.target.tagName !== 'INPUT') { return; }
+        var to = e.target.value.trim();
+        var path = to.charAt(0) === '/' && to.charAt(1) !== '/';
+        var kept = path || /^https?:\/\//i.test(to);
+        open.hidden = !kept;
+        if (kept) { open.href = path ? (box.getAttribute('data-link-base') || '') + to : to; }
+    });
+
+    /**
      * REVEAL — `<select data-reveal="name">` shows only the controls marked
      * `data-reveal-for="name"` whose `data-reveal-when` names its value
      * (several, space-separated). Without script every control shows, and

@@ -107,7 +107,7 @@ final class ShopOps
     {
         foreach ($results as $r) {
             if (($r['op'] ?? '') === 'set_order_status') {
-                \Cms\Commerce\OrderMail::statusChanged((int) $r['order_id'], (string) $r['to'], self::by($ctx));
+                \Cms\Commerce\OrderMail::statusChanged((int) $r['order_id'], (string) $r['to'], self::by($ctx), (string) $r['from'], !empty($r['told']));
             }
         }
     }
@@ -200,8 +200,7 @@ final class ShopOps
                 $row['details']['Tracking'] = trim(self::text($t['carrier'] ?? null) . ' ' . self::text($t['number']));
             }
             // WHAT THE CUSTOMER IS SENT, said before it is approved.
-            $mail = \Cms\Commerce\OrderMail::STATUS_MAIL[$to] ?? null;
-            if ($mail !== null && (string) Option::get($mail, '1') === '1') {
+            if (\Cms\Commerce\OrderMail::emails((int) ($op['order_id'] ?? 0), $settled ? self::text($op['from'] ?? null) : (string) ($order['status'] ?? ''), $to)) {
                 $row['details']['Emails'] = $order !== null ? (string) $order['email'] : 'the customer';
             }
         } elseif ($type === 'create_coupon') {
@@ -385,7 +384,7 @@ final class ShopOps
             throw new \RuntimeException('Order #' . $id . ' could not be moved to ' . Order::statusLabel((string) $op['to']) . '.');
         }
 
-        return ['op' => 'set_order_status', 'order_id' => $id, 'from' => (string) $order['status'], 'to' => (string) $op['to'],
+        return ['op' => 'set_order_status', 'order_id' => $id, 'from' => (string) $order['status'], 'to' => (string) $op['to'], 'told' => Order::told(),
                 'paid_at_was' => $order['paid_at'], 'tracking_was' => $was, 'tracking' => $tracking];
     }
 

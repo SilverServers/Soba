@@ -63,6 +63,7 @@ class RentalSettingsController
             'rule'            => $text('rule'),
             'closed_free'     => !empty($_POST['closed_free']) ? '1' : '0',
             'hours'           => $text('hours'),
+            'due_by'          => $text('due_by'),
             'hold_minutes'    => $text('hold_minutes'),
             'hold_days'       => $text('hold_days'),
             'deposit_cap'     => $text('deposit_cap'),
@@ -74,6 +75,7 @@ class RentalSettingsController
             'alert_email'     => $text('alert_email'),
             'terms'           => str_replace("\r\n", "\n", (string) ($_POST['terms'] ?? '')),
             'ask_street'      => !empty($_POST['ask_street']) ? '1' : '0',
+            'ask_place'       => !empty($_POST['ask_place']) ? '1' : '0',
             'ask_time'        => !empty($_POST['ask_time']) ? '1' : '0',
             'ask_jobsite'     => !empty($_POST['ask_jobsite']) ? '1' : '0',
             'fees'            => self::typedRows($_POST['fees'] ?? [], ['name', 'amount', 'kind', 'on', 'taxed']),
@@ -97,6 +99,9 @@ class RentalSettingsController
         }
         if (!in_array($form['hours'], ['open', 'any'], true)) {
             $errors['hours'] = 'Choose the days a rental can start and end.';
+        }
+        if ($form['due_by'] !== '' && \Cms\Bookings\Schedule::time($form['due_by']) === null) {
+            $errors['due_by'] = 'Due back by is a time of day, or blank for the day\'s closing time.';
         }
         if (!ctype_digit($form['hold_minutes']) || (int) $form['hold_minutes'] < Settings::LEAST_HOLD || (int) $form['hold_minutes'] > 1440) {
             $errors['hold_minutes'] = 'Units are held while they are paid for ' . Settings::LEAST_HOLD . ' minutes at least, and a day at most.';
@@ -142,6 +147,7 @@ class RentalSettingsController
                 'manager'     => json_encode($value, JSON_THROW_ON_ERROR),
                 'deposit_cap' => (string) $cap,
                 'gap_days', 'hold_minutes', 'hold_days', 'most_days' => (string) (int) $value,
+                'due_by'      => $value !== '' ? substr((string) \Cms\Bookings\Schedule::time($value), 0, 5) : '',
                 default       => (string) $value,
             };
         }

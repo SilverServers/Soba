@@ -13,7 +13,7 @@ use Cms\Helpers\Url;
  * belonged to, who, and the note. Named as it was at the time, so a product
  * renamed since reads as it happened.
  *
- * @var array<string, mixed>       $product from `Product::find()`
+ * @var array<string, mixed>       $product a row of `posts`
  * @var list<array<string, mixed>> $moves
  */
 
@@ -54,7 +54,7 @@ ob_start();
                 <tbody>
                     <?php foreach ($moves as $move): ?>
                         <tr>
-                            <td><?= h(Dates::stamp((string) $move['created_at'])) ?></td>
+                            <td class="when"><?= h(Dates::stamp((string) $move['created_at'])) ?></td>
                             <td><?= h((string) $move['label']) ?></td>
                             <td class="num"><?= (int) $move['change_qty'] > 0 ? '+' : '' ?><?= (int) $move['change_qty'] ?></td>
                             <td class="num"><?= $move['qty_after'] !== null ? (int) $move['qty_after'] : '' ?></td>

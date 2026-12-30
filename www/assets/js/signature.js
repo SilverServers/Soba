@@ -104,3 +104,109 @@
         window.addEventListener('resize', maybeResize);
     });
 })(window, document);
+
+/**
+ * NAMES AND INITIALS IN ANY SCRIPT — drawn here, for the signed copy.
+ *
+ * A document's signed copy is a PDF with the letters of Western European
+ * languages and no others. A signer who types their name as 陳大文 has the
+ * font for it on the device they typed it on, so the line is drawn here as a
+ * small picture and sent beside the text (`doc[id][drawn][name]`, and
+ * `doc[id][drawn][initials][n]` for each mark's initials). The server keeps
+ * the text as typed, and prints the picture only where it has no letters of
+ * its own (`Documents\Signing`).
+ *
+ * Nothing is sent for a plain name, for a letter this device has no font for,
+ * or where the browser keeps a page from reading what it drew: the copy then
+ * says that the name is kept with the signing record.
+ *
+ * The fields are found by name, so a theme's own checkout needs nothing more
+ * than the ones it posts already.
+ */
+(function (window, document) {
+    'use strict';
+
+    // THE PDF'S OWN MEASURES (`Documents\Pdf`): four pixels to the point, in
+    // its size of type, the letters standing on the 48th of 68 rows.
+    var TALL = 68, LINE = 48, SIZE = 42, WIDEST = 1520;
+    var FIELD = /^(doc\[\d+\])\[(name|initials)\]((?:\[\d+\])?)$/;
+
+    var canvas = document.createElement('canvas');
+    var ctx    = canvas.getContext ? canvas.getContext('2d') : null;
+    if (!ctx) { return; }
+
+    function font(size, bold) {
+        return (bold ? 'bold ' : '') + size + 'px Helvetica, Arial, sans-serif';
+    }
+
+    // WHETHER THIS DEVICE HAS THE LETTER: one it has no font for is drawn as
+    // the same empty box as a number no letter was ever given (U+0378).
+    var seen = {};
+    function boxed(letter) {
+        canvas.width  = 84;
+        canvas.height = TALL;
+        ctx.font = font(SIZE, false);
+        ctx.fillText(letter, 8, LINE);
+        return canvas.toDataURL();
+    }
+    function has(letter) {
+        if (!(letter in seen)) {
+            var drawn = boxed(letter);
+            seen[letter] = drawn === boxed(' ') || drawn !== boxed('\u0378');
+        }
+        return seen[letter];
+    }
+
+    function picture(text, bold) {
+        var letters = Array.from(text).filter(function (c) { return c > '\u00FF'; });
+        if (!letters.length || !letters.every(has)) { return ''; }
+
+        // MADE TO FIT, a long name or a tall script by a smaller type.
+        ctx.font = font(SIZE, bold);
+        var m    = ctx.measureText(text);
+        var size = Math.floor(SIZE * Math.min(1, WIDEST / Math.max(m.width, 1),
+            LINE / Math.max(m.actualBoundingBoxAscent || 0, 1), (TALL - LINE) / Math.max(m.actualBoundingBoxDescent || 0, 1)));
+        ctx.font = font(size, bold);
+        m = ctx.measureText(text);
+        var before = Math.max(0, Math.ceil(m.actualBoundingBoxLeft || 0));
+
+        canvas.width  = before + Math.ceil(Math.max(m.width, m.actualBoundingBoxRight || 0, 1));
+        canvas.height = TALL;
+        ctx.font      = font(size, bold);
+        ctx.fillStyle = '#000';
+        ctx.fillText(text, before, LINE);
+        return canvas.toDataURL('image/png');
+    }
+
+    function keep(field) {
+        var part = FIELD.exec(field.name || '');
+        if (!part || !field.form) { return; }
+        var initials = part[2] === 'initials';
+        // INITIALS ARE KEPT IN CAPITALS, with the spaces and full stops
+        // between them left out (`Documents\Marks`), so they are drawn so.
+        var text  = initials ? field.value.replace(/[\s.]+/g, '').toUpperCase() : field.value.trim();
+        var name  = part[1] + '[drawn][' + part[2] + ']' + part[3];
+        var value = field.form.elements.namedItem(name);
+        var drawn = text === '' ? '' : picture(text, initials);
+        if (!value) {
+            if (drawn === '') { return; }
+            value = document.createElement('input');
+            value.type = 'hidden';
+            value.name = name;
+            field.form.appendChild(value);
+        }
+        value.value = drawn;
+    }
+
+    var forms = [];
+    Array.prototype.forEach.call(document.querySelectorAll('[data-signature]'), function (box) {
+        var form = box.closest('form');
+        if (!form || forms.indexOf(form) !== -1) { return; }
+        forms.push(form);
+        // AS IT IS TYPED, not on submit, as a signature is written above.
+        ['input', 'change'].forEach(function (type) {
+            form.addEventListener(type, function (e) { keep(e.target); });
+        });
+        Array.prototype.forEach.call(form.elements, keep);
+    });
+})(window, document);

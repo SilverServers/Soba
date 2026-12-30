@@ -12,7 +12,7 @@ use PDO;
  * TEMPORARY ACCESS — a sign-in link to share with someone, with a lifespan
  * and a limit on its uses.
  *
- * An administrator makes one on Security → Temporary access, for someone who
+ * An administrator makes one on Security → People and access, for someone who
  * needs in for a while: a developer, a designer, a contractor. It makes an
  * ACCOUNT OF ITS OWN, so what that person does is theirs in every log, never
  * the owner's. That account is:

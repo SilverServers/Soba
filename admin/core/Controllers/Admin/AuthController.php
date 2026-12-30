@@ -396,17 +396,25 @@ class AuthController
      * page on the internet can trigger with an <img> is a nuisance, and it costs
      * nothing to refuse. Without the token, a signed-in visitor is simply taken
      * back to the dashboard.
+     *
+     * NOBODY SIGNED IN is turned away as at any other admin address. Signing
+     * out ends at the sign-in page, so answering a stranger here would hand
+     * them its address once it has moved (`LoginUrl`).
      */
     public function logout(array $vars = []): void
     {
-        if (Auth::check() && !Csrf::matches((string) ($_GET['_token'] ?? ''))) {
+        if (!Auth::check()) {
+            LoginUrl::turnAway();
+        }
+
+        if (!Csrf::matches((string) ($_GET['_token'] ?? ''))) {
             header('Location: ' . ADMIN_URL);
             exit;
         }
 
         // Where a rule sends this account after signing out — asked
         // while it is still signed in.
-        Auth::logout(Auth::check() ? LoginRedirection::afterSignOut((array) Auth::user()) : null);
+        Auth::logout(LoginRedirection::afterSignOut((array) Auth::user()));
     }
 
     /**

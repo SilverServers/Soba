@@ -8,13 +8,14 @@ use Cms\Helpers\Dates;
 use Cms\Helpers\Url;
 use Cms\Models\Order;
 use Cms\Security\Csrf;
+use Cms\Security\Passkeys;
 use Cms\Ui\OrderStatus;
 
 /**
  * ONE MEMBER: their name and address to change, their orders, the courses
  * open to them (`Members\Access`), with a course to give, and their account:
- * whether the address is proved, where they are signed in, a lock on it and
- * the way past it. The order page's layout, document and aside
+ * whether the address is proved, where they are signed in, their passkeys, a
+ * lock on it and the way past it. The order page's layout, document and aside
  * (`.panel__grid`), as a customer's.
  *
  * Every change that cannot be undone in a click asks first in words
@@ -35,6 +36,7 @@ $m     = $member;
 $id    = (int) $m['id'];
 $who   = (string) ($m['name'] !== '' ? $m['name'] : $m['email']);
 $base  = 'members/' . $id;
+$passkeys = Passkeys::of($id, Passkeys::MEMBERS);
 $field = static function (string $key, string $label, string $type, array $old, array $errors): void {
     $message = (string) ($errors[$key] ?? '');
     ?>
@@ -264,13 +266,45 @@ ob_start();
                     <div class="form-card__section" data-member-lock>
                         <?= panel_title('Locked', 'password') ?>
                         <p class="form-help">
-                            Too many wrong passwords: signing in is paused until
+                            Too many wrong passwords: signing in with one is paused until
                             <?= h(Dates::stamp((string) $lock['until_at'])) ?>, except from places they have signed in from before.
                         </p>
                         <form method="post" action="<?= h(Url::admin($base . '/lift')) ?>">
                             <?= Csrf::field() ?>
                             <div class="form-actions form-actions--bare"><button type="submit" class="btn btn--sm" data-member-lift>Lift the lock</button></div>
                         </form>
+                    </div>
+                <?php endif; ?>
+
+                <?php // A PASSKEY ON A DEVICE THEY HAVE LOST is removed here, as an
+                      // admin user's is on their account; they add their own. ?>
+                <?php if ($passkeys !== []): ?>
+                    <div class="form-card__section" data-member-passkeys>
+                        <?= panel_title('Passkeys', 'passkeys') ?>
+                        <div class="list list--bleed entry-list">
+                            <?php foreach ($passkeys as $pk): ?>
+                                <div class="list__row" data-member-passkey="<?= (int) $pk['id'] ?>">
+                                    <div class="entry-list__main">
+                                        <span class="list__row-title"><?= h($pk['name']) ?></span>
+                                        <div class="list__row-sub">
+                                            Added <?= h(Dates::short($pk['created_at'])) ?><?php
+                                            if ($pk['last_used_at'] !== null): ?> · last used <?= h(Dates::short($pk['last_used_at'])) ?><?php endif; ?>
+                                        </div>
+                                    </div>
+                                    <div></div>
+                                    <div class="list__row-meta"></div>
+                                    <div class="list__row-actions">
+                                        <form method="post" action="<?= h(Url::admin($base . '/passkeys/' . (int) $pk['id'] . '/remove')) ?>"
+                                              data-confirm="Remove the passkey “<?= h($pk['name']) ?>”?"
+                                              data-confirm-detail="It signs them in no more, and they are signed out everywhere. Their password stays as it is."
+                                              data-confirm-verb="Remove">
+                                            <?= Csrf::field() ?>
+                                            <button type="submit" class="btn btn--sm">Remove</button>
+                                        </form>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
                     </div>
                 <?php endif; ?>
 

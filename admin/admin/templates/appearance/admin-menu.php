@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Cms\Helpers\Asset;
 use Cms\Helpers\Url;
 use Cms\Security\Csrf;
+use Cms\Ui\Icons;
 use Cms\Ui\Sidebar;
 
 /**
@@ -13,8 +14,11 @@ use Cms\Ui\Sidebar;
  * THE COLUMN AS A LIST, as the Menus screen draws a menu, and with its
  * classes: each heading and each row of the column in the order it is drawn,
  * dragged up and down to move and right or left to go under the heading
- * above or out from under it, each opening to its label, whether it is shown,
- * and the Move links that do what a drag does without a pointer. The list is
+ * above or out from under it, each opening to its label, its mark, whether it
+ * is shown, and the Move links that do what a drag does without a pointer.
+ * A mark is chosen in one dialog for the whole list, the Menus screen's grid of
+ * every mark with its search (`data-column-marks`); Its own takes the choice
+ * away, and a heading added here then wears its first row's. The list is
  * kept in `items_json` by `column-editor.js`; with no script it posts back as
  * it was drawn.
  *
@@ -126,12 +130,15 @@ ob_start();
                                     $gid    = (string) $item['heading'];
                                     $cmsGroup   = isset($groups[$gid]);
                                     $name   = $cmsGroup ? (string) $groups[$gid]['label'] : (string) ($item['label'] ?? $item['name'] ?? '');
-                                    $shown  = (string) ($item['label'] ?? $name); ?>
-                                    <div class="menu-item column-heading" data-column-heading="<?= h($gid) ?>" data-depth="0" style="--menu-depth: 0"<?= !empty($item['new']) ? ' data-column-new' : '' ?>>
+                                    $shown  = (string) ($item['label'] ?? $name);
+                                    $ownMark = $cmsGroup ? Sidebar::iconFor((string) $groups[$gid]['icon']) : '';
+                                    $mark   = (string) ($item['icon'] ?? $ownMark); ?>
+                                    <div class="menu-item column-heading" data-column-heading="<?= h($gid) ?>" data-depth="0" style="--menu-depth: 0"<?= !empty($item['new']) ? ' data-column-new' : '' ?>
+                                         data-column-icon="<?= h((string) ($item['icon'] ?? '')) ?>" data-column-own-icon="<?= h($ownMark) ?>">
                                         <div class="menu-item__bar" data-column-grip>
                                             <span class="menu-item__title" data-column-title><?= h($shown) ?></span>
                                             <span class="menu-item__kind">
-                                                <span class="menu-item__glyph" aria-hidden="true"><?= $cmsGroup ? icon(Sidebar::iconFor((string) $groups[$gid]['icon']), 'icon icon--sm') : '' ?></span>
+                                                <span class="menu-item__glyph" aria-hidden="true" data-column-glyph><?= $mark !== '' ? icon($mark, 'icon icon--sm') : '' ?></span>
                                                 <span>Heading<?= !empty($item['new']) ? ' · new' : '' ?></span>
                                             </span>
                                             <button type="button" class="icon-btn menu-item__caret" data-column-caret aria-expanded="false"
@@ -147,6 +154,13 @@ ob_start();
                                                            value="<?= h((string) ($item['label'] ?? ($cmsGroup ? '' : $name))) ?>"
                                                            placeholder="<?= h($cmsGroup ? $name : 'Its words') ?>"<?= $cmsGroup ? '' : ' required' ?> autocomplete="off">
                                                 </div>
+                                                <span class="menu-fields__label">Mark</span>
+                                                <div class="menu-fields__control">
+                                                    <button type="button" class="btn btn--sm" data-column-mark aria-haspopup="dialog">
+                                                        <span class="menu-item__glyph" aria-hidden="true" data-column-mark-glyph><?= $mark !== '' ? icon($mark, 'icon icon--sm') : '' ?></span>
+                                                        <span data-column-mark-name><?= h(isset($item['icon']) ? Icons::label((string) $item['icon']) : 'Its own') ?></span>
+                                                    </button>
+                                                </div>
                                             </div>
                                             <div class="menu-item__move">
                                                 <span class="menu-item__move-label">Move</span>
@@ -155,7 +169,7 @@ ob_start();
                                                 <button type="button" class="link link--xs" data-column-top>To the top</button>
                                             </div>
                                             <div class="menu-item__foot">
-                                                <span class="menu-item__orig"><?= $cmsGroup ? h("The CMS's " . $name . ', its mark the CMS’s') : 'Added here, its mark its first row’s' ?></span>
+                                                <span class="menu-item__orig"><?= $cmsGroup ? h("The CMS's " . $name . ', its own mark the CMS’s') : 'Added here, its own mark its first row’s' ?></span>
                                                 <?php if ($cmsGroup): ?>
                                                     <button type="submit" class="link link--xs" name="action" value="heading:<?= h($gid) ?>" data-column-put-back>Put back as the CMS draws it</button>
                                                 <?php endif; ?>
@@ -169,13 +183,16 @@ ob_start();
                                     if ($row === null) { continue; }
                                     $first = $id === \Cms\Ui\ColumnArrangement::FIRST;
                                     $label = (string) ($item['label'] ?? '');
-                                    $depth = (int) $item['depth']; ?>
+                                    $depth = (int) $item['depth'];
+                                    $ownMark = Sidebar::iconFor((string) $row['icon']);
+                                    $mark  = (string) ($item['icon'] ?? $ownMark); ?>
                                     <div class="menu-item" data-column-row="<?= h($id) ?>" data-depth="<?= $depth ?>" style="--menu-depth: <?= $depth ?>"
-                                         data-roles="<?= h(implode(' ', $row['roles'])) ?>"<?= $first ? ' data-column-first' : '' ?><?= !empty($item['new']) ? ' data-column-new' : '' ?>>
+                                         data-roles="<?= h(implode(' ', $row['roles'])) ?>"<?= $first ? ' data-column-first' : '' ?><?= !empty($item['new']) ? ' data-column-new' : '' ?>
+                                         data-column-icon="<?= h((string) ($item['icon'] ?? '')) ?>" data-column-own-icon="<?= h($ownMark) ?>">
                                         <div class="menu-item__bar"<?= $first ? '' : ' data-column-grip' ?>>
                                             <span class="menu-item__title" data-column-title><?= h($label !== '' ? $label : (string) $row['label']) ?></span>
                                             <span class="menu-item__kind">
-                                                <span class="menu-item__glyph" aria-hidden="true" data-column-glyph><?= icon(Sidebar::iconFor((string) $row['icon']), 'icon icon--sm') ?></span>
+                                                <span class="menu-item__glyph" aria-hidden="true" data-column-glyph><?= icon($mark, 'icon icon--sm') ?></span>
                                                 <span data-column-state><?= !empty($item['hidden']) ? 'Hidden' : '' ?><?= !empty($item['new']) ? (!empty($item['hidden']) ? ' · new' : 'New') : '' ?></span>
                                             </span>
                                             <button type="button" class="icon-btn menu-item__caret" data-column-caret aria-expanded="false"
@@ -189,6 +206,13 @@ ob_start();
                                                 <div class="menu-fields__control">
                                                     <input class="input input--sm" type="text" id="cr-<?= h($id) ?>" data-column-label maxlength="60"
                                                            value="<?= h($label) ?>" placeholder="<?= h((string) $row['label']) ?>" autocomplete="off">
+                                                </div>
+                                                <span class="menu-fields__label">Mark</span>
+                                                <div class="menu-fields__control">
+                                                    <button type="button" class="btn btn--sm" data-column-mark aria-haspopup="dialog">
+                                                        <span class="menu-item__glyph" aria-hidden="true" data-column-mark-glyph><?= icon($mark, 'icon icon--sm') ?></span>
+                                                        <span data-column-mark-name><?= h(isset($item['icon']) ? Icons::label((string) $item['icon']) : 'Its own') ?></span>
+                                                    </button>
                                                 </div>
                                                 <?php if (!$first): ?>
                                                     <span class="menu-fields__label">Shown</span>
@@ -224,10 +248,10 @@ ob_start();
                         <p><button type="button" class="btn btn--sm" data-column-add-heading><?= icon('plus', 'icon icon--sm') ?> Add a heading</button></p>
 
                         <template data-column-heading-template>
-                            <div class="menu-item column-heading is-open" data-column-heading="" data-depth="0" style="--menu-depth: 0">
+                            <div class="menu-item column-heading is-open" data-column-heading="" data-depth="0" style="--menu-depth: 0" data-column-icon="" data-column-own-icon="">
                                 <div class="menu-item__bar" data-column-grip>
                                     <span class="menu-item__title" data-column-title>New heading</span>
-                                    <span class="menu-item__kind"><span class="menu-item__glyph" aria-hidden="true"></span><span>Heading</span></span>
+                                    <span class="menu-item__kind"><span class="menu-item__glyph" aria-hidden="true" data-column-glyph></span><span>Heading</span></span>
                                     <button type="button" class="icon-btn menu-item__caret" data-column-caret aria-expanded="true"
                                             data-tip="Show this heading's settings" aria-label="Show this heading's settings">
                                         <?= icon('angle-down', 'icon icon--sm') ?>
@@ -239,6 +263,13 @@ ob_start();
                                         <div class="menu-fields__control">
                                             <input class="input input--sm" type="text" data-column-label maxlength="60" placeholder="Its words" required autocomplete="off">
                                         </div>
+                                        <span class="menu-fields__label">Mark</span>
+                                        <div class="menu-fields__control">
+                                            <button type="button" class="btn btn--sm" data-column-mark aria-haspopup="dialog">
+                                                <span class="menu-item__glyph" aria-hidden="true" data-column-mark-glyph></span>
+                                                <span data-column-mark-name>Its own</span>
+                                            </button>
+                                        </div>
                                     </div>
                                     <div class="menu-item__move">
                                         <span class="menu-item__move-label">Move</span>
@@ -247,7 +278,7 @@ ob_start();
                                         <button type="button" class="link link--xs" data-column-top>To the top</button>
                                     </div>
                                     <div class="menu-item__foot">
-                                        <span class="menu-item__orig">Added here, its mark its first row’s</span>
+                                        <span class="menu-item__orig">Added here, its own mark its first row’s</span>
                                         <button type="button" class="link link--xs" data-column-remove>Remove the heading, its rows staying</button>
                                     </div>
                                 </div>
@@ -320,7 +351,7 @@ ob_start();
 
     <form id="column-default" method="post" action="<?= h(Url::admin('appearance/admin-menu')) ?>"
           data-confirm="Put back the CMS's column for <?= h($plural($for)) ?>?"
-          data-confirm-detail="Every row, label and heading arranged here goes, and + New and the counts offer everything again."
+          data-confirm-detail="Every row, label, mark and heading arranged here goes, and + New and the counts offer everything again."
           data-confirm-verb="Put it back">
         <?= Csrf::field() ?>
         <input type="hidden" name="for" value="<?= h($for) ?>">
@@ -336,6 +367,43 @@ ob_start();
             <input type="hidden" name="action" value="everyone">
         </form>
     <?php endif; ?>
+
+    <?php // ONE DIALOG OF MARKS for the whole list, opened from a row's or a
+          // heading's Mark: the Menus screen's grid of every mark, with its
+          // search, and Its own first. Outside the form, so its radios are
+          // never posted; Done writes the choice to the row
+          // (`data-column-icon`), and `items_json` carries it. ?>
+    <?php $allIcons = Icons::all(); ?>
+    <dialog class="modal" data-column-marks aria-labelledby="column-marks-title">
+        <div class="modal__inner">
+            <h2 class="modal__title" id="column-marks-title">Mark</h2>
+            <p class="modal__body" data-column-marks-for></p>
+            <div class="icon-picker">
+                <span class="icon-picker__preview" data-column-marks-preview></span>
+                <input class="input input--sm input--search" type="search" data-column-marks-search autocomplete="off" spellcheck="false"
+                       placeholder="Search <?= count($allIcons) ?> marks" aria-label="Search marks">
+            </div>
+            <p class="form-help mi-icons__chosen" data-column-marks-chosen>Its own</p>
+            <div class="mi-icons" role="radiogroup" aria-labelledby="column-marks-title" data-column-marks-grid>
+                <label class="mi-icons__cell mi-icons__cell--none" title="Its own">
+                    <input type="radio" name="column-mark" value="" data-column-mark-choice aria-label="Its own">
+                    <span>Its own</span>
+                </label>
+                <?php foreach ($allIcons as $slug): ?>
+                    <?php $markName = Icons::label($slug); ?>
+                    <label class="mi-icons__cell" title="<?= h($markName) ?>" data-column-mark-words="<?= h(strtolower($markName . ' ' . $slug)) ?>">
+                        <input type="radio" name="column-mark" value="<?= h($slug) ?>" data-column-mark-choice aria-label="<?= h($markName) ?>">
+                        <?= Icons::render($slug, 'icon icon--lg') ?>
+                    </label>
+                <?php endforeach; ?>
+            </div>
+            <p class="form-help" data-column-marks-empty hidden>No mark matches that.</p>
+            <div class="modal__actions">
+                <button type="button" class="btn" data-column-marks-cancel>Cancel</button>
+                <button type="button" class="btn btn--primary" data-column-marks-done>Done</button>
+            </div>
+        </div>
+    </dialog>
     <?php endif; ?>
 
 </div>

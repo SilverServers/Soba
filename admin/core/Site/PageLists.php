@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Site;
 
 use Cms\ContentType\Registry;
+use Cms\ContentType\StaffView;
 use Cms\ContentType\TaxonomyRegistry;
 use Cms\Helpers\Theme;
 use Cms\Helpers\Url;
@@ -35,7 +36,8 @@ final class PageLists
     /**
      * Every page the active theme names, by its address, each with what it
      * lists: `kind` (type or terms), `key`, `plural`, `single`, `open` (the
-     * list's screen) and `add` (the screen that adds one).
+     * list's screen) and `add` (the screen that adds one, '' for someone who
+     * may not: a taxonomy says who adds its terms, `StaffView::addsTerms()`).
      *
      * @return array<string, list<array{kind: string, key: string, plural: string, single: string, open: string, add: string}>>
      */
@@ -124,7 +126,7 @@ final class PageLists
                 'plural' => Words::taxonomyLabel($tax),
                 'single' => (string) ($tax['label_single'] ?? $tax['label'] ?? $key),
                 'open'   => Url::admin($base),
-                'add'    => Url::admin($base . '/new'),
+                'add'    => StaffView::addsTerms($key) ? Url::admin($base . '/new') : '',
             ];
         }
         $type = Registry::get($name);

@@ -112,13 +112,10 @@ final class Agreement
         return Signing::fileBytes((int) ($office ? $agreement['office_pdf_id'] : $agreement['pdf_id']));
     }
 
-    /** When it is due back: "Tue, Dec 22, by 5:00 PM", or the day alone where the day has no hours. */
+    /** When it is due back: "Tue, Dec 22, by 5:00 PM", or the day alone (`Times::dueWords()`). */
     public static function due(array $rental): string
     {
-        $day   = (string) $rental['return_on'];
-        $hours = Availability::hoursOn($day);
-
-        return Basket::dayWords($day) . ($hours !== null ? ', by ' . Availability::timeName($hours['closes']) : '');
+        return Times::dueWords((string) $rental['return_on']);
     }
 
     /**
@@ -162,7 +159,13 @@ final class Agreement
         $lines = Rental::lines($id);
         $pdf   = new Pdf('Rental agreement, rental #' . $id, $site, $site !== '' ? $site : 'Website', $now);
 
-        $pdf->heading('Rental agreement')
+        // WHAT IS SIGNED FOR THE DAYS IT IS RENTED: not what was signed for days
+        // it was moved from. A name it has no letters for prints as its signer's
+        // browser drew it.
+        $signed   = array_values(array_filter(Signing::forRental($id), static fn (array $s): bool => $s['superseded_at'] === null));
+        $pictures = Signing::drawn($signed);
+        $pdf->draws($pictures)
+            ->heading('Rental agreement')
             ->fields([
                 'Rental'  => '#' . $id,
                 'Written' => ($stage === 'back' ? 'With everything back, ' : 'At check-out, ') . Dates::stamp($now->getTimestamp()),
@@ -248,14 +251,21 @@ final class Agreement
         }
 
         // ── WHAT WAS SIGNED, by whom, when and with what initials ───────────
-        $signed = Signing::forRental($id);
         if ($signed !== []) {
             $rows = [];
             foreach ($signed as $s) {
-                $marks = json_decode((string) ($s['initials'] ?? ''), true);
-                self::row($rows, (string) $s['title'], 'Version ' . (string) $s['version'] . ', signed by ' . (string) $s['name']
-                    . ((string) $s['signed_where'] === 'counter' ? ' at the counter' : ' at the checkout') . ', ' . Dates::stamp((string) $s['signed_at'])
-                    . (is_array($marks) && $marks !== [] ? "\n" . 'Initialled: ' . implode('; ', array_map(static fn (array $m): string => $m['label'] . ' ' . $m['initials'], $marks)) : ''));
+                $marks  = json_decode((string) ($s['initials'] ?? ''), true);
+                $marks  = is_array($marks) ? $marks : [];
+                $name   = (string) $s['name'];
+                $prints = Pdf::prints($name);
+                // INITIALS IT HAS NO LETTERS FOR are on the signed copy itself, beside what they are for.
+                $given  = array_map(static fn (array $m): string => $m['label'] . (Pdf::prints((string) $m['initials']) ? ' ' . $m['initials'] : ''), $marks);
+                self::row($rows, (string) $s['title'], 'Version ' . (string) $s['version'] . ', signed' . ($prints ? ' by ' . $name : '')
+                    . ' ' . Signing::where((string) $s['signed_where']) . ', ' . Dates::stamp((string) $s['signed_at'])
+                    . ($given !== [] ? "\n" . 'Initialled: ' . implode('; ', $given) : ''));
+                if (!$prints) {
+                    self::row($rows, 'Signed by', isset($pictures[$name]) ? $name : Pdf::KEPT);
+                }
             }
             $pdf->rule()->subheading('Signed')->fields($rows);
         }
@@ -269,6 +279,9 @@ final class Agreement
             if ($png !== null) {
                 $pdf->image($png, 200.0, 'The site\'s signature, as drawn.');
             }
+        }
+        if ($pdf->lossy()) {
+            $pdf->paragraph(Signing::NUMBERS);
         }
 
         return $pdf->output();
@@ -337,8 +350,8 @@ final class Agreement
 
     /**
      * WHAT IT COSTS: the rental's fees, the delivery's once it is quoted, the
-     * taxes as the shop's rates have them for where it was ordered (where the
-     * business is, for a rental staff added), the estimated total, and the
+     * taxes as the shop's rates have them for where its order was taxed (where
+     * the business is, for a rental staff added), the estimated total, and the
      * deposit apart from it.
      *
      * @param array<string, mixed> $rental
@@ -365,8 +378,8 @@ final class Agreement
         }
         $place = TaxRates::home();
         $order = (int) ($rental['order_id'] ?? 0) > 0 ? \Cms\Models\Order::find((int) $rental['order_id']) : null;
-        if ($order !== null && (string) ($order['billing_country'] ?? '') !== '') {
-            $place = ['country' => (string) $order['billing_country'], 'region' => (string) ($order['billing_region'] ?? '')];
+        if ($order !== null && (string) ($order['tax_country'] ?? '') !== '') {
+            $place = ['country' => (string) $order['tax_country'], 'region' => (string) ($order['tax_region'] ?? '')];
         }
         $inclusive = Tax::isInclusive();
         $taxes     = Tax::lines($fees + $delivery + $taxedFees, TaxRates::forPlace(TaxRates::all(), $place['country'], $place['region']), $inclusive);

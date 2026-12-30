@@ -272,7 +272,7 @@ final class Charges
             'confirm'        => 'true',
             'description'    => $label,
             'metadata'       => ['kind' => self::KIND, 'rental_id' => (string) $id],
-        ], 'rental-charges-' . $id . '-' . $owed);
+        ], 'rental-charges-' . (string) $rental['token'] . '-' . $owed);
         $status = (string) ($answer['body']['status'] ?? '');
         if ($answer['error'] !== '' || $status !== 'succeeded') {
             $why = $answer['error'] !== '' ? $answer['error'] : ($status === 'requires_action' ? 'the card asks the renter to approve the payment' : 'the payment is ' . str_replace('_', ' ', $status));

@@ -18,6 +18,11 @@
  * level; a row under a heading only straight after it or after another row
  * under it.
  *
+ * A ROW'S MARK, and a heading's, is chosen in one dialog for the whole list
+ * (`[data-column-marks]`), the Menus screen's grid of every mark with its
+ * search: Done writes it to the row (`data-column-icon`, blank for its own,
+ * `data-column-own-icon`) and its glyph, and `items_json` carries it.
+ *
  * THE PREVIEW is the column as the role chosen beside it sees it, drawn from
  * the list as it stands: each row that role opens (its `data-roles`) and that
  * is shown, and a heading only with such a row under it.
@@ -99,17 +104,22 @@
     /* ── THE LIST, AS THE SERVER READS IT ──────────────────────────────── */
     function sync() {
         var out = all().map(function (el) {
-            var t = textOf(el);
+            var t    = textOf(el);
+            var mark = el.getAttribute('data-column-icon') || '';
+            var item;
             if (isHeading(el)) {
-                return { heading: el.getAttribute('data-column-heading'), label: t.value !== '' ? t.value : null };
+                item = { heading: el.getAttribute('data-column-heading'), label: t.value !== '' ? t.value : null };
+            } else {
+                var shown = el.querySelector('[data-column-shown]');
+                item = {
+                    row: el.getAttribute('data-column-row'),
+                    label: t.value !== '' ? t.value : null,
+                    hidden: !!(shown && !shown.checked),
+                    depth: depthOf(el)
+                };
             }
-            var shown = el.querySelector('[data-column-shown]');
-            return {
-                row: el.getAttribute('data-column-row'),
-                label: t.value !== '' ? t.value : null,
-                hidden: !!(shown && !shown.checked),
-                depth: depthOf(el)
-            };
+            if (mark !== '') { item.icon = mark; }
+            return item;
         });
         json.value = JSON.stringify(out);
         drawPreview();
@@ -200,6 +210,116 @@
         preview.appendChild(list);
     }
 
+    /* ── A ROW'S MARK ──────────────────────────────────────────────────── */
+    var marks   = doc.querySelector('[data-column-marks]');
+    var grid    = marks ? marks.querySelector('[data-column-marks-grid]') : null;
+    var search  = marks ? marks.querySelector('[data-column-marks-search]') : null;
+    var marking = null;   // the row or heading whose mark is being chosen
+
+    function choiceFor(slug) {
+        var found = null;
+        if (grid) {
+            Array.prototype.forEach.call(grid.querySelectorAll('[data-column-mark-choice]'), function (r) {
+                if (r.value === slug) { found = r; }
+            });
+        }
+        return found;
+    }
+
+    /** A mark's glyph at the row's size, cloned from the grid: one source for the markup. */
+    function markGlyph(slug) {
+        var r   = slug ? choiceFor(slug) : null;
+        var svg = r ? r.parentNode.querySelector('svg') : null;
+        if (!svg) { return ''; }
+        var copy = svg.cloneNode(true);
+        copy.setAttribute('class', 'icon icon--sm');
+        copy.setAttribute('width', '12');    // as `Icons::render()` sizes icon--sm
+        copy.setAttribute('height', '12');
+        return copy.outerHTML;
+    }
+
+    function markName(slug) {
+        var r = slug ? choiceFor(slug) : null;
+        return r ? r.getAttribute('aria-label') : 'Its own';
+    }
+
+    /** The row's glyph and its Mark button, from its mark or its own. */
+    function drawMark(el) {
+        var chosen = el.getAttribute('data-column-icon') || '';
+        var html   = markGlyph(chosen || el.getAttribute('data-column-own-icon') || '');
+        var bar    = el.querySelector('[data-column-glyph]');
+        var glyph  = el.querySelector('[data-column-mark-glyph]');
+        var name   = el.querySelector('[data-column-mark-name]');
+        if (bar) { bar.innerHTML = html; }
+        if (glyph) { glyph.innerHTML = html; }
+        if (name) { name.textContent = markName(chosen); }
+    }
+
+    /** The dialog's preview and words follow the radio chosen. */
+    function drawChoice() {
+        var on    = grid ? grid.querySelector('[data-column-mark-choice]:checked') : null;
+        var value = on ? on.value : '';
+        var own   = marking ? marking.getAttribute('data-column-own-icon') || '' : '';
+        var box   = marks.querySelector('[data-column-marks-preview]');
+        var words = marks.querySelector('[data-column-marks-chosen]');
+        if (box) { box.innerHTML = markGlyph(value || own); }
+        if (words) {
+            words.textContent = value !== '' ? markName(value)
+                : (own !== '' ? 'Its own: ' + markName(own) : "Its own: its first row's");
+        }
+    }
+
+    function filterMarks() {
+        if (!grid || !search) { return; }
+        var want  = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+        var shown = 0;
+        Array.prototype.forEach.call(grid.querySelectorAll('[data-column-mark-words]'), function (cell) {
+            var hay = cell.getAttribute('data-column-mark-words');
+            var ok  = want.every(function (w) { return hay.indexOf(w) !== -1; });
+            cell.hidden = !ok;
+            if (ok) { shown++; }
+        });
+        var empty = marks.querySelector('[data-column-marks-empty]');
+        if (empty) { empty.hidden = shown > 0; }
+    }
+
+    function openMarks(el) {
+        if (!marks || !grid || typeof marks.showModal !== 'function') { return; }
+        marking = el;
+        var r = choiceFor(el.getAttribute('data-column-icon') || '') || choiceFor('');
+        if (r) { r.checked = true; }
+        var whose = marks.querySelector('[data-column-marks-for]');
+        if (whose) { whose.textContent = 'For ' + (textOf(el).shown || 'the new heading') + '.'; }
+        if (search) { search.value = ''; }
+        filterMarks();
+        drawChoice();
+        marks.showModal();
+        if (r) { r.focus(); }
+    }
+
+    if (marks && grid) {
+        grid.addEventListener('change', drawChoice);
+        if (search) { search.addEventListener('input', filterMarks); }
+        marks.addEventListener('click', function (e) {
+            if (e.target.closest('[data-column-marks-cancel]')) {
+                marks.close();
+            } else if (e.target.closest('[data-column-marks-done]')) {
+                var on = grid.querySelector('[data-column-mark-choice]:checked');
+                if (marking) {
+                    marking.setAttribute('data-column-icon', on ? on.value : '');
+                    drawMark(marking);
+                    sync();
+                }
+                marks.close();
+            }
+        });
+        marks.addEventListener('close', function () {
+            var back = marking ? marking.querySelector('[data-column-mark]') : null;
+            marking = null;
+            if (back) { back.focus(); }
+        });
+    }
+
     /* ── CLICKS ────────────────────────────────────────────────────────── */
     function addHeading() {
         if (!template) { return; }
@@ -226,6 +346,12 @@
 
         var el = e.target.closest('[data-column-row], [data-column-heading]');
         if (!el || !rows.contains(el)) { return; }
+
+        if (e.target.closest('[data-column-mark]')) {
+            e.preventDefault();
+            openMarks(el);
+            return;
+        }
 
         var caret = e.target.closest('[data-column-caret]');
         if (caret) {

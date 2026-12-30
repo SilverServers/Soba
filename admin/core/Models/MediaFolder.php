@@ -42,7 +42,8 @@ class MediaFolder
     }
 
     /**
-     * Return all folders sorted by name, each with a file_count.
+     * Return all folders sorted by name, each with a file_count: the files in
+     * it the signed-in account may see (`Media\Access`).
      *
      * @return array<int, array<string, mixed>>
      */
@@ -51,7 +52,7 @@ class MediaFolder
         $pdo  = Database::getInstance();
         $stmt = $pdo->query(
             "SELECT f.*,
-                    (SELECT COUNT(*) FROM attachments WHERE folder_id = f.id) AS file_count
+                    (SELECT COUNT(*) FROM attachments WHERE folder_id = f.id AND " . \Cms\Media\Access::sql() . ") AS file_count
              FROM media_folders f
              WHERE f.parent_id IS NULL
              ORDER BY f.name ASC"

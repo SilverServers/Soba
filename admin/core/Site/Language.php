@@ -387,6 +387,21 @@ final class Language
         self::$visiting = $visiting;
     }
 
+    /**
+     * What `$do` returns, made in the site's own language whatever the page's:
+     * an email to the site's own users that a visitor's form sends.
+     */
+    public static function inOwn(callable $do): mixed
+    {
+        $was         = self::$drawn;
+        self::$drawn = '';
+        try {
+            return $do();
+        } finally {
+            self::$drawn = $was;
+        }
+    }
+
     /** Is the page being drawn one a visitor reads? */
     public static function visiting(): bool
     {

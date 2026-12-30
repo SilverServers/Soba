@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace Cms\Controllers\Admin;
 
 use Cms\Auth\Auth;
+use Cms\Content\Copy;
 use Cms\Content\Courses;
+use Cms\Content\FeedImport;
 use Cms\ContentType\ArchetypeDefaults;
 use Cms\ContentType\Children;
-use Cms\ContentType\CopyRules;
 use Cms\ContentType\ListColumns;
 use Cms\ContentType\Patterns;
 use Cms\ContentType\ContentTypeSchema;
@@ -37,6 +38,9 @@ use Cms\Ui\Status;
  */
 class ContentTypeController
 {
+    /** How long Check now makes entries for (`handleFeedCheck()`). */
+    private const CHECK_SECONDS = 20.0;
+
     protected array $contentType;
 
     /** @var array<string, array<string, mixed>> Taxonomies attached to this Content Type, keyed by taxonomy key */
@@ -255,6 +259,17 @@ class ContentTypeController
             }
         }
 
+        // POSTS BROUGHT IN FROM A FEED (`Content\FeedImport`), shown to an
+        // editor, who may read it at once: where from, its last read, and what
+        // Check now just did, once (the bulk report's flash pattern).
+        $feed        = Auth::hasRole('editor') ? FeedImport::of($contentType) : null;
+        $feedRead    = $feed !== null ? FeedImport::state((string) $contentType['key']) : null;
+        $feedChecked = $_SESSION['feed_checked'] ?? null;
+        unset($_SESSION['feed_checked']);
+        $feedChecked = $feed !== null && is_array($feedChecked) && ($feedChecked['type'] ?? '') === $contentType['key']
+            ? ['type' => (string) $feedChecked['type'], 'error' => (string) ($feedChecked['error'] ?? ''), 'came' => (int) ($feedChecked['came'] ?? 0)]
+            : null;
+
         require $this->listTemplatePath();
     }
 
@@ -262,22 +277,41 @@ class ContentTypeController
     // Create
     // ----------------------------------------------------------------
 
+    /**
+     * A new entry's screen, its boxes empty; or, `?copy=` and an entry's
+     * number, that entry's in every one of them (`Content\Copy`), none of it
+     * saved until Create.
+     */
     public function showCreate(array $vars = []): void
     {
         Auth::requireAuth();
-        $user            = Auth::user();
-        $contentType     = $this->contentType;
-        $post            = null;
-        $meta            = [];
+        $user        = Auth::user();
+        $contentType = $this->contentType;
+        $post        = null;
+        $copied      = null;
+        if (isset($_GET['copy'])) {
+            // ONE THEY MAY CHANGE, and not in the trash, as its own screen asks.
+            $copied = $this->entryFor(['id' => is_scalar($_GET['copy']) ? $_GET['copy'] : 0]);
+            if ($copied === null) {
+                return;
+            }
+            if ((string) $copied['status'] === 'trash') {
+                http_response_code(404);
+                require ROOT_PATH . '/admin/templates/404.php';
+                return;
+            }
+        }
+        $start           = $copied !== null ? Copy::row($copied) : [];
+        $meta            = $copied !== null ? Copy::fields($copied) : [];
         $errors          = [];
         $cptTaxonomies   = $this->taxonomies;
-        $assignedTerms   = []; // empty on create — no post ID yet
-        $featuredImageId = 0;
-        $seoTitle        = null;
-        $metaDescription = null;
+        $assignedTerms   = $copied !== null ? Copy::terms($copied) : [];
+        $featuredImageId = (int) ($start['featured_image_id'] ?? 0);
+        $seoTitle        = $meta['_seo_title'] ?? null;
+        $metaDescription = $meta['_meta_description'] ?? null;
         [$parentType, $parentOptions, $parentId] =
-            $this->parentContext($post ?? null);
-        $authors = self::authorChoices($post ?? null, (string) $this->contentType['key']);
+            $this->parentContext($start);
+        $authors = self::authorChoices(null, (string) $this->contentType['key']);
         require $this->editTemplatePath();
     }
 
@@ -288,8 +322,13 @@ class ContentTypeController
         $contentType = $this->contentType;
         // Every line break posted is a LF, as stored (`Words::lineFeeds()`).
         $_POST = Words::lineFeeds($_POST);
+        // STARTED FROM ANOTHER ENTRY (`Content\Copy`): in its language, and
+        // with what the screen has no box for.
+        $copied = $this->copiedFrom($_POST['copy_of'] ?? null);
+        $start  = $copied !== null ? Copy::row($copied) : [];
+        $lang   = (string) ($start['lang'] ?? '');
 
-        [$errors, $meta] = $this->validateAndSanitize($_POST);
+        [$errors, $meta] = $this->validateAndSanitize($_POST, null, $lang);
 
         if (!empty($errors)) {
             $post            = null;
@@ -305,7 +344,9 @@ class ContentTypeController
             return;
         }
 
-        [$status, $passwordHash] = $this->resolveStatusAndPassword($_POST, null);
+        // A COPY OF ONE THAT NEEDS A PASSWORD takes the original's, unless one
+        // is typed: only where its type's copies keep their status.
+        [$status, $passwordHash] = $this->resolveStatusAndPassword($_POST, $copied !== null ? $start : null);
         // The date the owner chose, or none — and a live entry with none is
         // stamped by the model with the moment it went live. A PRIVATE entry
         // is no longer stamped just for being saved: that stamp became its
@@ -323,19 +364,20 @@ class ContentTypeController
         // A LESSON'S ADDRESS IS UNIQUE WITHIN ITS COURSE (`Content\Courses`).
         $scope   = Courses::scopeFor((string) $contentType['key'], is_scalar($_POST['parent_id'] ?? null) ? (int) $_POST['parent_id'] : null);
         $slug    = $rawSlug !== '' && !$made ? $rawSlug
-            : Post::generateSlug($this->slugMade($meta, $_POST, null, $title) ?? ($rawSlug !== '' ? $rawSlug : $title), null, '', $scope);
+            : Post::generateSlug($this->slugMade($meta, $_POST, null, $title) ?? ($rawSlug !== '' ? $rawSlug : $title), null, $lang, $scope);
 
         $id = Post::create([
             'post_type'         => $contentType['key'],
             'title'             => $title,
             'slug'              => $slug,
             'slug_scope'        => $scope,
+            'lang'              => $lang,
             'content'           => in_array('content', $contentType['supports'], true)
-                                     ? ($_POST['content'] ?? '') : '',
+                                     ? ($_POST['content'] ?? '') : (string) ($start['content'] ?? ''),
             'status'            => $status,
             'password_hash'     => $passwordHash,
             'members_course_id' => \Cms\Members\Access::formCourse($_POST, $status),
-            'featured_image_id' => !empty($_POST['featured_image_id']) ? (int) $_POST['featured_image_id'] : null,
+            'featured_image_id' => (int) ($_POST['featured_image_id'] ?? $start['featured_image_id'] ?? 0) ?: null,
             'published_at'      => $publishedAt,
             'unpublish_at'      => self::unpublishAtFrom(null),
             // A new entry goes at the END of a hand-ordered list, not the front.
@@ -346,13 +388,19 @@ class ContentTypeController
             // An EMPTY box is "last", not zero. `??` alone would not catch it:
             // the input posts `''`, which is present, and `(int) ''` is 0 — so
             // leaving the field alone, which the placeholder invites, would have
-            // done the exact opposite of what it says.
+            // done the exact opposite of what it says. NO SUCH BOX, on a type
+            // nobody arranges by hand: a copy keeps its original's place.
             'menu_order'        => trim((string) ($_POST['menu_order'] ?? '')) !== ''
                                      ? (int) $_POST['menu_order']
-                                     : Post::nextPosition($contentType['key']),
+                                     : ($copied !== null && !array_key_exists('menu_order', $_POST)
+                                         ? (int) $copied['menu_order'] : Post::nextPosition($contentType['key'])),
             'author_id'         => $user['id'],
-        ] + self::excerptFrom($contentType));
-        $this->numberInPatterns($id, trim((string) ($_POST['title'] ?? '')) === '', !($rawSlug !== '' && !$made), $meta, $_POST, $title, '');
+        ] + self::excerptFrom($contentType) + array_intersect_key($start, ['excerpt' => true]));
+        $this->numberInPatterns($id, trim((string) ($_POST['title'] ?? '')) === '', !($rawSlug !== '' && !$made), $meta, $_POST, $title, $lang);
+        // BEFORE ITS BOXES ARE SAVED, so what they hold is what stays.
+        if ($copied !== null) {
+            Copy::rest($copied, $id, (int) $user['id']);
+        }
 
         self::saveParent($id, $contentType);
         Courses::rescope($id);
@@ -374,6 +422,9 @@ class ContentTypeController
             Meta::set($id, '_meta_description', trim($_POST['meta_description'] ?? '') ?: null);
             self::saveSearchAndSocial($id);
         }
+        if (Registry::hasPages((string) $this->contentType['key'])) {
+            self::saveOffsite($id);
+        }
 
         // Save taxonomy term assignments (sidebar panels)
         foreach ($this->taxonomies as $taxKey => $tax) {
@@ -389,7 +440,7 @@ class ContentTypeController
         // marker says it was drawn, and an empty list then means none.
         if (!empty($_POST['variations_panel'])
             && in_array('product', (array) ($contentType['archetypes'] ?? []), true)
-            && \Cms\Commerce\Variation::cardFor((string) $contentType['key'], 0)) {
+            && \Cms\Commerce\Variation::cardFor((string) $contentType['key'], (int) ($copied['id'] ?? 0))) {
             $rows = $_POST['variations'] ?? [];
             \Cms\Commerce\Variation::sync($id, is_array($rows) ? $rows : []);
         }
@@ -601,6 +652,9 @@ class ContentTypeController
             Meta::set((int) $vars['id'], '_meta_description', trim($_POST['meta_description'] ?? '') ?: null);
             self::saveSearchAndSocial((int) $vars['id']);
         }
+        if (Registry::hasPages((string) $this->contentType['key'])) {
+            self::saveOffsite((int) $vars['id']);
+        }
 
         // Save taxonomy term assignments (sidebar panels)
         foreach ($this->taxonomies as $taxKey => $tax) {
@@ -703,11 +757,12 @@ class ContentTypeController
             self::rowAnswer(403, ['error' => 'Only someone who can change this ' . mb_strtolower((string) ($parentType['label_single'] ?? 'entry')) . ' can add to it.']);
         }
 
+        // WHAT ITS ROW HAS NO BOX FOR starts as its own screen would start it.
         $_POST = Words::lineFeeds($_POST);
         $kept  = [];
         foreach ($this->contentType['fields'] as $field) {
             if (!self::isColumn($columns, (string) $field['key'])) {
-                $kept[(string) $field['key']] = null;
+                $kept[(string) $field['key']] = FieldRenderer::starting($field);
             }
         }
         $data = $this->rowData($columns, null);
@@ -734,6 +789,9 @@ class ContentTypeController
             if (($column['type'] ?? '') !== 'title') {
                 Meta::set($id, (string) $column['key'], $sanitized[(string) $column['key']] ?? null);
             }
+        }
+        foreach (array_filter($kept, 'is_string') as $fieldKey => $starts) {
+            Meta::set($id, (string) $fieldKey, $starts);
         }
 
         // ITS OWN PANELS, now that it has an id to hold them (a module's
@@ -905,6 +963,26 @@ class ContentTypeController
         }
 
         self::rowAnswer(200, ['data' => ['moved' => Post::setOrder($ids)]]);
+    }
+
+    /**
+     * POST /admin/{type}/feed — Check now, on the list of a type that brings
+     * in posts from a feed (`Content\FeedImport::read()`): its feed read at
+     * once. It makes entries for at most CHECK_SECONDS, so the screen answers
+     * before a browser or a proxy gives up; any it had no time for come at the
+     * next read, which is due at once. What it did is said once on the list.
+     */
+    public function handleFeedCheck(array $vars = []): void
+    {
+        Auth::requireRole('editor');
+        $key = (string) $this->contentType['key'];
+        if (FeedImport::of($this->contentType) !== null) {
+            @set_time_limit(120);
+            $read = FeedImport::read($key, self::CHECK_SECONDS);
+            $_SESSION['feed_checked'] = ['type' => $key, 'error' => (string) $read['error'], 'came' => count((array) $read['came'])];
+        }
+        header('Location: ' . Url::admin((string) $this->contentType['admin_slug']));
+        exit;
     }
 
     /**
@@ -1081,98 +1159,6 @@ class ContentTypeController
     }
 
     /**
-     * An entry copied, to start the next one from, with its fields, terms,
-     * picture and parent, as its type wants it (`ContentType\CopyRules`):
-     * "(copy)" after its title, or the type's own words or none; Private, off
-     * the site, or its original's status; and every field, or all but those
-     * the type names. Its address is made from its title as a new entry's is.
-     * A product's options and photos come too.
-     *
-     * A PRODUCT'S COPY HAS NO CODES AND NO STOCK. A SKU names one thing, so
-     * each is left blank to be typed; and the copy is a different thing on
-     * the shelf, so it holds nothing until its own stock is counted in.
-     * Anything else may be changed on the copy's own screen, which is where
-     * this leads.
-     */
-    public function handleCopy(array $vars = []): void
-    {
-        Auth::requireAuth();
-        $post = $this->entryFor($vars);
-        if ($post === null) {
-            return;
-        }
-        if ((string) $post['status'] === 'trash') {
-            http_response_code(404);
-            require ROOT_PATH . '/admin/templates/404.php';
-            return;
-        }
-
-        // In the entry's own language, as a copy of a translation is one, and
-        // as its type wants it.
-        $rules = CopyRules::for((string) $post['post_type']);
-        $lang  = (string) $post['lang'];
-        $title = CopyRules::title((string) $post['title'], $rules['suffix']);
-        $same  = $rules['status'] === 'same';
-        $user  = Auth::user();
-        $newId = Post::create([
-            'post_type'         => (string) $post['post_type'],
-            'title'             => $title,
-            'slug'              => Post::generateSlug($title, null, $lang, (int) ($post['slug_scope'] ?? 0)),
-            'slug_scope'        => (int) ($post['slug_scope'] ?? 0),
-            'lang'              => $lang,
-            'content'           => (string) ($post['content'] ?? ''),
-            'excerpt'           => $post['excerpt'] ?? null,
-            'status'            => $same ? (string) $post['status'] : 'private',
-            'password_hash'     => $same && (string) $post['status'] === 'password' ? ($post['password_hash'] ?? null) : null,
-            'members_course_id' => $same && (string) $post['status'] === 'members' ? ($post['members_course_id'] ?? null) : null,
-            'featured_image_id' => $post['featured_image_id'] ?? null,
-            'menu_order'        => (int) ($post['menu_order'] ?? 0),
-            'author_id'         => (int) $user['id'],
-        ]);
-        // A CHILD STAYS WITH ITS PARENT: a club's event copied is the same
-        // club's next event.
-        if (!empty($post['parent_id'])) {
-            Post::setParent($newId, (int) $post['parent_id']);
-        }
-
-        $id      = (int) $post['id'];
-        $meta    = Meta::getAll($id);
-        $counted = (string) ($meta[\Cms\Commerce\Stock::MANAGE] ?? '') === '1';
-        foreach ($meta as $key => $value) {
-            if (CopyRules::skips($rules['skip'], (string) $key)) {
-                continue;
-            }
-            Meta::set($newId, (string) $key, match ((string) $key) {
-                \Cms\Commerce\Product::SKU   => '',
-                \Cms\Commerce\Stock::QTY    => '0',
-                \Cms\Commerce\Product::STOCK => $counted ? \Cms\Commerce\Product::OUT_OF_STOCK : $value,
-                default                       => $value,
-            });
-        }
-        $copyRows = array_map(static function (array $v): array {
-            unset($v['id']);
-            $v['sku']       = '';
-            $v['stock_qty'] = 0;
-            return $v;
-        }, \Cms\Commerce\Variation::forProduct($id));
-        \Cms\Commerce\Variation::copyRows($newId, $copyRows);
-        foreach (array_keys($this->taxonomies) as $taxKey) {
-            Term::setPostTerms($newId, (string) $taxKey, array_map(
-                static fn (array $t): int => (int) $t['id'],
-                Term::forPosts([$id], [(string) $taxKey])[$id][(string) $taxKey] ?? []
-            ));
-        }
-        // A COURSE COPIED TAKES ITS CURRICULUM: each module and lesson, in its
-        // order, the copy Private as its rules say (`Content\Courses`).
-        if (Courses::isCourseType((string) $post['post_type'])) {
-            Courses::copyCurriculum($post, $newId, (int) $user['id']);
-        }
-
-        header('Location: ' . ADMIN_URL . '/' . $this->contentType['admin_slug'] . '/' . $newId . '/edit', true, 303);
-        exit;
-    }
-
-    /**
      * ITS VERSION IN THE SECOND LANGUAGE (`Content\Translation`): the one it
      * has, or a Private copy made now with its fields and terms, opened for
      * translating. Refused with no second language, for a translation, in the
@@ -1198,13 +1184,6 @@ class ContentTypeController
     }
 
     /**
-     * The fields without the product's (`product_…`, the `product` archetype's):
-     * what a translation that sells its original's keeps.
-     *
-     * @param list<array<string, mixed>> $fields
-     * @return list<array<string, mixed>>
-     */
-    /**
      * WHAT A COURSE SELLS FOR IS NOT A COURSE AUTHOR'S (`Product::PRICE_KEYS`):
      * their save writes every field but the price and the sale, which keep
      * what is stored. Anyone else's writes them all.
@@ -1219,6 +1198,13 @@ class ContentTypeController
             : $fields;
     }
 
+    /**
+     * The fields without the product's (`product_…`, the `product` archetype's):
+     * what a translation that sells its original's keeps.
+     *
+     * @param list<array<string, mixed>> $fields
+     * @return list<array<string, mixed>>
+     */
     private static function withoutProductFields(array $fields): array
     {
         return array_values(array_filter($fields, static fn (array $f): bool =>
@@ -1261,10 +1247,19 @@ class ContentTypeController
     public function handleRestore(array $vars = []): void
     {
         Auth::requireAuth();
-        if ($this->entryFor($vars) === null) {
+        $post = $this->entryFor($vars);
+        if ($post === null) {
             return;
         }
-        Post::restore((int) $vars['id']);
+        if (Post::restore((int) $post['id'])) {
+            $_SESSION['entry_bulk_report'] = [
+                'type'    => (string) $this->contentType['key'],
+                'action'  => 'restore',
+                'done'    => 1,
+                'skipped' => [],
+                'one'     => ['id' => (int) $post['id'], 'title' => (string) $post['title']],
+            ];
+        }
         header('Location: ' . ADMIN_URL . '/' . $this->contentType['admin_slug'] . '/trash');
         exit;
     }
@@ -1382,6 +1377,7 @@ class ContentTypeController
         }
 
         $done    = 0;
+        $last    = null;
         $skipped = [];
         $acts    = in_array($action, ['trash', 'restore', 'delete'], true)
                 || ($action === 'edit' && $request !== null);
@@ -1423,6 +1419,7 @@ class ContentTypeController
                 Post::delete($id);
             }
             $done++;
+            $last = ['id' => $id, 'title' => (string) $post['title']];
         }
 
         $_SESSION['entry_bulk_report'] = [
@@ -1430,6 +1427,8 @@ class ContentTypeController
             'action'  => $action,
             'done'    => $done,
             'skipped' => $skipped,
+            // THE ONE RESTORED, for the trash to name and open.
+            'one'     => $action === 'restore' && $done === 1 ? $last : null,
         ];
         header('Location: ' . $this->bulkReturn());
         exit;
@@ -2107,6 +2106,27 @@ class ContentTypeController
     }
 
     /**
+     * Published elsewhere: the original's address, `_offsite_url`, and the
+     * site's name, `_offsite_source` (`Post::offsite()`). Empty removes the
+     * row. As `saveSearchAndSocial()`, the key being posted is what says the
+     * panel was there; `validateAndSanitize()` has refused an address that is
+     * not https.
+     */
+    private static function saveOffsite(int $id): void
+    {
+        foreach (['offsite_url' => '_offsite_url', 'offsite_source' => '_offsite_source'] as $posted => $key) {
+            if (!array_key_exists($posted, $_POST)) {
+                continue;
+            }
+            $value = is_scalar($_POST[$posted]) ? trim((string) $_POST[$posted]) : '';
+            if ($posted === 'offsite_source') {
+                $value = mb_substr($value, 0, 80);
+            }
+            $value !== '' ? Meta::set($id, $key, $value) : Meta::delete($id, $key);
+        }
+    }
+
+    /**
      * The publish date this save stores, in UTC.
      *
      * The box posts `published_local` — wall-clock time in the site's zone. An
@@ -2213,6 +2233,21 @@ class ContentTypeController
     }
 
     /**
+     * The entry a new one was started from, as its form names it, or null: an
+     * entry of this type the person may change, not since put in the trash. A
+     * new entry whose original is gone by then is saved as it stands.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function copiedFrom(mixed $id): ?array
+    {
+        $post = is_scalar($id) && (int) $id > 0 ? Post::find((int) $id) : null;
+
+        return $post !== null && (string) $post['post_type'] === (string) $this->contentType['key']
+            && (string) $post['status'] !== 'trash' && Auth::canChange($post) ? $post : null;
+    }
+
+    /**
      * Validate base fields (title required) + all Content Type custom fields.
      *
      * @param array<string, mixed>      $postData
@@ -2303,6 +2338,16 @@ class ContentTypeController
         $ending = self::endingProblem($postData);
         if ($ending !== null) {
             $errors[] = $ending;
+        }
+        // PUBLISHED ELSEWHERE: a whole https address, on another site. One on
+        // this site would answer its own address with itself (`Post::offsite()`).
+        if (array_key_exists('offsite_url', $postData) && Registry::hasPages((string) $this->contentType['key'])) {
+            $offsite = is_scalar($postData['offsite_url']) ? trim((string) $postData['offsite_url']) : '';
+            if ($offsite !== '' && !Post::isOffsiteUrl($offsite)) {
+                $errors[] = 'The address of the original must be a whole web address beginning with https://, such as https://name.substack.com/p/its-title.';
+            } elseif ($offsite !== '' && strcasecmp(Post::offsiteHost($offsite), Post::offsiteHost(\Cms\Helpers\Url::public(''))) === 0) {
+                $errors[] = 'The address of the original is on this site. Leave it empty, or add a redirect under Redirects.';
+            }
         }
         // AN ITEM RENTED BY THE DAY: its Units card's rows (`Rentals\Units::problems()`).
         if (array_key_exists('rental_units_card', $postData) && \Cms\Rentals\Item::isType((string) $this->contentType['key'])) {

@@ -13,6 +13,7 @@ use Cms\Security\SecurityLog;
 use Cms\Security\TemporaryAccess;
 use Cms\Security\TwoStep;
 use Cms\Security\WebAuthn;
+use Cms\Ui\SecurityScreens;
 
 /**
  * AN ACCOUNT'S PASSKEYS, from its own account screen (`Security\Passkeys`;
@@ -50,7 +51,7 @@ class PasskeyController
             return;
         }
         if (!TwoStep::confirmed()) {
-            echo json_encode(['confirm' => Url::admin('confirm') . '?return=' . rawurlencode('/admin/users/' . (int) $me['id'] . '/edit')]);
+            echo json_encode(['confirm' => Url::admin('confirm') . '?return=' . rawurlencode(self::screen((int) $me['id'], $_GET['back'] ?? ''))]);
             return;
         }
 
@@ -62,7 +63,7 @@ class PasskeyController
     {
         Auth::requireAuth();
         $id = (int) Auth::user()['id'];
-        TwoStep::requireConfirmed('/admin/users/' . $id . '/edit');
+        TwoStep::requireConfirmed(self::screen($id, $_POST['back'] ?? ''));
         if (!WebAuthn::available() || TemporaryAccess::is($id)) {
             $this->back($id, '');
         }
@@ -87,7 +88,7 @@ class PasskeyController
         if (!$self && ($me['role'] ?? '') !== 'admin') {
             $this->back((int) $me['id'], '');
         }
-        TwoStep::requireConfirmed('/admin/users/' . $targetId . '/edit');
+        TwoStep::requireConfirmed(self::screen($targetId, $_POST['back'] ?? ''));
 
         $target = User::find($targetId);
         $name   = $target !== null ? Passkeys::remove($targetId, (int) $vars['pid']) : null;
@@ -101,10 +102,22 @@ class PasskeyController
         $this->back($targetId, $self ? 'passkey-off' : 'passkey-removed');
     }
 
-    /** Back to an account's screen, to its passkeys. */
+    /**
+     * The screen a passkey was added or removed on, as an admin path: the
+     * account's own, or Security → Signing in, which shows an administrator
+     * their own.
+     */
+    private static function screen(int $userId, mixed $back): string
+    {
+        return $back === 'security' && Auth::hasRole('admin') && $userId === (int) (Auth::user()['id'] ?? 0)
+            ? '/admin/' . SecurityScreens::path('passkeys')
+            : '/admin/users/' . $userId . '/edit';
+    }
+
+    /** Back to that screen, at its passkeys. */
     private function back(int $userId, string $done): never
     {
-        header('Location: ' . ADMIN_URL . '/users/' . $userId . '/edit'
+        header('Location: ' . Url::admin(substr(self::screen($userId, $_POST['back'] ?? ''), strlen('/admin/')))
             . ($done !== '' ? '?done=' . rawurlencode($done) : '') . '#passkeys', true, 303);
         exit;
     }

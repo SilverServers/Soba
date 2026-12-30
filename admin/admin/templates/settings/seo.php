@@ -482,7 +482,7 @@ $tabUrl = static fn (string $key): string
                             <select class="select" id="f-google-consent-page" name="google_consent_page">
                                 <option value="">None</option>
                                 <?php foreach (\Cms\Models\Page::all() as $_consentPage): ?>
-                                    <?php if ((string) $_consentPage['status'] !== 'published') { continue; } ?>
+                                    <?php if (!\Cms\Models\Post::reachable($_consentPage)) { continue; } ?>
                                     <option value="<?= (int) $_consentPage['id'] ?>"<?= $opt('google_consent_page') === (string) $_consentPage['id'] ? ' selected' : '' ?>><?= h((string) $_consentPage['title']) ?></option>
                                 <?php endforeach; ?>
                             </select>

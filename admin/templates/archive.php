@@ -20,6 +20,7 @@
  */
 
 use Cms\Models\Media;
+use Cms\Site\Words;
 
 $archetypes = $contentType['archetypes'] ?? ['post'];
 $isListing  = in_array('listing', $archetypes, true);
@@ -32,7 +33,7 @@ $isEvent    = in_array('event', $archetypes, true);
     <?php // AN EVENTS LIST AS A CALENDAR TO SUBSCRIBE TO (`Content\Calendar`):
           // a calendar app given this address keeps itself up to date. ?>
     <?php if ($isEvent && \Cms\Content\Calendar::has((string) ($contentType['key'] ?? ''))): ?>
-        <p class="archive-header__calendar"><a href="<?= htmlspecialchars(\Cms\Content\Calendar::url((string) $contentType['key'])) ?>"><?= htmlspecialchars(\Cms\Site\Words::of('calendar_subscribe')) ?></a></p><?php /* audit-ok: the link's own verb, which the system draws */ ?>
+        <p class="archive-header__calendar"><a href="<?= htmlspecialchars(\Cms\Content\Calendar::url((string) $contentType['key'])) ?>"><?= htmlspecialchars(\Cms\Site\Words::of('calendar_subscribe')) ?></a></p>
     <?php endif; ?>
 </div>
 
@@ -46,7 +47,7 @@ $shopTools = $shopTools ?? null;
 ?>
 <?php if ($shopTools !== null): ?>
     <form class="shop-sort" method="get" action="<?= htmlspecialchars(\Cms\Helpers\Url::archive((string) \Cms\ContentType\Registry::publicSlug((string) ($contentType['key'] ?? '')))) ?>">
-        <label class="u-visually-hidden" for="shop-sort">Sort</label><?php /* audit-ok: the field's own label */ ?>
+        <label class="u-visually-hidden" for="shop-sort"><?= Words::say('sort') ?></label>
         <select class="shop-variant" id="shop-sort" name="sort">
             <?php foreach ($shopTools['sorts'] as $key => $word): ?>
                 <option value="<?= htmlspecialchars($key) ?>"<?= $shopTools['sort'] === $key ? ' selected' : '' ?>><?= htmlspecialchars($word) ?></option>
@@ -55,30 +56,28 @@ $shopTools = $shopTools ?? null;
         <?php foreach ($shopTools['filters'] as $taxKey => $filter): ?>
             <label class="u-visually-hidden" for="shop-<?= htmlspecialchars($taxKey) ?>"><?= htmlspecialchars($filter['label']) ?></label>
             <select class="shop-variant" id="shop-<?= htmlspecialchars($taxKey) ?>" name="<?= htmlspecialchars($taxKey) ?>">
-                <option value="">Any <?= htmlspecialchars(mb_strtolower($filter['label'])) ?></option><?php /* audit-ok: the choice that narrows nothing, naming what it is a choice of */ ?>
+                <option value=""><?= Words::say('filter_any', ['what' => mb_strtolower($filter['label'])]) ?></option>
                 <?php foreach ($filter['terms'] as $slug => $name): ?>
                     <option value="<?= htmlspecialchars($slug) ?>"<?= $filter['current'] === $slug ? ' selected' : '' ?>><?= htmlspecialchars($name) ?></option>
                 <?php endforeach; ?>
             </select>
         <?php endforeach; ?>
-        <button type="submit" class="shop-btn shop-btn--quiet">Show</button><?php /* audit-ok: the form's one verb */ ?>
+        <button type="submit" class="shop-btn shop-btn--quiet"><?= Words::say('filter_show') ?></button>
     </form>
 <?php endif; ?>
 
 <?php if (empty($posts) && $shopTools !== null && $shopTools['active']): ?>
 
     <p class="post-list-empty">
-        <?php // audit-ok: what a list narrowed to nothing says — the system's state, with the way back. ?>
-        Nothing here matches that.
-        <a href="<?= htmlspecialchars(\Cms\Helpers\Url::archive((string) \Cms\ContentType\Registry::publicSlug((string) ($contentType['key'] ?? '')))) ?>">Show everything</a>
+        <?= Words::say('filter_none') ?>
+        <a href="<?= htmlspecialchars(\Cms\Helpers\Url::archive((string) \Cms\ContentType\Registry::publicSlug((string) ($contentType['key'] ?? '')))) ?>"><?= Words::say('filter_all') ?></a>
     </p>
 
 <?php elseif (empty($posts)): ?>
 
-    <?php // audit-ok: what an EMPTY list says. There is no entry to carry it. ?>
     <?php // AND THE WAY TO FILL IT, in the same line, for someone signed in who
-          // can (`Site\FirstStep`), never a visitor. audit-ok: an editor's
-          // link, not the site's words. ?>
+          // can (`Site\FirstStep`), never a visitor: an editor's link, not one
+          // of the site's words. ?>
     <p class="post-list-empty"><?= htmlspecialchars(\Cms\Site\Words::of('empty_archive')) ?>
         <?php if (($first = \Cms\Site\FirstStep::forList([(string) ($contentType['key'] ?? '')])) !== null): ?><a href="<?= htmlspecialchars($first['href']) ?>"><?= htmlspecialchars($first['label']) ?></a><?php endif; ?></p>
 
@@ -89,7 +88,6 @@ $shopTools = $shopTools ?? null;
           // `Content\Events`), and null when it does not, or the list is
           // not in date order. ?>
     <?php $pastFrom = $pastFrom ?? null; ?>
-    <?php // audit-ok: the theme's name for this part of the list, like "Related" — renamed in a site's own template. ?>
     <?php $pastTitle = \Cms\Site\Words::of('past_events'); ?>
     <?php $lists = $pastFrom === null ? [[null, $posts]]
         : array_values(array_filter([[null, array_slice($posts, 0, $pastFrom)], [$pastTitle, array_slice($posts, $pastFrom)]],

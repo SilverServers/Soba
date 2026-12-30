@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Cms\Commerce;
 
+use Cms\Site\Words as Phrases;
+
 /**
  * WHAT AN ORDER COMES TO — the one place that adds it up.
  *
@@ -98,11 +100,32 @@ final class Totals
      * for the shop's own place.
      *
      * COLLECTED, IT IS TAXED WHERE THE SHOP IS, because that is where the sale
-     * happens, and costs nothing to deliver.
+     * happens, and costs nothing to deliver. With a rental or a booking in it,
+     * it is taxed there too, where the rental is picked up and the booking kept
+     * (`Checkout::taxesHere()`): no estimate, and no address to wait for.
      *
      * @param array{country?: string, region?: string}|null $place where it is delivered
      */
     public static function forCart(?array $place = null, string $method = Shipping::DELIVERY): array
+    {
+        return self::basket($place, $method, $method === Shipping::PICKUP || Checkout::taxesHere() ? TaxRates::home() : $place);
+    }
+
+    /**
+     * The same sum at the checkout, for what its form says so far.
+     *
+     * @param array<string, string> $form `Checkout::readForm()`
+     */
+    public static function forCheckout(array $form): array
+    {
+        return self::basket(Checkout::deliveryPlace($form), Checkout::method($form), Checkout::taxPlace($form));
+    }
+
+    /**
+     * @param array{country?: string, region?: string}|null $place where it is delivered
+     * @param array{country?: string, region?: string}|null $taxed where it is taxed
+     */
+    private static function basket(?array $place, string $method, ?array $taxed): array
     {
         $pickup = $method === Shipping::PICKUP;
         $totals = self::of(
@@ -110,7 +133,7 @@ final class Totals
             self::cartShipping($place, $method),
             self::cartDiscount(),
             Cart::coupon(),
-            $pickup ? TaxRates::home() : $place,
+            $taxed,
             \Cms\Rentals\Fees::forCart()
         );
 
@@ -118,7 +141,7 @@ final class Totals
         // delivery line's own estimate, as the tax line has one.
         $totals['deliveryNote'] = Shipping::noteFor(Cart::subtotal(), $place, $method);
         if (Shipping::forCart($place, $method) > 0 && (int) $totals['shipping'] === 0) {
-            $totals['deliveryNote'] = 'Delivery is free with ' . Cart::coupon() . '.';
+            $totals['deliveryNote'] = Phrases::label('delivery_free_code', ['code' => Cart::coupon()]);
         }
         if ($place === null && !$pickup && Shipping::dependOnPlace(Shipping::rates())) {
             $home = TaxRates::home();
@@ -304,17 +327,17 @@ final class Totals
      */
     public static function rows(array $t): array
     {
-        $rows = [['Subtotal', (int) $t['subtotal'], false]];
+        $rows = [[Phrases::label('total_subtotal'), (int) $t['subtotal'], false]];
 
         if ((int) $t['discount'] > 0) {
             $code  = trim((string) ($t['coupon'] ?? ''));
-            $label = $code !== '' ? 'Discount (' . $code . ')' : 'Discount';
+            $label = $code !== '' ? Phrases::label('total_discount_code', ['code' => $code]) : Phrases::label('total_discount');
             $rows[] = [$label, -(int) $t['discount'], false];
         }
 
         if ((int) $t['shipping'] > 0) {
             $where  = trim((string) ($t['shippingPlace'] ?? ''));
-            $rows[] = [$where !== '' ? 'Delivery, estimated for ' . $where : 'Delivery', (int) $t['shipping'], false];
+            $rows[] = [$where !== '' ? Phrases::label('total_delivery_estimate', ['place' => $where]) : Phrases::label('total_delivery'), (int) $t['shipping'], false];
         }
 
         // EACH FEE BY ITS OWN NAME, after delivery and before the tax on it.
@@ -331,10 +354,10 @@ final class Totals
             }
             $label = TaxRates::line((string) $line['label'], (int) $line['rate']);
             if ($estimate !== '') {
-                $label .= ', estimated for ' . $estimate;
+                $label = Phrases::label('total_tax_estimate', ['tax' => $label, 'place' => $estimate]);
             }
             $rows[] = [
-                !empty($t['taxIncluded']) ? 'Includes ' . $label : $label,
+                !empty($t['taxIncluded']) ? Phrases::label('total_tax_included', ['tax' => $label]) : $label,
                 (int) $line['amount'],
                 !empty($t['taxIncluded']),
             ];

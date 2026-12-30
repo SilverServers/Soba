@@ -84,7 +84,12 @@ $slugHint         = $slugHint ?? '';
 // That logs `Trying to access array offset on null` on a page returning
 // **HTTP 200**, with nothing wrong on screen: the status code is not the
 // evidence.
-$permalinkIsNew = $slugValue === '' && $permalinkFollows;
+//
+// AN ADDRESS ALREADY THERE that was made from the title still follows it: a
+// create refused for something else comes back with one, and a copy starts
+// with one. `slug_auto` is what says it was made and not typed.
+$slugAuto       = isset($_POST['slug_auto']) ? $_POST['slug_auto'] === '1' : true;
+$permalinkIsNew = $permalinkFollows && ($slugValue === '' || (!empty($isNew) && $slugAuto));
 ?>
 <?php // ITS OWN CARD, above the two-column grid.
       //
@@ -202,7 +207,7 @@ $permalinkIsNew = $slugValue === '' && $permalinkFollows;
                   // is kept. ?>
             <?php if (!empty($isNew)): ?>
                 <input type="hidden" name="slug_auto" data-permalink-auto
-                       value="<?= isset($_POST['slug_auto']) ? ($_POST['slug_auto'] === '1' ? '1' : '') : '1' ?>">
+                       value="<?= $slugAuto ? '1' : '' ?>">
             <?php endif; ?>
         </div>
         <?php endif; ?>

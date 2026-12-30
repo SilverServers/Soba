@@ -18,6 +18,7 @@ declare(strict_types=1);
 use Cms\Commerce\Money;
 use Cms\Commerce\Shipping;
 use Cms\Commerce\Totals;
+use Cms\Site\Words;
 ?>
 <?php foreach (Totals::rows($totals) as [$label, $amount, $isNote]): ?>
     <div class="shop-totals__row<?= $isNote ? ' shop-totals__row--note' : '' ?>">
@@ -26,7 +27,7 @@ use Cms\Commerce\Totals;
     </div>
 <?php endforeach; ?>
 <div class="shop-totals__row shop-totals__row--grand">
-    <span>Total</span><?php /* audit-ok: the totals table's row label */ ?>
+    <span><?= Words::say('col_total') ?></span>
     <strong><?= htmlspecialchars(Money::format($totals['total'])) ?></strong>
 </div>
 <?php $freeNote = (string) ($totals['deliveryNote'] ?? ''); ?>

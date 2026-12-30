@@ -204,7 +204,7 @@ final class Usage
             self::rows($pdo, 'SELECT id, title, fields, settings FROM forms WHERE ' . $like('fields') . ' OR ' . $like('settings'), [...$args, ...$args],
                 static function (array $r) use (&$places, $written): void {
                     if ($written((string) $r['fields']) || $written((string) $r['settings'])) {
-                        self::add($places, (string) $r['title'], 'Form', AdminMenu::admits('forms') ? Url::admin('forms/' . (int) $r['id'] . '/edit') : '');
+                        self::add($places, (string) $r['title'], 'Form', AdminMenu::admits('forms/edit') ? Url::admin('forms/' . (int) $r['id'] . '/edit') : '');
                     }
                 });
             self::rows($pdo, 'SELECT DISTINCT menu_id, url, settings FROM menu_items WHERE ' . $like('url') . ' OR ' . $like('settings'), [...$args, ...$args],

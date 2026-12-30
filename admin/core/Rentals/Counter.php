@@ -76,15 +76,24 @@ final class Counter
         return null;
     }
 
-    /** @param array<string, mixed> $rental */
-    public static function cancel(array $rental, string $reason, ?int $userId): ?string
+    /**
+     * Cancelled in the admin before it went out, its deposit let go
+     * (`Deposit::cancelled()`, what became of it in `$deposit`). Null when
+     * cancelled, else why not.
+     *
+     * @param array<string, mixed> $rental
+     * @param array{said: string, refused: bool}|null $deposit
+     */
+    public static function cancel(array $rental, string $reason, ?int $userId, ?array &$deposit = null): ?string
     {
+        $deposit = ['said' => '', 'refused' => false];
         if (!in_array((string) $rental['status'], ['pending', 'requested', 'confirmed'], true)) {
             return 'Only a rental not yet out can be cancelled.';
         }
         if (!Rental::move((int) $rental['id'], ['pending', 'requested', 'confirmed'], 'cancelled', 'Cancelled in the admin' . ($reason !== '' ? ': ' . $reason : '.'), $userId)) {
             return 'It changed while you were looking: open it again.';
         }
+        $deposit = Deposit::cancelled($rental, $userId);
 
         return null;
     }
@@ -465,12 +474,10 @@ final class Counter
 
             return $unwritten;
         }
-        $why = Deposit::release($now, $userId);
+        $why = Deposit::letGo($now, $userId);
         if ($why !== null) {
             return 'Checked in, but the deposit was not released: ' . $why;
         }
-        $after = Rental::find($id) ?? $now;
-        (string) $after['deposit_status'] === 'refunded' ? RentalMail::depositRefunded($after) : RentalMail::depositReleased($after);
 
         return $unwritten;
     }
@@ -515,6 +522,17 @@ final class Counter
         }
 
         return null;
+    }
+
+    /** How an order paid in person was paid: in person, by what the counter recorded for its rentals' fee. */
+    public static function feeTaken(int $orderId): string
+    {
+        $stmt = Database::getInstance()->prepare("SELECT p.method FROM rental_payments p JOIN rentals r ON r.id = p.rental_id
+                                                   WHERE r.order_id = ? AND p.what = 'fee' GROUP BY p.method ORDER BY MIN(p.id)");
+        $stmt->execute([$orderId]);
+        $by = array_map(static fn (string $m): string => strtolower(self::METHODS[$m] ?? $m), $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+        return 'in person' . ($by !== [] ? ', by ' . implode(' and ', $by) : '');
     }
 
     /**
@@ -579,7 +597,7 @@ final class Counter
             } elseif (empty($in['agree'])) {
                 $errors[(int) $doc['id']] = 'Tick I agree for ' . $doc['title'] . '.';
             } else {
-                $ready[] = [$doc, $name, $png, $marks['marks']];
+                $ready[] = [$doc, $name, $png, $marks['marks'], $in['drawn'] ?? null];
             }
         }
         if ($errors !== [] || $ready === []) {
@@ -587,8 +605,8 @@ final class Counter
         }
         $covers = self::covers((int) $rental['id']);
         $ids    = [];
-        foreach ($ready as [$doc, $name, $png, $initials]) {
-            $ids[] = Signing::sign($doc, (int) $rental['id'], null, $name, $png, $ip, 'counter', $userId, $covers, 'Rental #' . (int) $rental['id'], $initials);
+        foreach ($ready as [$doc, $name, $png, $initials, $drawn]) {
+            $ids[] = Signing::sign($doc, (int) $rental['id'], null, $name, $png, $ip, 'counter', $userId, $covers, 'Rental #' . (int) $rental['id'], $initials, $drawn);
         }
         RentalMail::signedCopies(Rental::find((int) $rental['id']) ?? $rental, $ids);
 

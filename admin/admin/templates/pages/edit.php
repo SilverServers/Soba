@@ -33,6 +33,8 @@ use Cms\Ui\VariableEditor;
  *                newest five, each with Restore.
  *
  * @var array<string, mixed>|null  $page           null on create
+ * @var array<string, mixed>|null  $copied         the page a new one is started from (`Content\Copy`), or null
+ * @var array<string, mixed>       $start          what a new one's boxes start at: that page's, or none
  * @var list<array<string, mixed>> $parentOptions  id + title, this page excluded
  * @var list<string>               $errors
  * @var bool                       $saved
@@ -45,6 +47,10 @@ $id        = $isNew ? 0 : (int) $page['id'];
 $errors    = $errors ?? [];
 $saved     = $saved  ?? false;
 $revisions = $revisions ?? [];
+// WHAT THE BOXES START AT: the page's own; on a new one nothing, or, copied
+// from another, that one's (`Content\Copy`).
+$copied    = $copied ?? null;
+$start     = $page ?? ($start ?? []);
 
 /**
  * What to show in a field: what was TYPED while the save has not happened, and
@@ -62,15 +68,15 @@ $revisions = $revisions ?? [];
  *
  * Once the record has been written it is the only truthful thing on the screen.
  */
-$val = static function (string $key, mixed $fallback = '') use ($page, $saved): string {
+$val = static function (string $key, mixed $fallback = '') use ($start, $saved): string {
     if (!$saved && isset($_POST[$key]) && !is_array($_POST[$key])) {
         return (string) $_POST[$key];
     }
-    return (string) ($page[$key] ?? $fallback ?? '');
+    return (string) ($start[$key] ?? $fallback ?? '');
 };
 
 $status   = $val('status', 'private');
-$parentId = (int) ($_POST['parent_id'] ?? $page['parent_id'] ?? 0);
+$parentId = (int) ($_POST['parent_id'] ?? $start['parent_id'] ?? 0);
 
 // WHAT THIS PAGE LISTS, as the theme says (`Site\PageLists`): its text is
 // then the page's introduction, and the lists are one click away.
@@ -96,7 +102,7 @@ ob_start();
       // has to come from the page down; a class further in cannot invent one. ?>
 <div class="page page--editor">
 
-    <form method="post" action="<?= h($action) ?>" class="editor-form"<?= \Cms\Ui\KeepWriting::attributes('page:' . ($isNew ? 'new' : (int) $page['id']), $saved, $errors !== [], $isNew ? null : 'page:' . (int) $page['id']) ?>>
+    <form method="post" action="<?= h($action) ?>" class="editor-form"<?= \Cms\Ui\KeepWriting::attributes('page:' . ($copied !== null ? 'copy-' . (int) $copied['id'] . ':' : '') . ($isNew ? 'new' : (int) $page['id']), $saved, $errors !== [], $isNew ? null : 'page:' . (int) $page['id']) ?>>
         <?= Csrf::field() ?>
 
         <?php // THE BACK LINK AND THE SAVE BUTTON SHARE ONE ROW, at the top —
@@ -112,6 +118,13 @@ ob_start();
     <?php if ($saved): ?>
         <div class="flashes">
             <div class="flash flash--success">Page saved.</div>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($copied !== null): ?>
+        <?php $copyOf = ['id' => (int) $copied['id'], 'title' => (string) $copied['title'], 'edit' => 'pages/' . (int) $copied['id'] . '/edit', 'create' => $saveLabel]; ?>
+        <div class="flashes">
+            <?php require ROOT_PATH . '/admin/templates/partials/copy-of.php'; ?>
         </div>
     <?php endif; ?>
 
@@ -149,8 +162,8 @@ ob_start();
                     // Under its language's prefix, for a translation (/fr/), and
                     // under each page above it (`Page::pathOf()`), as saved: a
                     // Parent chosen here moves the address when the page is saved.
-                    $slugAbove  = !empty($page['parent_id']) ? \Cms\Models\Page::pathOf(['slug' => '', 'id' => 0, 'parent_id' => (int) $page['parent_id']]) : '';
-                    $slugPrefix = rtrim(Url::public((string) ($page['lang'] ?? '')), '/') . '/' . ltrim($slugAbove, '/');
+                    $slugAbove  = !empty($start['parent_id']) ? \Cms\Models\Page::pathOf(['slug' => '', 'id' => 0, 'parent_id' => (int) $start['parent_id']]) : '';
+                    $slugPrefix = rtrim(Url::public((string) ($start['lang'] ?? '')), '/') . '/' . ltrim($slugAbove, '/');
                     $slugValue  = $val('slug');
                     // The address's own end: the preview is the address, so it
                     // ends the way the site's addresses do.
@@ -198,8 +211,9 @@ ob_start();
                               // the word. ?>
                         <?= panel_title($pageLists !== [] ? 'Introduction' : 'Content', 'body') ?>
                         <?php // WHERE THE REST OF THE PAGE COMES FROM, above the text
-                              // that introduces it: staff change the list there,
-                              // not here, so the way to it is on this screen. ?>
+                              // that introduces it: the list is changed there, not
+                              // here, so the way to it is on this screen, and to
+                              // adding to it for whoever may. ?>
                         <?php foreach ($pageLists as $pageList): ?>
                             <?php $listSingle = mb_strtolower((string) $pageList['single']); ?>
                             <div class="alert alert--info" data-page-list="<?= h($pageList['kind'] . ':' . $pageList['key']) ?>">
@@ -208,7 +222,9 @@ ob_start();
                                     <p class="alert__text">The <?= h(mb_strtolower((string) $pageList['plural'])) ?> on this page come from <?= h((string) $pageList['plural']) ?>.</p>
                                     <div class="alert__actions">
                                         <a class="btn btn--sm" href="<?= h((string) $pageList['open']) ?>">Open <?= h((string) $pageList['plural']) ?></a>
-                                        <a class="btn btn--sm" href="<?= h((string) $pageList['add']) ?>">Add <?= Words::a($listSingle) ?> <?= h($listSingle) ?></a>
+                                        <?php if ((string) $pageList['add'] !== ''): ?>
+                                            <a class="btn btn--sm" href="<?= h((string) $pageList['add']) ?>">Add <?= Words::a($listSingle) ?> <?= h($listSingle) ?></a>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
@@ -276,31 +292,34 @@ ob_start();
                             <label class="label" for="f-status">Status</label>
                             <select class="select" id="f-status" name="status" data-status-select>
                                 <?php foreach (Status::labels() as $key => $statusLabel): ?>
-                                    <?php // Sample and Unlisted are an entry's (`Post::SAMPLE`,
-                                          // `Post::UNLISTED`): a page has neither. ?>
-                                    <?php if (in_array($key, ['trash', 'sample', 'unlisted'], true)) { continue; } ?>
+                                    <?php // Sample is an entry's (`Post::SAMPLE`): a page has none. ?>
+                                    <?php if (in_array($key, ['trash', 'sample'], true)) { continue; } ?>
                                     <option value="<?= h($key) ?>"<?= $status === $key ? ' selected' : '' ?>>
                                         <?= h($statusLabel) ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>
-                            <?php // ALL THREE, each as the public controller
-                                  // treats it. Published: reachable. Private:
+                            <?php // EACH, as the public controller treats
+                                  // it. Published: reachable. Unlisted:
+                                  // reachable, and listed nowhere (`Page::live()`
+                                  // asks for `published` alone). Private:
                                   // PageController 404s it unless `Auth::check()`
                                   // passes, which is any signed-in account and not
                                   // "staff only". Password: the same controller
                                   // asks for the password and remembers it for
                                   // the session. Hidden and Private are one state
                                   // — see `Ui\Status` and migration 043. ?>
-                            <p class="form-help">
-                                Published is reachable by anyone. Private makes the address
-                                404 for everyone except a signed-in account, so you can
-                                read it back before it goes out. Password asks any visitor
-                                for the password below. Members opens it to members signed
-                                in, or to one course's members, and tells anyone else how to
-                                get in; like Password, it is left out of lists, search and
-                                the sitemap.
-                            </p>
+                            <?php // ONE SENTENCE, THE CHOSEN STATUS'S; entry-form.js
+                                  // shows the one the select holds. ?>
+                            <?php foreach ([
+                                'published' => 'Published is reachable by anyone.',
+                                'unlisted'  => 'Unlisted is read by anyone with its address but listed nowhere, and search engines are asked to leave it out. A menu it is already in keeps it.',
+                                'private'   => 'Private makes the address 404 for everyone except a signed-in account, so you can read it back before it goes out.',
+                                'password'  => 'Password asks any visitor for the password below, and leaves it out of lists, search and the sitemap.',
+                                'members'   => 'Members opens it to members signed in, or to one course\'s members, and tells anyone else how to get in. It is left out of lists, search and the sitemap.',
+                            ] as $statusKey => $statusHelp): ?>
+                                <p class="form-help" data-status-help="<?= h($statusKey) ?>"<?= $status === $statusKey ? '' : ' hidden' ?>><?= h($statusHelp) ?></p>
+                            <?php endforeach; ?>
                         </div>
 
                         <div class="field" data-password-field<?= $status === 'password' ? '' : ' hidden' ?>>
@@ -324,6 +343,10 @@ ob_start();
                                 <?php endforeach; ?>
                             </select>
                         </div>
+
+                        <?php // UNLISTED: its address, to copy and give. ?>
+                        <?php $unlistedNone = 'Given here once it is saved.'; ?>
+                        <?php require ROOT_PATH . '/admin/templates/partials/unlisted-address.php'; ?>
 
                         <?php // ── WHEN IT COMES OFF ────────────────────────────
                               // An entry's Unpublish date, the same control and
@@ -395,7 +418,7 @@ ob_start();
                     <div class="form-card__section">
                         <?= panel_title('Featured image', 'media') ?>
                         <div class="field">
-                            <?= FieldRenderer::renderImage('featured_image_id', (int) ($page['featured_image_id'] ?? 0)) ?>
+                            <?= FieldRenderer::renderImage('featured_image_id', (int) $val('featured_image_id', '0')) ?>
                             <?php // NO HINT. The picker DOES something on both
                                   // forms (PageController::show sets og_image,
                                   // Sitemap::pages emits <image>), and a control

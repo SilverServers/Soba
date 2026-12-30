@@ -14,7 +14,7 @@ namespace Cms\Media;
  *     colours do not shift;
  *   - wider than 2560 px, scaled down to 2560 wide — the height follows, and
  *     nothing is ever scaled up;
- *   - encoded as WebP at quality 82, its transparency kept.
+ *   - encoded as WebP at quality 82, its transparency kept (`encoded()`).
  *
  * Stored as they come: an SVG, an animated GIF (an animated PNG or WebP too —
  * its animation would be lost), anything that is not an image, and an image
@@ -26,6 +26,13 @@ final class Optimizer
 {
     public const MAX_WIDTH = 2560;
     public const QUALITY   = 82;
+
+    /**
+     * HOW HARD THE ENCODER LOOKS FOR A SMALLER FILE, 0 to 6; its own default is
+     * 4. At 2 a photo takes half the time and comes out 2 to 4% larger, within
+     * half a decibel of what 4 makes of it: no eye tells them apart.
+     */
+    private const EFFORT = 2;
 
     /** What is turned into WebP. */
     private const CONVERTS = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
@@ -54,6 +61,16 @@ final class Optimizer
             error_log('CMS media: stored as it came, not as WebP — ' . $e->getMessage());
             return null;
         }
+    }
+
+    /** A picture's WebP: the library's own file, and each narrower width of it (`Sizes`). */
+    public static function encoded(\Imagick $im): string
+    {
+        $im->setImageFormat('webp');
+        $im->setImageCompressionQuality(self::QUALITY);
+        $im->setOption('webp:method', (string) self::EFFORT);
+
+        return $im->getImageBlob();
     }
 
     /**
@@ -200,9 +217,7 @@ final class Optimizer
             $im->clear();
             return null;
         }
-        $im->setImageFormat('webp');
-        $im->setImageCompressionQuality(self::QUALITY);
-        $out = $im->getImageBlob();
+        $out = self::encoded($im);
         $im->clear();
 
         return $out !== '' ? ['bytes' => $out, 'width' => $w, 'height' => $h] : null;

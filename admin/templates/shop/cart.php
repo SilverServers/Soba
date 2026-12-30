@@ -8,6 +8,7 @@ use Cms\Commerce\Coupon;
 use Cms\Commerce\Shipping;
 use Cms\Commerce\Totals;
 use Cms\Security\Csrf;
+use Cms\Site\Words;
 
 /**
  * THE BASKET.
@@ -33,15 +34,15 @@ use Cms\Security\Csrf;
  */
 ?>
 <div class="shop">
-    <h1 class="shop__title"><?= htmlspecialchars(\Cms\Commerce\Words::of('basket')) ?></h1>
+    <h1 class="shop__title"><?= Words::say('basket') ?></h1>
 
     <?php if ($items === []): ?>
         <?php // AN EMPTY BASKET IS A STATE, NOT AN ERROR. It says what is true
               // and offers the way out, rather than an empty table with a
               // "$0.00" total under it, which reads as a shop that is broken. ?>
         <div class="shop-empty">
-            <p class="shop-empty__title">Your <?= htmlspecialchars(\Cms\Commerce\Words::basketInline()) ?> is empty.</p><?php /* audit-ok: the words either side of the shop's own name for a basket */ ?>
-            <p><a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/') ?>">Continue shopping</a></p>
+            <p class="shop-empty__title"><?= Words::say('basket_empty') ?></p>
+            <p><a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/') ?>"><?= Words::say('shop_continue') ?></a></p>
         </div>
     <?php else: ?>
         <?php // ── `id`, SO THE BUTTON CAN LIVE OUTSIDE THE FORM ───────────
@@ -55,17 +56,17 @@ use Cms\Security\Csrf;
               // Closing this form early and putting the button in a form of
               // its own would post nothing at all. ?>
         <form id="cart-form" method="post"
-              action="<?= htmlspecialchars(\Cms\Helpers\Url::page('cart/update')) ?>" class="shop-cart"><?php /* audit-ok: a route on this site, not words a shop owner would rewrite */ ?>
+              action="<?= htmlspecialchars(\Cms\Helpers\Url::page('cart/update')) ?>" class="shop-cart">
             <?= Csrf::field() ?>
 
             <table class="shop-table">
                 <thead>
                     <tr>
-                        <th scope="col">Product</th><?php /* audit-ok: a column header */ ?>
-                        <th scope="col" class="shop-table__num">Price</th><?php /* audit-ok: a column header */ ?>
-                        <th scope="col" class="shop-table__num">Quantity</th><?php /* audit-ok: a column header */ ?>
-                        <th scope="col" class="shop-table__num">Total</th><?php /* audit-ok: a column header */ ?>
-                        <th scope="col"><span class="u-visually-hidden">Remove</span></th><?php /* audit-ok: a column header */ ?>
+                        <th scope="col"><?= Words::say('col_product') ?></th>
+                        <th scope="col" class="shop-table__num"><?= Words::say('col_price') ?></th>
+                        <th scope="col" class="shop-table__num"><?= Words::say('col_quantity') ?></th>
+                        <th scope="col" class="shop-table__num"><?= Words::say('col_total') ?></th>
+                        <th scope="col"><span class="u-visually-hidden"><?= Words::say('remove') ?></span></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -96,7 +97,7 @@ use Cms\Security\Csrf;
                                 <?php // A RENTAL'S SPAN, and how its fee was made (`Rentals\Basket`). ?>
                                 <?php if (isset($line['rental'])): ?>
                                     <span class="shop-table__variant" data-cart-rental-span><?= htmlspecialchars((string) $line['rental']['words']) ?></span>
-                                    <span class="u-text-muted u-text-sm" data-cart-rental-made><?= htmlspecialchars((string) $line['rental']['made_words']) ?><?= $line['rental']['booking'] === 'reserve' ? ' · ' . htmlspecialchars(\Cms\Rentals\Item::BOOKING['reserve']) : '' ?></span>
+                                    <span class="u-text-muted u-text-sm" data-cart-rental-made><?= htmlspecialchars((string) $line['rental']['made_words']) ?><?= $line['rental']['booking'] === 'reserve' ? ' · ' . htmlspecialchars(rtrim(Words::of('rent_how_reserve'), '.')) : '' ?></span>
                                 <?php endif; ?>
                                 <?php if ($sku !== ''): ?>
                                     <span class="u-text-muted u-text-sm"><?= htmlspecialchars($sku) ?></span>
@@ -110,8 +111,7 @@ use Cms\Security\Csrf;
                                       // actually enforces it, and the browser's
                                       // is only a courtesy either way. ?>
                                 <label class="u-visually-hidden" for="qty-<?= htmlspecialchars($key) ?>">
-                                    Quantity of <?= htmlspecialchars($p['title']) ?><?php /* audit-ok: a hidden label for a screen reader, naming the row's own control */
-                                        echo $v !== null ? ', ' . htmlspecialchars((string) $v['label']) : ''; ?>
+                                    <?= Words::say('quantity_of', ['title' => $p['title'] . ($v !== null ? ', ' . (string) $v['label'] : '')]) ?>
                                 </label>
                                 <input class="shop-qty" type="number" inputmode="numeric"
                                        id="qty-<?= htmlspecialchars($key) ?>"
@@ -123,7 +123,7 @@ use Cms\Security\Csrf;
                             <td class="shop-table__num">
                                 <button type="submit" name="remove" value="<?= htmlspecialchars($key) ?>"
                                         class="shop-remove">
-                                    Remove<span class="u-visually-hidden"> <?= htmlspecialchars($p['title']) ?><?php /* audit-ok: the verb on the row's own button */
+                                    <?= Words::say('remove') ?><span class="u-visually-hidden"> <?= htmlspecialchars($p['title']) ?><?php
                                         echo $v !== null ? ', ' . htmlspecialchars((string) $v['label']) : ''; ?></span>
                                 </button>
                             </td>
@@ -152,7 +152,7 @@ use Cms\Security\Csrf;
                 <?php endforeach; ?>
 
                 <div class="shop-totals__row shop-totals__row--grand">
-                    <span>Total</span><?php /* audit-ok: the totals table's row label */ ?>
+                    <span><?= Words::say('col_total') ?></span>
                     <strong><?= htmlspecialchars(Money::format($totals['total'])) ?></strong>
                 </div>
 
@@ -161,13 +161,15 @@ use Cms\Security\Csrf;
                       // that nothing is paid online. ?>
                 <?php if (($rentals ?? null) !== null && $rentals['deposits'] > 0): ?>
                     <div class="shop-totals__row shop-totals__row--note" data-cart-deposits="<?= htmlspecialchars((string) $rentals['deposit_how']) ?>">
-                        <span>Deposit</span><?php /* audit-ok: the totals table's row label */ ?>
+                        <span><?= Words::say('deposit') ?></span>
                         <span><?= htmlspecialchars((string) $rentals['deposits_text']) ?></span>
                     </div>
-                    <p class="shop-totals__note u-text-muted u-text-sm"><?= htmlspecialchars((string) $rentals['deposit_words']) ?> It is not part of the total.</p><?php /* audit-ok: the system saying how its deposit is taken */ ?>
+                    <p class="shop-totals__note u-text-muted u-text-sm"><?= htmlspecialchars((string) $rentals['deposit_words']) ?> <?= Words::say('deposit_apart') ?></p>
                 <?php endif; ?>
                 <?php if (($rentals ?? null) !== null && $rentals['request']): ?>
-                    <p class="shop-totals__note u-text-muted u-text-sm" data-cart-request>A reservation request: nothing is paid online. We confirm it by email, and the fee and the deposit are taken in person; the total is an estimate.</p><?php /* audit-ok: the system saying how a reservation request is paid */ ?>
+                    <p class="shop-totals__note u-text-muted u-text-sm" data-cart-request><?= Words::say('basket_rental_request') ?></p>
+                <?php elseif (!empty($bookingRequest)): ?>
+                    <p class="shop-totals__note u-text-muted u-text-sm" data-cart-request="booking"><?= Words::say('basket_booking_request') ?></p>
                 <?php endif; ?>
 
                 <?php // ── WHAT THE SHOP WANTS TO SAY, AND HOW TO GET IT
@@ -193,20 +195,20 @@ use Cms\Security\Csrf;
               // Its own form, as the code's is: every rental line moves to the
               // new days, and one not free then in full stays, named. ?>
         <?php if (($rentals ?? null) !== null && $rentals['span'] !== null): ?>
-            <form class="rent-dates" method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('cart/rent/dates')) ?>" data-rent-dates><?php /* audit-ok: a route on this site */ ?>
+            <form class="rent-dates" method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('cart/rent/dates')) ?>" data-rent-dates>
                 <?= Csrf::field() ?>
-                <p class="rent-dates__title">Your dates: <strong data-rent-dates-words><?= htmlspecialchars((string) $rentals['span']['words']) ?></strong></p><?php /* audit-ok: the label before the basket's own dates */ ?>
+                <p class="rent-dates__title"><?= Words::html('rental_dates', ['dates' => '<strong data-rent-dates-words>' . htmlspecialchars((string) $rentals['span']['words']) . '</strong>']) ?></p>
                 <div class="rent__days">
                     <div class="shop-field">
-                        <label class="shop-field__label" for="rent-dates-pickup">Pickup</label><?php /* audit-ok: the date field's label */ ?>
+                        <label class="shop-field__label" for="rent-dates-pickup"><?= Words::say('rental_pickup') ?></label>
                         <input class="shop-field__input" type="date" id="rent-dates-pickup" name="pickup" min="<?= htmlspecialchars(\Cms\Helpers\Dates::today()) ?>" value="<?= htmlspecialchars((string) $rentals['span']['pickup']) ?>" required>
                     </div>
                     <div class="shop-field">
-                        <label class="shop-field__label" for="rent-dates-return">Return</label><?php /* audit-ok: the date field's label */ ?>
+                        <label class="shop-field__label" for="rent-dates-return"><?= Words::say('rental_return') ?></label>
                         <input class="shop-field__input" type="date" id="rent-dates-return" name="return" min="<?= htmlspecialchars(\Cms\Helpers\Dates::today()) ?>" value="<?= htmlspecialchars((string) $rentals['span']['return']) ?>" required>
                     </div>
                 </div>
-                <button type="submit" class="shop-btn shop-btn--quiet">Change dates</button><?php /* audit-ok: the form's own verb */ ?>
+                <button type="submit" class="shop-btn shop-btn--quiet"><?= Words::say('rental_dates_change') ?></button>
             </form>
         <?php endif; ?>
 
@@ -215,22 +217,22 @@ use Cms\Security\Csrf;
               // a code box inside the basket form would mean pressing Enter in
               // it ran "Update basket" instead of applying the code. ?>
         <form class="shop-coupon" method="post"
-              action="<?= htmlspecialchars(\Cms\Helpers\Url::page('cart/coupon')) ?>"><?php /* audit-ok: a route on this site, not words a shop owner would rewrite */ ?>
+              action="<?= htmlspecialchars(\Cms\Helpers\Url::page('cart/coupon')) ?>">
             <?= Csrf::field() ?>
             <?php if (Cart::coupon() !== ''): ?>
                 <p class="shop-coupon__applied">
-                    <strong><?= htmlspecialchars(Cart::coupon()) ?></strong> is applied.<?php /* audit-ok: half a sentence around the code the customer typed */ ?>
+                    <?= Words::html('coupon_applied', ['code' => '<strong>' . htmlspecialchars(Cart::coupon()) . '</strong>']) ?>
                     <button type="submit" name="remove_coupon" value="1" class="shop-remove">
-                        Remove<?php /* audit-ok: the verb on the button beside it */ ?>
+                        <?= Words::say('remove') ?>
                     </button>
                 </p>
             <?php else: ?>
-                <label class="shop-coupon__label" for="coupon-code">Discount code</label><?php /* audit-ok: the field's own label */ ?>
+                <label class="shop-coupon__label" for="coupon-code"><?= Words::say('coupon_label') ?></label>
                 <div class="shop-coupon__row">
                     <input class="shop-coupon__input" type="text" id="coupon-code"
-                           name="coupon_code" autocomplete="off" spellcheck="false"<?php /* audit-ok: the verb on that field's button */ ?>
-                           autocapitalize="characters" placeholder="Enter a code">
-                    <button type="submit" class="shop-btn shop-btn--quiet">Apply</button><?php /* audit-ok: the verb on that field's button */ ?>
+                           name="coupon_code" autocomplete="off" spellcheck="false"
+                           autocapitalize="characters" placeholder="<?= Words::say('coupon_hint') ?>">
+                    <button type="submit" class="shop-btn shop-btn--quiet"><?= Words::say('coupon_apply') ?></button>
                 </div>
             <?php endif; ?>
         </form>
@@ -238,8 +240,8 @@ use Cms\Security\Csrf;
         <div class="shop-cart__actions">
             <?php // OUTSIDE THE FORM, SUBMITTING IT BY `form=`. See the note on
                   // the form's `id` above. ?>
-            <button type="submit" form="cart-form" class="shop-btn shop-btn--quiet">Update <?= htmlspecialchars(\Cms\Commerce\Words::basketInline()) ?></button><?php /* audit-ok: the verb in front of the shop's own name for a basket */ ?>
-            <a class="shop-btn" href="<?= htmlspecialchars(BASE_URL . '/checkout') ?>">Checkout</a>
+            <button type="submit" form="cart-form" class="shop-btn shop-btn--quiet"><?= Words::say('basket_update') ?></button>
+            <a class="shop-btn" href="<?= htmlspecialchars(BASE_URL . '/checkout') ?>"><?= Words::say('checkout') ?></a>
         </div>
 
 

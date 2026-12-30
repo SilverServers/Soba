@@ -12,7 +12,7 @@ use Cms\Models\Option;
  * Half of a password guess is the name, and the name every script tries first
  * is `admin`. The list starts `admin, test, user, admin123, test123, username`
  * and adds the other names every script's word list starts with. The list is
- * the owner's to edit (Security → Login protection → Common usernames).
+ * the owner's to edit (Security → Protection → Refused and hidden usernames).
  *
  * WHERE IT APPLIES: adding a user, and the first-sign-in screen — which asks an
  * account that already has one of these names (the `admin` every install is

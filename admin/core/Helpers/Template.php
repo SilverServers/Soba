@@ -116,6 +116,19 @@ final class Template
     }
 
     /**
+     * The address is there and does not take this method. The router's answer,
+     * and the hidden admin's (`Security\LoginUrl::notFound()`).
+     *
+     * @param list<string> $takes the methods it does take
+     */
+    public static function methodNotAllowed(array $takes): void
+    {
+        http_response_code(405);
+        header('Allow: ' . implode(', ', $takes));
+        echo '405 Method Not Allowed';
+    }
+
+    /**
      * `['post-article.php', 'post.php']` for `forType('post', 'article')`.
      *
      * A key that is not a plain lowercase key contributes nothing, so a value
@@ -132,6 +145,23 @@ final class Template
         $names[] = $base . '.php';
 
         return $names;
+    }
+
+    /**
+     * Whether the theme or the site has a page of its own for this key, such
+     * as `term-topic.php` (`topic/term.php` in a whole-page theme), and not
+     * only the one every key shares. Its own can show what the shared one
+     * never does, so what the CMS says of the page (its `noindex`, its place
+     * in the sitemap) asks this first.
+     */
+    public static function hasOwn(string $base, string $key): bool
+    {
+        $whole = Theme::template($base, $key);
+        if ($whole !== null) {
+            return $whole !== Theme::template($base);
+        }
+
+        return basename(self::locate(...self::forType($base, $key))) !== $base . '.php';
     }
 
     /** A relative `.php` name made of plain segments: no `..`, no leading slash. */

@@ -135,7 +135,7 @@ require ROOT_PATH . '/admin/templates/partials/head.php';
             <?php $passkey = \Cms\Security\WebAuthn::available(); ?>
             <?php if ($passwordless !== [] || $passkey): ?>
                 <?php // With the passkey alone in it, hidden as the button is. ?>
-                <div class="field auth__ways"<?= $passwordless === [] ? ' hidden' : '' ?>>
+                <div class="field auth__ways" data-passkey-ways<?= $passwordless === [] ? ' hidden' : '' ?>>
                     <?php if ($passkey): ?>
                         <button class="btn" type="button" hidden data-passkey-sign-in="<?= h($action . '?action=passkey-options') ?>"><?= icon('key', 'icon icon--sm') ?> Sign in with a passkey</button>
                         <p class="form-help" role="status" hidden data-passkey-said></p>
@@ -186,7 +186,8 @@ require ROOT_PATH . '/admin/templates/partials/head.php';
         <?php // What the passkey prompt answered, posted here by passkeys.js
               // (`AuthController::handlePasskey()`). ?>
         <?php if ($passkey): ?>
-            <form id="passkey-sign-in" method="post" hidden action="<?= h($action . '?action=passkey') ?>">
+            <form id="passkey-sign-in" method="post" hidden action="<?= h($action . '?action=passkey') ?>"
+                  data-passkey-words="<?= h((string) json_encode(\Cms\Security\Passkeys::SAID)) ?>">
                 <?= Csrf::field() ?>
                 <input type="hidden" name="id">
                 <input type="hidden" name="client_data">
@@ -194,7 +195,7 @@ require ROOT_PATH . '/admin/templates/partials/head.php';
                 <input type="hidden" name="signature">
                 <input type="hidden" name="user_handle">
             </form>
-            <script src="<?= h(\Cms\Helpers\Asset::admin('js/passkeys.js')) ?>" defer></script>
+            <script src="<?= h(\Cms\Helpers\Asset::site('assets/js/passkeys.js')) ?>" defer></script>
         <?php endif; ?>
         <?= \Cms\Ui\Branding::signInMenu() ?>
     </div>

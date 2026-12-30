@@ -109,17 +109,22 @@ final class Access
 
     /**
      * May this visitor open a library file? A public one, anyone; a private
-     * one, staff; one for members (migration 155), staff and a member signed
-     * in: when any course lists it in its Files or a lesson's
-     * (`Courses::listing()`), a member one of those courses is open to.
+     * one, whoever is signed in to the admin, and one that came in with a form
+     * or a rental only whoever sees those (`Media\Access`); one for members
+     * (migration 155), anyone signed in to the admin and a member signed in: when any
+     * course lists it in its Files or a lesson's (`Courses::listing()`), a
+     * member one of those courses is open to.
      *
      * @param array<string, mixed> $file a row of `attachments`
      */
     public static function mayOpenFile(array $file): bool
     {
         $visibility = (string) ($file['visibility'] ?? 'public');
-        if ($visibility === 'public' || \Cms\Auth\Auth::check()) {
+        if ($visibility === 'public') {
             return true;
+        }
+        if (\Cms\Auth\Auth::check()) {
+            return \Cms\Media\Access::opens($file);
         }
         $member = Member::currentId();
         if ($visibility !== 'members' || $member === null) {

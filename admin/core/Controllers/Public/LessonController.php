@@ -14,6 +14,7 @@ use Cms\Models\Meta;
 use Cms\Models\Post;
 use Cms\Security\Session;
 use Cms\SEO\Head;
+use Cms\Site\Words;
 
 /**
  * /{course type}/{course}/{lesson} — ONE LESSON OF A COURSE (`Content\Courses`).
@@ -70,12 +71,11 @@ class LessonController
             // what its type calls it ("the online workshop", `Courses::noun()`).
             $member = \Cms\Members\Member::currentId() !== null;
             $noun   = Courses::noun((string) $course['post_type']);
-            $how    = Courses::byArrangement((int) $course['id']) ? ' Access to it is arranged with us: please get in touch.'
-                : (Courses::isFree($course)
-                    ? ($member ? ' The ' . $noun . ' is free: start it here.' : ' The ' . $noun . ' is free: sign in, or make an account, to start it.')
-                    : ($member ? ' Buy the ' . $noun . ' to read it.' : ' Buy the ' . $noun . ' to read it, or sign in if it is yours.'));
+            $how    = Courses::byArrangement((int) $course['id']) ? 'lesson_members_arranged'
+                : (Courses::isFree($course) ? 'lesson_members_free' : 'lesson_members_buy') . ($member ? '' : '_out');
             Session::ensure();
-            $_SESSION['shop_notice'] = ['text' => '"' . $lesson['title'] . '" is for the ' . $noun . '\'s members.' . $how, 'tone' => 'success', 'basket' => false];
+            $_SESSION['shop_notice'] = ['text' => Words::of('lesson_members', ['title' => (string) $lesson['title'], 'course' => $noun])
+                . ' ' . Words::of($how, ['course' => $noun]), 'tone' => 'success', 'basket' => false];
             header('Location: ' . Url::entry($course), true, 303);
             exit;
         }

@@ -43,6 +43,7 @@ use Cms\Ui\Status;
  * @var array<string, int>|null    $monthSales  this month's sales (`Commerce\Reports::summary()`), or null when not shown
  * @var bool                       $nextSteps   whether a new site's next steps are shown
  * @var int                        $unreadSubmissions
+ * @var int                        $unreadTickets     support tickets nobody has opened, their own pool
  * A SITE'S OWN PANELS come first (`Site\DashboardPanels`): what its code
  * declares in admin/config/dashboard.php, each its title over a card, in a
  * row of twelve columns shared by width; and, where the site asks, in place
@@ -119,6 +120,27 @@ ob_start();
         </div>
     <?php endif; ?>
 
+    <?php // THE TICKETS' OWN POOL, the same notice (`Tickets\Tickets`): a
+          // customer opened a ticket, or wrote again on one, and nobody has
+          // opened it since. ?>
+    <?php if ($unreadTickets > 0): ?>
+        <div class="alert" data-dashboard-tickets>
+            <?= icon('headphones', 'alert__icon icon', '', 18) ?>
+            <div class="alert__body">
+                <p class="alert__title">
+                    <?= (int) $unreadTickets ?>
+                    unread <?= $unreadTickets === 1 ? 'ticket' : 'tickets' ?>
+                </p>
+                <p class="alert__text">
+                    A customer opened a ticket or wrote again, and nobody has opened it yet.
+                </p>
+                <div class="alert__actions">
+                    <a class="btn btn--sm" href="<?= h(Url::admin('tickets')) ?>">Open the tickets</a>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <?php // ── A NEW SITE'S NEXT STEPS (`Ui\Welcome`) ─────────────────────────
           // Each a whole-card link, as the cards below are; an administrator
           // hides them for good. ?>
@@ -156,7 +178,8 @@ ob_start();
     <?php if (($stats ?? []) !== [] || $pageTile || $monthSales !== null): ?>
     <div class="card-grid card-grid--stats">
         <?php // THIS MONTH'S SALES, first, on a site that sells: the figure a
-              // shop opens its admin for, linking to the report it is read from. ?>
+              // shop opens its admin for, linking to the report it is read from,
+              // for whoever that opens for and no one else. ?>
         <?php if ($monthSales !== null): ?>
             <?php $month = $monthSales; ?>
             <a class="card stat" href="<?= h(Url::admin('reports')) ?>" data-dashboard-sales>
@@ -270,7 +293,10 @@ ob_start();
                 <section class="panel__section dashboard-panel<?= $panelWidth ?>" data-dashboard-recent-sales>
                     <div class="panel__heading"><h3>Recent sales</h3></div>
                     <?php if ($salesPanel === []): ?>
-                        <p class="form-help">No order has been paid yet.</p>
+                        <div class="empty">
+                            <?= icon('arrow-trend-up', 'empty__glyph', '', 28) ?>
+                            <p class="empty__title">No order has been paid yet</p>
+                        </div>
                     <?php else: ?>
                         <div class="list entry-list entry-list--read">
                             <?php foreach ($salesPanel as $order): ?>

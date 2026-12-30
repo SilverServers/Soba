@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Cms\Commerce;
 
+use Cms\Site\Words as Phrases;
+
 /**
  * THE CART HOLDS IDS AND QUANTITIES. IT DOES NOT HOLD PRICES.
  *
@@ -360,8 +362,7 @@ final class Cart
                     }
                 }
                 if ($variation === null || !Variation::isPurchasable($variation)) {
-                    $notices[] = $product['title']
-                        . ' is no longer available in the option you chose.';
+                    $notices[] = Phrases::of('basket_option_gone', ['title' => (string) $product['title']]);
                     unset($cart[$lineKey]);
                     $pruned = true;
                     continue;
@@ -379,9 +380,9 @@ final class Cart
                 // existed and was being thrown away one line above where it
                 // was needed.
                 if ($product !== null) {
-                    $notices[] = $product['title'] . ' sold out while you were checking out.';
+                    $notices[] = Phrases::of('stock_sold_out', ['title' => (string) $product['title']]);
                 } elseif ($postId > 0) {
-                    $notices[] = 'An item in your basket is no longer available.';
+                    $notices[] = Phrases::of('basket_line_gone');
                 }
                 unset($cart[$lineKey]);
                 $pruned = true;
@@ -397,15 +398,15 @@ final class Cart
                 $time = \Cms\Bookings\Book::time($timeId);
                 $left = $time !== null && $time['offering_id'] === (int) $product['id'] ? \Cms\Bookings\Book::left($time) : 0;
                 if ($left <= 0) {
-                    $notices[] = $product['title'] . ($time !== null ? ' at ' . \Cms\Bookings\Book::when($time) : '')
-                        . ' can no longer be booked, so it was taken out of your basket.';
+                    $notices[] = $time !== null
+                        ? Phrases::of('book_line_gone_at', ['title' => (string) $product['title'], 'time' => \Cms\Bookings\Book::when($time)])
+                        : Phrases::of('book_line_gone', ['title' => (string) $product['title']]);
                     unset($cart[$lineKey], $_SESSION[self::BOOKINGS_KEY][$lineKey]);
                     $pruned = true;
                     continue;
                 }
                 if ($quantity > $left) {
-                    $notices[] = 'Only ' . $left . ($left === 1 ? ' place is' : ' places are') . ' left for ' . $product['title']
-                        . ' at ' . \Cms\Bookings\Book::when($time) . ', so your basket was updated.';
+                    $notices[] = Phrases::many('book_line_left', $left, ['title' => (string) $product['title'], 'time' => \Cms\Bookings\Book::when($time)]);
                     $quantity       = $left;
                     $cart[$lineKey] = $quantity;
                     $pruned         = true;
@@ -439,8 +440,8 @@ final class Cart
 
             if ($left !== null && $left < $quantity && $status !== Product::ON_BACKORDER) {
                 $notices[] = $left > 0
-                    ? 'Only ' . $left . ' of ' . $product['title'] . ' left, so your basket was updated.'
-                    : $product['title'] . ' sold out while you were checking out.';
+                    ? Phrases::many('stock_left', $left, ['title' => (string) $product['title']])
+                    : Phrases::of('stock_sold_out', ['title' => (string) $product['title']]);
                 $quantity = $left;
                 $cart[$lineKey] = $quantity;
                 $pruned = true;

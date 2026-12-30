@@ -52,6 +52,8 @@ $nested      = !empty($taxonomy['hierarchical']);
 
 $isNew = ($term ?? null) === null;
 $id    = $isNew ? 0 : (int) $term['id'];
+// Delete, for whoever may (`StaffView`): the terms' own list asks the same.
+$canRemove = !$isNew && \Cms\ContentType\StaffView::removesTerms((string) $taxonomy['key']);
 $base  = 'taxonomies/' . $adminSlug . '/terms';
 
 // On a failed submit the form comes back wearing what the AUTHOR typed, not what
@@ -185,7 +187,7 @@ $action = $isNew
                                 <?php else: ?>
                                     Shown on this <?= h(strtolower((string) $labelSingle)) ?>'s public page — and
                                     <?= h((string) $taxonomy['label']) ?> has no public address yet, so there is
-                                    none. Give it one on the taxonomy's own screen.
+                                    none.<?= \Cms\Ui\AdminMenu::admits('taxonomies') ? " Give it one on the taxonomy's own screen." : '' ?>
                                 <?php endif; ?>
                             </p>
                         </div>
@@ -202,7 +204,7 @@ $action = $isNew
                                 <?php foreach ($termSection['fields'] as $field): ?>
                                     <?php $postKey = 'field_' . $field['key']; ?>
                                     <?= FieldRenderer::renderField($field, array_key_exists($postKey, $formData)
-                                        ? $formData[$postKey] : ($termMeta[(string) $field['key']] ?? null)) ?>
+                                        ? $formData[$postKey] : ($termMeta[(string) $field['key']] ?? ($isNew ? FieldRenderer::starting($field) : null))) ?>
                                 <?php endforeach; ?>
                             </div>
                         </div>
@@ -286,11 +288,9 @@ $action = $isNew
                                 <input class="input" type="text" id="f-seo-title" name="seo_title"
                                        value="<?= h($ownTitle !== '' ? $ownTitle : Head::titlePattern('term')) ?>">
                                 <p class="form-help">
-                                    The browser tab and search result heading on this
-                                    <?= h(strtolower($labelSingle)) ?>'s first page. Starts as the Term archives
-                                    pattern (Settings → SEO); change it and this <?= h(strtolower($labelSingle)) ?>
-                                    keeps its own. Later pages keep the pattern<?= $inSecond !== '' ? ', and so does its page in ' . h($inSecond) : '' ?>.
-                                    Around 50–60 characters.
+                                    The browser tab and search result heading of its first page. Starts as the
+                                    Term archives pattern (Settings → SEO), which its later pages<?= $inSecond !== '' ? ' and its page in ' . h($inSecond) : '' ?>
+                                    keep. Around 50–60 characters.
                                 </p>
                             </div>
                         </div>
@@ -316,7 +316,7 @@ $action = $isNew
                     <?php endif; ?>
 
 
-                    <?php if (!$isNew): ?>
+                    <?php if ($canRemove): ?>
                         <?php // A PLAIN TEXT LINK at the foot of the panel, not a
                               // red-bordered card with an outline button. A
                               // destructive TRIGGER does not shout — the confirm
@@ -341,7 +341,7 @@ $action = $isNew
           // FORMS — the parser discards the inner tag and reparents its button to
           // the outer form, so a delete written inside the save form quietly
           // SAVES instead. ?>
-    <?php if (!$isNew): ?>
+    <?php if ($canRemove): ?>
         <form id="delete-term" method="post"
               action="<?= h(Url::admin($base . '/' . $id . '/delete')) ?>"
               data-confirm="Delete <?= h((string) $term['name']) ?>?"

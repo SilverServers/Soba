@@ -145,7 +145,11 @@
             // How it is drawn and what it says: a browser's autofill word, a
             // select's empty choice, a textarea's lines, and the words for an
             // answer over its length.
-            autocomplete: '', blank_label: '', rows: '', msg_long: ''
+            autocomplete: '', blank_label: '', rows: '', msg_long: '',
+            // A quiz's points and results for this field's choices, choice
+            // value => points or a result's key (`Forms\Quiz`); each kept
+            // while the form's kind changes.
+            points: null, outcome: null
         };
     }
 
@@ -847,6 +851,7 @@
         var flags = optsBox.querySelector('.rail__flags');
         if (flags) { flags.hidden = t.input === false; }
 
+        fillQuiz(f);
         fillLogic(f);
         suppress = false;
     }
@@ -1580,6 +1585,7 @@
         if (maxEl) { f.maxlength = parseInt(maxEl.value, 10) || 0; }
         var reqEl = optEl('required');
         if (reqEl) { f.required = reqEl.checked; }
+        readQuiz(f);
         readLogic();
     }
 
@@ -1600,6 +1606,8 @@
 
         readOptions();
         if (f.name) { f.name = uniqueName(f.name, state.selected); }
+        // NEW CHOICES, NEW ROWS for their points or results.
+        if (e.target.matches('[data-opt="options"]')) { fillQuiz(f); }
         sync();
         drawCanvas();
     });
@@ -1628,6 +1636,145 @@
         // rail's own visibility rules never change on a value edit — so only the
         // canvas is redrawn, and the caret in the rail is left where it was.
     });
+
+    /* ── 8a. A QUIZ: EACH CHOICE'S POINTS OR RESULT ─────────────────────────
+       Settings → Quiz says whether the form is one, of which kind, and lists
+       its results (`Forms\Quiz`). For a dropdown, radio buttons or checkboxes
+       the rail draws a row for each choice, as the visitor reads it, with its
+       points or the result it counts toward, kept on the field by the choice's
+       value. A result added on Settings is given its key here, so a choice can
+       name it before the form is saved. */
+    var quizKindEl = root.querySelector('[data-quiz-kind]');
+    var QUIZ_TYPES = ['select', 'radio', 'checkboxes'];
+
+    function quizKind() { return quizKindEl ? quizKindEl.value : ''; }
+
+    function quizKey() {
+        var s = 'r';
+        for (var i = 0; i < 8; i++) { s += '0123456789abcdef'.charAt(Math.floor(Math.random() * 16)); }
+        return s;
+    }
+
+    /** Settings → Quiz's results with a title, in order, each with its key. */
+    function quizResults() {
+        var out = [];
+        root.querySelectorAll('[data-quiz-result]').forEach(function (row) {
+            var keyEl = row.querySelector('[data-quiz-result-key]');
+            var title = row.querySelector('[data-quiz-result-title]');
+            if (!keyEl || !title) { return; }
+            if (!/^[a-z0-9]{2,12}$/.test(keyEl.value)) { keyEl.value = quizKey(); }
+            if (title.value.trim() !== '') { out.push({ key: keyEl.value, title: title.value.trim() }); }
+        });
+        return out;
+    }
+
+    /** A choice field's options as label and value (`FieldTypes::optionPairs()`). */
+    function quizPairs(options) {
+        return String(options || '').split('\n')
+            .map(function (s) { return s.trim(); })
+            .filter(function (s) { return s !== ''; })
+            .map(function (s) {
+                var bar   = s.indexOf('|');
+                var label = bar < 0 ? s : s.slice(0, bar).trim();
+                var value = bar < 0 ? '' : s.slice(bar + 1).trim();
+                return { label: label !== '' ? label : value, value: value !== '' ? value : label };
+            });
+    }
+
+    function fillQuiz(f) {
+        var box = wrap('quiz');
+        if (!box || !f) { return; }
+        var kind = quizKind();
+        box.hidden = kind === '' || QUIZ_TYPES.indexOf(f.type) === -1;
+        if (box.hidden) { return; }
+        var list    = box.querySelector('[data-quiz-choices]');
+        var map     = f[kind] && typeof f[kind] === 'object' ? f[kind] : {};
+        var results = kind === 'outcome' ? quizResults() : [];
+        box.querySelector('[data-quiz-rail-label]').textContent = kind === 'points' ? 'Points' : 'Counts toward';
+        box.querySelector('[data-quiz-rail-help]').textContent = kind === 'points'
+            ? 'What each choice adds to the score; blank adds nothing.'
+            : (results.length ? 'The result each choice counts toward.' : 'Add the quiz\'s results in Settings → Quiz first.');
+        list.textContent = '';
+        quizPairs(f.options).forEach(function (p) {
+            var row = doc.createElement('div');
+            row.className = 'kv-list__row';
+            var key = doc.createElement('span');
+            key.className = 'kv-list__key';
+            key.textContent = p.label;
+            var val = doc.createElement('div');
+            val.className = 'kv-list__val';
+            var ctl;
+            if (kind === 'points') {
+                ctl = doc.createElement('input');
+                ctl.type = 'number';
+                ctl.step = '1';
+                ctl.className = 'input input--sm';
+                ctl.setAttribute('data-quiz-points', '');
+            } else {
+                ctl = doc.createElement('select');
+                ctl.className = 'select select--sm';
+                ctl.setAttribute('data-quiz-outcome', '');
+                var none = doc.createElement('option');
+                none.value = '';
+                none.textContent = 'None';
+                ctl.appendChild(none);
+                results.forEach(function (r) {
+                    var o = doc.createElement('option');
+                    o.value = r.key;
+                    o.textContent = r.title;
+                    ctl.appendChild(o);
+                });
+            }
+            ctl.setAttribute('data-quiz-value', p.value);
+            ctl.setAttribute('aria-label', p.label);
+            val.appendChild(ctl);
+            row.appendChild(key);
+            row.appendChild(val);
+            list.appendChild(row);
+            ctl.value = map[p.value] != null ? String(map[p.value]) : '';
+        });
+    }
+
+    function readQuiz(f) {
+        var kind = quizKind();
+        var box  = wrap('quiz');
+        if (!f || !box || box.hidden || kind === '' || QUIZ_TYPES.indexOf(f.type) === -1) { return; }
+        var map = {};
+        box.querySelectorAll(kind === 'points' ? '[data-quiz-points]' : '[data-quiz-outcome]').forEach(function (c) {
+            var v = String(c.value).trim();
+            if (v !== '') { map[c.getAttribute('data-quiz-value')] = v; }
+        });
+        f[kind] = map;
+    }
+
+    /* The kind shows the results, and by points their scores; a result added,
+       removed or renamed redraws the selected field's rows. */
+    function paintQuiz() {
+        var kind    = quizKind();
+        var results = root.querySelector('[data-quiz-results]');
+        if (results) { results.hidden = kind === ''; }
+        root.querySelectorAll('[data-quiz-points-field]').forEach(function (el) { el.hidden = kind !== 'points'; });
+        quizResults();
+        var f = state.fields[state.selected];
+        if (f) {
+            suppress = true;
+            fillQuiz(f);
+            suppress = false;
+        }
+    }
+    root.addEventListener('change', function (e) {
+        if (e.target.matches('[data-quiz-kind]')) { paintQuiz(); }
+    });
+    root.addEventListener('input', function (e) {
+        if (e.target.matches('[data-quiz-result-title]')) { paintQuiz(); }
+    });
+    root.addEventListener('click', function (e) {
+        // After entry-form.js has added or removed the row.
+        if (e.target.closest('[data-quiz-settings] [data-repeater-add], [data-quiz-settings] [data-repeater-remove]')) {
+            setTimeout(paintQuiz, 0);
+        }
+    });
+    paintQuiz();
 
     /* ── 8b. THE PALETTE SEARCH ────────────────────────────────────────────
        Fourteen types is more than fits above the fold, and "which of these is

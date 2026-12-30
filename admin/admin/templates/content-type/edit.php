@@ -63,6 +63,8 @@ use Cms\Ui\VariableEditor;
  * @var array<string, mixed>            $user
  * @var array<string, mixed>            $contentType
  * @var array<string, mixed>|null       $post             null on create
+ * @var array<string, mixed>|null       $copied           on create, the entry this one starts from (`Content\Copy`)
+ * @var array<string, mixed>            $start            on create, what the boxes start at: nothing, or a copy's row
  * @var array<string, mixed>            $meta
  * @var list<string>                    $errors
  * @var array<string, mixed>            $cptTaxonomies
@@ -100,6 +102,10 @@ $handOrdered = ArchetypeDefaults::isHandOrdered($archetypes);
 
 $isNew = ($post ?? null) === null;
 $id    = $isNew ? 0 : (int) $post['id'];
+// WHAT THE BOXES START AT: the entry's own; on a new one nothing, or, copied
+// from another, that one's (`Content\Copy`).
+$copied = $copied ?? null;
+$start  = $post ?? ($start ?? []);
 
 // Only showEdit() loads these; the create and re-render paths do not set them
 // at all, and an undefined variable in a template is a warning in the log on
@@ -140,11 +146,11 @@ $errors    = $errors    ?? [];
  *
  * Once the record has been written it is the only truthful thing on the screen.
  */
-$val = static function (string $key, mixed $fallback = '') use ($post, $saved): string {
+$val = static function (string $key, mixed $fallback = '') use ($start, $saved): string {
     if (!$saved && isset($_POST[$key]) && !is_array($_POST[$key])) {
         return (string) $_POST[$key];
     }
-    return (string) ($post[$key] ?? $fallback ?? '');
+    return (string) ($start[$key] ?? $fallback ?? '');
 };
 
 // A NEW ENTRY STARTS AT ITS TYPE'S STATUS (`Registry::defaultStatus()`):
@@ -187,7 +193,7 @@ ob_start();
       // has to come from the page down; a class further in cannot invent one. ?>
 <div class="page page--editor">
 
-    <form method="post" action="<?= h($action) ?>" class="editor-form"<?= \Cms\Ui\KeepWriting::attributes($adminSlug . ':' . ($isNew ? 'new' : $id), $saved, $errors !== [], $isNew ? null : 'post:' . $id) ?><?= $publishAsk ?>>
+    <form method="post" action="<?= h($action) ?>" class="editor-form"<?= \Cms\Ui\KeepWriting::attributes($adminSlug . ':' . ($copied !== null ? 'copy-' . (int) $copied['id'] . ':' : '') . ($isNew ? 'new' : $id), $saved, $errors !== [], $isNew ? null : 'post:' . $id) ?><?= $publishAsk ?>>
         <?= Csrf::field() ?>
 
         <?php // THE BACK LINK AND THE SAVE BUTTON SHARE ONE ROW, at the top —
@@ -207,6 +213,14 @@ ob_start();
               // way — no "Success!", no advice on what to do next. ?>
         <div class="flashes">
             <div class="flash flash--success"><?= h($labelSingle) ?> saved.</div>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($copied !== null): ?>
+        <?php $copyOf = ['id' => (int) $copied['id'], 'title' => (string) $copied['title'], 'edit' => $adminSlug . '/' . (int) $copied['id'] . '/edit',
+                         'create' => $saveLabel, 'along' => \Cms\Content\Copy::along($copied)]; ?>
+        <div class="flashes">
+            <?php require ROOT_PATH . '/admin/templates/partials/copy-of.php'; ?>
         </div>
     <?php endif; ?>
 
@@ -269,7 +283,7 @@ ob_start();
                     $permalinkFollows = $slugPattern === '';
                     $slugHint         = $slugPattern === '' ? '' : \Cms\Helpers\Slug::clean(\Cms\ContentType\Patterns::hint($slugPattern, (string) $contentType['key']));
                     // Under its language's prefix, for a translation (/fr/news/).
-                    $slugLang   = (string) ($post['lang'] ?? '');
+                    $slugLang   = (string) ($start['lang'] ?? '');
                     $slugPrefix = rtrim(Url::public(trim(($slugLang !== '' ? $slugLang . '/' : '') . $publicSlug, '/')), '/') . '/';
                     $slugValue  = $val('slug');
                     // The address's own end: the preview is the address, so it
@@ -284,7 +298,8 @@ ob_start();
                     // its screen links to one with it shown, for the signed-in.
                     $titlePreview = !$isNew && in_array(\Cms\Site\Announcements::ARCHETYPE, $archetypes, true)
                         && (string) $post['status'] !== 'trash'
-                        ? \Cms\Site\Announcements::previewUrl($id, (string) (\Cms\Models\Meta::get($id, 'announcement_show_on') ?? ''))
+                        ? \Cms\Site\Announcements::previewUrl($id, (string) (\Cms\Models\Meta::get($id, 'announcement_show_on') ?? ''),
+                            (string) (\Cms\Models\Meta::get($id, 'announcement_placement') ?? ''))
                         : null;
                     // $viewUrl is already computed above; the partial puts the
                     // view-on-site control next to the address it opens.
@@ -335,7 +350,14 @@ ob_start();
                                 ? '. Its price, its sale and its options are set by an administrator.'
                                 : '. Its price and its sale are set by an administrator.');
                     }
+                    // THE PAGES THE THEME KEEPS ONE OFF, under how it is shown: a
+                    // pop-up for a page that takes none would never be seen, and
+                    // its screen is where that is found out.
+                    $themeSays = in_array(\Cms\Site\Announcements::ARCHETYPE, $archetypes, true) ? \Cms\Site\Announcements::themeSays() : '';
                     foreach ($shownFields as $field) {
+                        if ($themeSays !== '' && ($field['key'] ?? '') === 'announcement_placement') {
+                            $field['description'] = trim(($field['description'] ?? $field['instructions'] ?? '') . ' ' . $themeSays);
+                        }
                         $heading = (string) ($field['_group_title'] ?? ($labelSingle . ' details'));
                         $sections[$heading][] = $field;
                         if (!isset($sectionIcon[$heading])) {
@@ -369,7 +391,10 @@ ob_start();
                     // twelve. A width written to the database and consumed by
                     // nothing would be help text making a claim about behaviour
                     // that is not true. A failed submit re-renders with $_POST.
-                    $drawFields = static function (string $where) use ($sections, $sectionIcon, $sectionAt, $sectionNote, $meta): void {
+                    // A NEW ENTRY'S BOXES START WITH EACH FIELD'S `default`; a copy's
+                    // with what its original holds.
+                    $fresh = $isNew && ($copied ?? null) === null;
+                    $drawFields = static function (string $where) use ($sections, $sectionIcon, $sectionAt, $sectionNote, $meta, $fresh): void {
                         foreach ($sections as $heading => $sectionFields) {
                             if ($sectionAt[$heading] !== $where) {
                                 continue;
@@ -383,7 +408,8 @@ ob_start();
                             echo '<div class="form-grid form-grid--12">';
                             foreach ($sectionFields as $field) {
                                 $postKey = 'field_' . $field['key'];
-                                echo FieldRenderer::renderField($field, array_key_exists($postKey, $_POST) ? $_POST[$postKey] : ($meta[$field['key']] ?? null));
+                                echo FieldRenderer::renderField($field, array_key_exists($postKey, $_POST) ? $_POST[$postKey]
+                                    : ($meta[$field['key']] ?? ($fresh ? FieldRenderer::starting($field) : null)));
                             }
                             echo '</div></div>';
                         }
@@ -552,12 +578,13 @@ ob_start();
                           // `'without'`, it has no Options card, unless this entry
                           // has options already (`Variation::cardFor()`). ?>
                     <?php if (in_array('product', $archetypes, true) && !$sellsOriginal && !$courseAuthor
-                        && \Cms\Commerce\Variation::cardFor((string) $contentType['key'], $isNew ? 0 : (int) $id)): ?>
+                        && \Cms\Commerce\Variation::cardFor((string) $contentType['key'], (int) ($copied['id'] ?? $id))): ?>
                         <?php // AFTER A REFUSED SAVE, THE ROWS AS TYPED — see
                               // `Variation::fromPost()`. Otherwise the stored ones. ?>
                         <?php $variants = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['variations_panel'])
                             ? \Cms\Commerce\Variation::fromPost(is_array($_POST['variations'] ?? null) ? $_POST['variations'] : [])
-                            : ($isNew ? [] : \Cms\Commerce\Variation::forProduct($id)); ?>
+                            : ($copied !== null ? \Cms\Content\Copy::options((int) $copied['id'])
+                                : ($isNew ? [] : \Cms\Commerce\Variation::forProduct($id))); ?>
                         <?php
                         // ── WHAT "MAKE OPTIONS" MAKES THEM FROM ─────────────────
                         // This type's option taxonomies — Size, Colour — each with
@@ -732,20 +759,19 @@ ob_start();
                                   // is not production and Private in production
                                   // (`Post::siteStatus()`). Hidden and Private are
                                   // one state — see `Ui\Status` and migration 043. ?>
-                            <p class="form-help">
-                                Published is reachable by anyone. Unlisted is read by anyone
-                                with its address but listed nowhere, and search engines are
-                                asked to leave it out. Private makes the address
-                                404 for everyone except a signed-in account, so you can
-                                read it back before it goes out. Password asks any visitor
-                                for the password below. Members opens it to members signed
-                                in, or to one course's members, and tells anyone else how to
-                                get in; like Password, it is left out of lists, search, feeds
-                                and the sitemap. Sample shows as Published only on a
-                                copy of the site that is not in production, to fill a layout
-                                before the real content exists; in production it is never
-                                shown, and System health lists it.
-                            </p>
+                            <?php // ONE SENTENCE, THE CHOSEN STATUS'S: all six in one
+                                  // paragraph ran twelve lines down the side column.
+                                  // entry-form.js shows the one the select holds. ?>
+                            <?php foreach ([
+                                'published' => 'Published is reachable by anyone.',
+                                'unlisted'  => 'Unlisted is read by anyone with its address but listed nowhere, and search engines are asked to leave it out. A menu it is already in keeps it.',
+                                'private'   => 'Private makes the address 404 for everyone except a signed-in account, so you can read it back before it goes out.',
+                                'password'  => 'Password asks any visitor for the password below, and leaves it out of lists, search, feeds and the sitemap.',
+                                'members'   => 'Members opens it to members signed in, or to one course\'s members, and tells anyone else how to get in. It is left out of lists, search, feeds and the sitemap.',
+                                'sample'    => 'Sample shows as Published only on a copy of the site that is not in production, to fill a layout before the real content exists; in production it is never shown, and System health lists it.',
+                            ] as $statusKey => $statusHelp): ?>
+                                <p class="form-help" data-status-help="<?= h($statusKey) ?>"<?= $status === $statusKey ? '' : ' hidden' ?>><?= h($statusHelp) ?></p>
+                            <?php endforeach; ?>
                         </div>
 
                         <?php // Revealed by entry-form.js only for the one status
@@ -759,15 +785,16 @@ ob_start();
                                    <?php // Empty means "keep the current one" on an
                                          // entry that already has a password, so the
                                          // box is not pre-filled with a hash and not
-                                         // pre-filled with the password either. ?>
-                                   placeholder="<?= h(!$isNew && !empty($post['password_hash']) ? 'Unchanged' : '') ?>">
+                                         // pre-filled with the password either.
+                                         // A copy of one starts with the original's. ?>
+                                   placeholder="<?= h(empty($start['password_hash']) ? '' : ($isNew ? 'The original\'s' : 'Unchanged')) ?>">
                         </div>
 
                         <?php // FOR MEMBERS: any member signed in, or one course's
                               // (`Members\Access::mayRead()`). Revealed by
                               // entry-form.js for that status alone, and disabled
                               // while hidden, as the password box is. ?>
-                        <?php $membersCourse = (int) $val('members_course', (string) ($post['members_course_id'] ?? '')); ?>
+                        <?php $membersCourse = (int) $val('members_course', (string) ($start['members_course_id'] ?? '')); ?>
                         <div class="field" data-members-field<?= $status === 'members' ? '' : ' hidden' ?>>
                             <label class="label" for="f-members-course">For</label>
                             <select class="select" id="f-members-course" name="members_course"<?= $status === 'members' ? '' : ' disabled' ?>>
@@ -778,26 +805,9 @@ ob_start();
                             </select>
                         </div>
 
-                        <?php // UNLISTED: its address, to copy and give
-                              // (`Post::UNLISTED`). Revealed by entry-form.js
-                              // for that status alone, as the password box is;
-                              // the box has no name, so it never posts. ?>
-                        <div class="field" data-unlisted-field<?= $status === \Cms\Models\Post::UNLISTED ? '' : ' hidden' ?>>
-                            <?php if ($viewUrl !== null): ?>
-                                <label class="label" for="f-unlisted-address">Address</label>
-                                <div class="input-row">
-                                    <input class="input input--mono" type="text" id="f-unlisted-address" value="<?= h($viewUrl) ?>"
-                                           readonly spellcheck="false"<?= $status === \Cms\Models\Post::UNLISTED ? '' : ' disabled' ?>>
-                                    <button type="button" class="btn btn--sm" data-copy="#f-unlisted-address">Copy</button>
-                                </div>
-                                <p class="form-help">Anyone with it can read this, signed in or not, for as long as it is Unlisted.</p>
-                            <?php else: ?>
-                                <span class="label">Address</span>
-                                <p class="form-help"><?= $hasPages
-                                    ? 'Given here once it is saved.'
-                                    : 'This type has no pages, so its entries have no address to give.' ?></p>
-                            <?php endif; ?>
-                        </div>
+                        <?php // UNLISTED: its address, to copy and give. ?>
+                        <?php $unlistedNone = $hasPages ? 'Given here once it is saved.' : 'This type has no pages, so its entries have no address to give.'; ?>
+                        <?php require ROOT_PATH . '/admin/templates/partials/unlisted-address.php'; ?>
 
                         <?php // ── WHEN IT GOES OUT ─────────────────────────────
                               // Publish now or schedule for later, as one
@@ -1014,7 +1024,7 @@ ob_start();
                             <div class="field">
                                 <label class="label" for="f-menu-order">Order</label>
                                 <input class="input" type="number" id="f-menu-order" name="menu_order"
-                                       value="<?= h($val('menu_order', (string) ($isNew ? '' : (int) $post['menu_order']))) ?>"
+                                       value="<?= h($val('menu_order')) ?>"
                                        min="0" step="1"
                                        placeholder="<?= h($isNew ? 'Last' : '') ?>">
                                 <?php // What the number DOES, in the terms the author
@@ -1070,6 +1080,48 @@ ob_start();
                                     : TermRenderer::tagPicker(Term::allForTaxonomy((string) $taxKey), $assigned, (string) $taxKey, (string) $tax['label_single']) ?>
                             </div>
                         <?php endforeach; ?>
+                    <?php endif; ?>
+
+                    <?php // PUBLISHED ELSEWHERE (`Post::offsite()`): a piece whose
+                          // original is on another site, such as a post on
+                          // Substack. Its cards, the front page, search, the feed,
+                          // a menu item and a relationship field link to the
+                          // original, its own address answers 301 to it, and the
+                          // sitemap and the static copy leave it out. Only for a
+                          // type whose entries have pages, since the original
+                          // stands in for its page. A failed save shows what was
+                          // typed; otherwise what the entry holds. ?>
+                    <?php if ($hasPages):
+                        $offsiteUrl    = array_key_exists('offsite_url', $_POST) ? (is_scalar($_POST['offsite_url']) ? trim((string) $_POST['offsite_url']) : '') : (string) ($meta['_offsite_url'] ?? '');
+                        $offsiteSource = array_key_exists('offsite_source', $_POST) ? (is_scalar($_POST['offsite_source']) ? trim((string) $_POST['offsite_source']) : '') : (string) ($meta['_offsite_source'] ?? '');
+                        ?>
+                    <div class="form-card__section">
+                        <?= panel_title('Published elsewhere', 'offsite') ?>
+                        <div class="field">
+                            <label class="label" for="f-offsite-url">Address of the original</label>
+                            <input class="input" type="url" id="f-offsite-url" name="offsite_url"
+                                   value="<?= h($offsiteUrl) ?>" placeholder="https://"
+                                   maxlength="2000" autocomplete="off" spellcheck="false">
+                            <p class="form-help">
+                                For a piece published on another site, such as Substack. Its
+                                card and links open the original in a new tab, and this
+                                <?= h(strtolower($labelSingle)) ?>'s own address goes there
+                                too. Leave empty for a page on this site.
+                            </p>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="f-offsite-source">Published on</label>
+                            <?php // ITS PLACEHOLDER IS WHAT THE CARD WILL SAY when
+                                  // it is left empty: the address's own name. ?>
+                            <input class="input" type="text" id="f-offsite-source" name="offsite_source"
+                                   value="<?= h($offsiteSource) ?>" maxlength="80"
+                                   placeholder="<?= h(\Cms\Models\Post::isOffsiteUrl($offsiteUrl) ? \Cms\Models\Post::offsiteHost($offsiteUrl) : '') ?>">
+                            <p class="form-help">
+                                The site's name, shown on its card. Leave empty to use the
+                                address's own, such as substack.com.
+                            </p>
+                        </div>
+                    </div>
                     <?php endif; ?>
 
                     <?php // NO SEARCH ENGINES PANEL for a type whose entries have

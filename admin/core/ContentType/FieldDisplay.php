@@ -44,6 +44,7 @@ final class FieldDisplay
             'number'       => self::number($field, (string) $stored),
             'phone'        => self::phone((string) $stored),
             'email'        => self::email((string) $stored),
+            'link'         => self::link((string) $stored),
             'date'         => self::when((string) $stored, false),
             'datetime'     => self::when((string) $stored, true),
             'select'       => self::text((string) (($field['options'] ?? [])[$stored] ?? $stored)),
@@ -128,6 +129,33 @@ final class FieldDisplay
         $e = htmlspecialchars($plain, ENT_QUOTES, 'UTF-8');
 
         return '<a href="mailto:' . $e . '">' . $e . '</a>';
+    }
+
+    /**
+     * WHERE A LINK FIELD'S ADDRESS GOES: an http(s) address as it is, a path
+     * on this site from the site's own address (`Url::public()`), or null
+     * for anything else (`SEO\Redirects::isAllowedTarget()`). The editor's
+     * Open and a page's link both ask this.
+     */
+    public static function href(string $address): ?string
+    {
+        if ($address === '' || !\Cms\SEO\Redirects::isAllowedTarget($address)) {
+            return null;
+        }
+
+        return str_starts_with($address, '/') ? Url::public($address) : $address;
+    }
+
+    /** A link field's address as a link to it; as text when it is not one. */
+    private static function link(string $stored): string
+    {
+        $plain = trim(FieldRenderer::plain($stored));
+        $href  = self::href($plain);
+        if ($href === null) {
+            return self::text($stored);
+        }
+
+        return '<a href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($plain, ENT_QUOTES, 'UTF-8') . '</a>';
     }
 
     /** A library file, as a link with its name, and its size beside it; nothing for none (`Media::file()`). */
@@ -267,7 +295,7 @@ final class FieldDisplay
             $tp   = (string) Registry::publicSlug((string) $post['post_type']);
             $t    = htmlspecialchars((string) $post['title'], ENT_QUOTES, 'UTF-8');
             $links[] = $tp !== ''
-                ? '<a href="' . htmlspecialchars(Url::entry($post, $tp), ENT_QUOTES, 'UTF-8') . '">' . $t . '</a>'
+                ? '<a href="' . htmlspecialchars(Url::entryLink($post, $tp), ENT_QUOTES, 'UTF-8') . '">' . $t . '</a>'   // the original, for one published elsewhere
                 : $t;
         }
 

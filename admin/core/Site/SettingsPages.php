@@ -17,8 +17,8 @@ use Cms\Models\FieldGroup;
  * which no package ships and no update touches, because only a template
  * reads a page's values and a template is code:
  *
- *     \Cms\Site\SettingsPages::register('site-text', [
- *         'label'    => 'Site text',
+ *     \Cms\Site\SettingsPages::register('front-page', [
+ *         'label'    => 'Front page',
  *         'icon'     => 'words',         // a sidebar mark (`Ui\Sidebar::iconFor()`)
  *         'role'     => 'editor',        // the least role that may open it: 'admin' unless named
  *         'place'    => 'top',           // 'settings' (the default): in Settings; 'top': under Dashboard
@@ -82,7 +82,7 @@ final class SettingsPages
         foreach ($sections as $section) {
             array_push($fields, ...array_values((array) ($section['fields'] ?? [])));
         }
-        \Cms\ContentType\FieldOptions::note('the settings page "' . $key . '"', $fields);
+        \Cms\ContentType\FieldOptions::note('the settings page "' . $key . '"', $fields, false);
 
         self::$pages[$key] = [
             'key'      => $key,

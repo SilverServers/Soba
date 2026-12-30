@@ -163,7 +163,7 @@ body {
   top: -100px;
   left: var(--sp-3);
   padding: var(--sp-2) var(--sp-4);
-  background: var(--accent);
+  background: var(--accent-solid, var(--accent));
   color: var(--ink-on-strong);
   font-weight: var(--fw-semi);
   font-size: var(--fs-sm);
@@ -277,13 +277,13 @@ body {
    click it: "Published" or "Over" in the button skin, inches from a real
    "Open portal" button, is indistinguishable from it. */
 .btn--primary {
-  background: var(--accent);
+  background: var(--accent-solid, var(--accent));
   color: var(--ink-on-strong);
-  border-color: var(--accent);
+  border-color: var(--accent-solid, var(--accent));
 }
 .btn--primary:hover {
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
+  background: var(--accent-solid-hover, var(--accent-strong));
+  border-color: var(--accent-solid-hover, var(--accent-strong));
   color: var(--ink-on-strong);
 }
 
@@ -563,7 +563,14 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
 }
 
 .field { display: flex; flex-direction: column; }
-.field--narrow { max-width: 320px; }
+/* A NARROW FIELD HAS A NARROW BOX, NOT A NARROW HINT. The cap sat on the whole
+   field, so the hint under a 320px select wrapped at 320px into four and six
+   lines beside 800px of empty card. The box takes the cap; its label and hint
+   keep the card's reading width. On a phone the box takes the card's width like
+   every box above and below it, not 320px of 332. */
+@media (min-width: 721px) {
+  .field--narrow > :is(.input, .select) { max-width: 320px; }
+}
 /* THE GAP BETWEEN TWO FIELDS IS THE FORM'S RHYTHM. It was --sp-3 everywhere and
    then --sp-2 in the aside, which stacked label/control/help/label/control into
    an undifferentiated run. --sp-4 gives each field a band of its own. */
@@ -591,6 +598,7 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
 .check-list + .check-list__row,
 .form-help + .field,
 .form-help + .label,
+.form-help + .check-list,
 .field + .alert,
 .kv-list + form,
 .form-help + .kv-list { margin-top: var(--sp-4); }
@@ -610,7 +618,9 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
 .card > .field + .field { margin-top: 0; }
 
 .form-help {
-  font-size: var(--fs-xs);
+  /* 13px, the size of the control's own text and of its label. At 12px a hint
+     of three lines in grey read as small print under every field. */
+  font-size: var(--fs-sm);
   color: var(--ink-3);
   /* THE HINT BELONGS TO ITS CONTROL, so it takes the SAME 4px the label above
      the control takes. It was 8, on the reasoning that 4px "put the hint on the
@@ -624,8 +634,9 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
   margin-top: var(--sp-1);
   /* A READING WIDTH. Under a control the width of the card a hint ran to 195
      characters a line, and the eye lost its place going back to the start of
-     the next; 80 characters is a line read in one sweep. */
-  max-width: 80ch;
+     the next. --measure is about 80 characters, read in one sweep, and the
+     width a one-line box takes, so a box and its hint share one right edge. */
+  max-width: var(--measure);
 }
 
 .form-grid {
@@ -921,7 +932,11 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
    longer than you guessed, and they leave a dead gap when it is shorter. */
 
 .list__row-link { min-width: 0; }
+/* A BLOCK, so a long name is cut with an ellipsis at its column's edge. Most
+   are a <span>, and an inline box takes neither: one ran past its row and the
+   whole page scrolled sideways on a phone. */
 .list__row-title {
+  display: block;
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--ink);
@@ -977,6 +992,10 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
 }
 .list__row-actions > form > .btn { flex: 1 1 auto; }
 .list__row-actions > .icon-btn { flex: 0 0 auto; }
+/* ONE HEIGHT ACROSS A ROW'S VERBS. A row's verbs are `.btn--sm`, 24px, and a
+   glyph button beside them was 28px: Up one and Down one stood 4px over Edit
+   on every ordered list. */
+.list__row-actions .icon-btn { width: var(--control-h-sm); height: var(--control-h-sm); }
 @container (max-width: 720px) {
   /* Reset the stretch in the narrow stack — a full-width verb column is wrong
      once the row has become a card. */
@@ -1699,7 +1718,7 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
    here is not reporting state, it is making a label legible. */
 .tip-popup--right {
   transform: none;
-  background: var(--accent);
+  background: var(--accent-solid, var(--accent));
   color: var(--ink-on-strong);
 }
 .tip-popup--right::before {
@@ -1709,11 +1728,11 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator { opacity: 1; }
   top: var(--tip-arrow-y, 50%);
   transform: translateY(-50%);
   border-width: 5px 5px 5px 0;
-  /* The arrow follows the bubble, so this is --accent and not --surface-hero.
+  /* The arrow follows the bubble, so this is its colour and not --surface-hero.
      Set in THIS rule rather than a second one above it: a separate
      `border-right-color` declaration was silently overwritten by this
      shorthand, which resets all four sides. */
-  border-color: transparent var(--accent) transparent transparent;
+  border-color: transparent var(--accent-solid, var(--accent)) transparent transparent;
 }
 [data-tip] { -webkit-tap-highlight-color: transparent; }
 
@@ -1998,8 +2017,12 @@ code, kbd, samp {
 .kv-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 /* THE KEY'S COLUMN HOLDS A SHORT PHRASE ON ONE LINE: at 140px "A known spam
    bot's signature" broke over two lines beside a value column with 900px to
-   spare. 13rem, so the values still start on one edge down the list. */
-.kv-list__row { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); gap: var(--sp-3); }
+   spare. 13rem, so the values still start on one edge down the list. AND NO
+   MORE THAN TWO FIFTHS OF THE ROW: a track with a fixed most is filled before
+   a share, so in a side card 300px wide 13rem left the value 56px, and a
+   rental's deposit read "Release" over "d". A row wider than about 520px is
+   as it was. */
+.kv-list__row { display: grid; grid-template-columns: minmax(0, min(13rem, 40%)) minmax(0, 1fr); gap: var(--sp-3); }
 .kv-list__key { font-size: var(--fs-xs); color: var(--ink-3); }
 /* `min-width: 0` lets the TRACK shrink; it does not let the TEXT break, and a
    kv row's value is very often one unbreakable token — a URL, a path, a

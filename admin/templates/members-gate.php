@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Cms\Site\Words;
+
 /**
  * THE MEMBERS GATE, for a page or an entry for members that this visitor may
  * not read (`Members\Gate`): who it is for, and how to get in. Inside
@@ -18,29 +20,29 @@ declare(strict_types=1);
  * @var bool                      $courseFree
  * @var string|null               $courseNoun  what its type calls a course, within a sentence ("online workshop")
  */
-$courseNoun ??= 'course';
+$courseNoun ??= \Cms\Content\Courses::noun();
 ?>
 <article class="gate" data-members-gate>
     <h1 class="gate__title"><?= htmlspecialchars($title) ?></h1>
     <?php if ($course !== null): ?>
-        <p class="gate__intro" data-members-gate-for="course">This is for the members of <?= htmlspecialchars((string) $course['title']) ?>.</p><?php /* audit-ok: the system saying who this is for, around the course's own title */ ?>
+        <p class="gate__intro" data-members-gate-for="course"><?= Words::say('gate_course', ['title' => (string) $course['title']]) ?></p>
     <?php else: ?>
-        <p class="gate__intro" data-members-gate-for="members">This is for members.</p><?php /* audit-ok: the system saying who this is for */ ?>
+        <p class="gate__intro" data-members-gate-for="members"><?= Words::say('gate_members') ?></p>
     <?php endif; ?>
 
     <?php if ($member === null): ?>
         <p class="shop-add">
-            <a class="shop-btn" href="<?= htmlspecialchars($signIn) ?>" data-members-gate-sign-in>Sign in</a><?php /* audit-ok: a link naming the page it opens */ ?>
+            <a class="shop-btn" href="<?= htmlspecialchars($signIn) ?>" data-members-gate-sign-in><?= Words::say('sign_in') ?></a>
             <?php if ($join !== null): ?>
-                <a class="shop__link" href="<?= htmlspecialchars($join) ?>" data-members-gate-join>Make an account</a><?php /* audit-ok: a link naming the page it opens */ ?>
+                <a class="shop__link" href="<?= htmlspecialchars($join) ?>" data-members-gate-join><?= Words::say('make_account') ?></a>
             <?php endif; ?>
             <?php if ($courseUrl !== null): ?>
-                <a class="shop__link" href="<?= htmlspecialchars($courseUrl) ?>" data-members-gate-course><?= ($courseFree ? 'Start the ' : 'Buy the ') . htmlspecialchars($courseNoun) ?></a><?php /* audit-ok: a link naming what its page does */ ?>
+                <a class="shop__link" href="<?= htmlspecialchars($courseUrl) ?>" data-members-gate-course><?= Words::say($courseFree ? 'course_start' : 'course_buy', ['course' => $courseNoun]) ?></a>
             <?php endif; ?>
         </p>
     <?php elseif ($courseUrl !== null): ?>
         <p class="shop-add">
-            <a class="shop-btn" href="<?= htmlspecialchars($courseUrl) ?>" data-members-gate-course><?= ($courseFree ? 'Start the ' : 'Buy the ') . htmlspecialchars($courseNoun) ?></a><?php /* audit-ok: a button naming what its page does */ ?>
+            <a class="shop-btn" href="<?= htmlspecialchars($courseUrl) ?>" data-members-gate-course><?= Words::say($courseFree ? 'course_start' : 'course_buy', ['course' => $courseNoun]) ?></a>
         </p>
     <?php endif; ?>
 </article>

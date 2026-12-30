@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Rentals;
 
 use Cms\Database\Database;
+use Cms\Site\Words;
 use PDO;
 
 /**
@@ -32,6 +33,12 @@ final class Rental
         'declined'  => 'Declined',
         'cancelled' => 'Cancelled',
     ];
+
+    /** What a rental's status is called, in the language of the page a visitor reads. */
+    public static function statusLabel(string $status): string
+    {
+        return isset(self::STATUSES[$status]) ? Words::label('rental_' . $status) : $status;
+    }
 
     /** A rental not yet over: its units are its own on its days. */
     public const LIVE = ['pending', 'requested', 'confirmed', 'out'];
@@ -86,8 +93,8 @@ final class Rental
                 }
                 if (count($free) < (int) $line['quantity']) {
                     throw new Unavailable($i, count($free) === 0
-                        ? $line['title'] . ' was booked for those days while you were checking out.'
-                        : 'Only ' . count($free) . ' of ' . $line['title'] . ' ' . (count($free) === 1 ? 'is' : 'are') . ' free for those days now.');
+                        ? Words::label('rent_lost', ['title' => (string) $line['title']])
+                        : Words::label('rent_lost_only' . (count($free) === 1 ? '_one' : '_many'), ['title' => (string) $line['title'], 'n' => count($free)]));
                 }
                 $lines[$i]['units'] = array_slice($free, 0, (int) $line['quantity']);
                 $taking[(int) $line['post_id']] = array_merge($taking[(int) $line['post_id']] ?? [], $lines[$i]['units']);

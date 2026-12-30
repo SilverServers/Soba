@@ -20,6 +20,8 @@
  * From Public\PostController: $post, $meta, and $archetypes via the Registry.
  */
 
+use Cms\Site\Words;
+
 $contentType = \Cms\ContentType\Registry::get($post['post_type']);
 $archetypes  = $contentType['archetypes'] ?? ['post'];
 
@@ -106,7 +108,7 @@ $linkText = static function (string $url): string {
             <?php foreach ($morePhotos as $n => $shot): ?>
                 <?php $shotUrl = \Cms\Models\Media::getUrl((int) $shot['id']); ?>
                 <a class="product-thumbs__item" href="<?= htmlspecialchars($shotUrl) ?>"
-                   data-photo-thumb data-full="<?= htmlspecialchars($shotUrl) ?>"<?= $n === 0 ? ' aria-current="true"' : '' ?>>
+                   data-photo-thumb data-full="<?= htmlspecialchars($shotUrl) ?>" data-alt="<?= htmlspecialchars((string) ($shot['alt_text'] ?? '')) ?>"<?= $n === 0 ? ' aria-current="true"' : '' ?>>
                     <?php $shotSet = \Cms\Media\Sizes::srcset($shot); ?>
                     <?php // A SQUARE FRAME, cut about the picture's focal point (`Media::positionStyle()`). ?>
                     <img src="<?= htmlspecialchars($shotUrl) ?>"<?= $shotSet !== '' ? ' srcset="' . htmlspecialchars($shotSet) . '" sizes="64px"' : '' ?> alt="<?= htmlspecialchars((string) ($shot['alt_text'] ?? '')) ?>" loading="lazy"<?= \Cms\Models\Media::positionStyle($shot) ?>>
@@ -154,7 +156,7 @@ $linkText = static function (string $url): string {
                 <?php // THE EVENT IN A VISITOR'S OWN CALENDAR (`Content\Calendar`),
                       // once it has a time to put there. ?>
                 <?php if ($when !== '' && \Cms\Content\Calendar::has((string) ($post['post_type'] ?? ''))): ?>
-                    <p class="entry-meta__calendar"><a href="<?= htmlspecialchars(\Cms\Content\Calendar::eventUrl((string) $post['post_type'], (string) $post['slug'])) ?>" download><?= htmlspecialchars(\Cms\Site\Words::of('calendar_add')) ?></a></p><?php /* audit-ok: the link's own verb, which the system draws */ ?>
+                    <p class="entry-meta__calendar"><a href="<?= htmlspecialchars(\Cms\Content\Calendar::eventUrl((string) $post['post_type'], (string) $post['slug'])) ?>" download><?= htmlspecialchars(\Cms\Site\Words::of('calendar_add')) ?></a></p>
                 <?php endif; ?>
             </div>
         <?php endif; ?>
@@ -259,7 +261,7 @@ $linkText = static function (string $url): string {
                     static fn (array $t): bool => isset($used[(int) $t['id']])
                 ));
                 $choosers[(string) $taxKey] = [
-                    'label' => (string) ($tax['label_single'] ?? $tax['label'] ?? $taxKey),
+                    'label' => Words::taxonomyLabel($tax + ['key' => $taxKey], true),
                     'terms' => $terms,
                 ];
             }
@@ -269,7 +271,7 @@ $linkText = static function (string $url): string {
             <div class="entry-meta entry-meta--product">
                 <?php if ($price !== null && $courseState !== null && (int) $product['price'] === 0): ?>
                     <?php // A COURSE PRICED AT NOTHING IS FREE (`Content\Courses::isFree()`). ?>
-                    <p class="product-price" data-product-price>Free</p><?php /* audit-ok: the system naming a price of nothing */ ?>
+                    <p class="product-price" data-product-price><?= Words::say('product_free') ?></p>
                 <?php elseif ($price !== null): ?>
                     <p class="product-price" data-product-price>
                         <?php if ($price['was'] !== null): ?>
@@ -283,7 +285,7 @@ $linkText = static function (string $url): string {
 
                 <?php if ($stock !== '' && isset($states[$stock])): ?>
                     <p class="entry-meta__stock" data-stock="<?= htmlspecialchars($stock) ?>">
-                        <?= htmlspecialchars((string) $states[$stock]) ?>
+                        <?= htmlspecialchars(\Cms\Commerce\Stock::label($stock, (string) $states[$stock])) ?>
                     </p>
                 <?php endif; ?>
 
@@ -305,7 +307,7 @@ $linkText = static function (string $url): string {
                 ?>
                 <?php if ($left !== null && $left > 0 && $left <= 5): ?>
                     <p class="product-stock-low">
-                        Only <?= (int) $left ?> left<?= $left === 1 ? '' : ' in stock' ?>.<?php /* audit-ok: a COMPOSED COUNT — "Only 3 left" is a number with words either side, not a sentence a shop rewrites */ ?>
+                        <?= htmlspecialchars(Words::many('stock_low', (int) $left)) ?>
                     </p>
                 <?php endif; ?>
 
@@ -315,7 +317,7 @@ $linkText = static function (string $url): string {
                       // than drawing a form whose only choice is empty. ?>
                 <?php if ($product !== null && $product['purchasable'] && $variants !== [] && $buyable === []): ?>
                     <p class="shop-add__unavailable u-text-muted">
-                        Every option is out of stock at the moment.<?php /* audit-ok: the SYSTEM describing its own state: stock decided this, and an editable version could contradict it */ ?>
+                        <?= Words::say('product_options_none') ?>
                     </p>
                 <?php elseif ($product !== null && $product['purchasable'] && in_array('bookable', $archetypes, true) && !defined('CMS_EXPORT')): ?>
                     <?php // A BOOKABLE OFFERING IS BOOKED AT ONE OF ITS TIMES: its Book
@@ -335,7 +337,7 @@ $linkText = static function (string $url): string {
                              `ShopController` answers 303 so a refresh does not
                              add a second one. */ ?>
                     <form class="shop-add" method="post"
-                          action="<?= htmlspecialchars(\Cms\Helpers\Url::page('cart/add')) ?>"><?php /* audit-ok: a route on this site, not words a shop owner would rewrite */ ?>
+                          action="<?= htmlspecialchars(\Cms\Helpers\Url::page('cart/add')) ?>">
                         <?= \Cms\Security\Csrf::field() ?>
                         <input type="hidden" name="product_id" value="<?= (int) $product['id'] ?>">
 
@@ -372,9 +374,9 @@ $linkText = static function (string $url): string {
                             $variedPricing = count(array_unique(array_column($variantPrices, 1))) > 1;
                             ?>
                             <span class="shop-variant-wrap" data-variant-wrap>
-                                <label class="u-visually-hidden" for="add-variation">Option</label><?php /* audit-ok: the field's own label, mirroring the select below it */ ?>
+                                <label class="u-visually-hidden" for="add-variation"><?= Words::say('product_option') ?></label>
                                 <select class="shop-variant" id="add-variation" name="variation_id" required data-variant-select>
-                                    <option value="">Choose an option…</option><?php /* audit-ok: the prompt a select opens on, so it cannot open on a real option */ ?>
+                                    <option value=""><?= Words::say('product_choose_option') ?></option>
                                     <?php foreach ($variants as $i => $v): ?>
                                         <?php
                                         [$vWas, $vNow] = $variantPrices[$i];
@@ -382,6 +384,8 @@ $linkText = static function (string $url): string {
                                         $vLeft  = \Cms\Commerce\Variation::available($v);
                                         $vImage = (int) ($v['image_id'] ?? 0) > 0
                                             ? \Cms\Models\Media::getUrl((int) $v['image_id']) : '';
+                                        // ITS PICTURE'S WORDS, which the photo takes with it (`product.js`).
+                                        $vAlt   = $vImage !== '' ? (string) (\Cms\Models\Media::find((int) $v['image_id'])['alt_text'] ?? '') : '';
                                         ?>
                                         <option value="<?= (int) $v['id'] ?>"<?= $vBuy ? '' : ' disabled' ?>
                                                 data-terms="<?= htmlspecialchars((string) json_encode(\Cms\Commerce\Variation::termsOf($v))) ?>"
@@ -389,13 +393,14 @@ $linkText = static function (string $url): string {
                                                 data-price="<?= htmlspecialchars(\Cms\Commerce\Money::format($vNow)) ?>"
                                                 data-was="<?= $vNow < $vWas ? htmlspecialchars(\Cms\Commerce\Money::format($vWas)) : '' ?>"
                                                 data-left="<?= $vLeft !== null ? (int) $vLeft : '' ?>"
-                                                data-image="<?= htmlspecialchars($vImage) ?>">
+                                                data-image="<?= htmlspecialchars($vImage) ?>"
+                                                data-image-alt="<?= htmlspecialchars($vAlt) ?>">
                                             <?= htmlspecialchars((string) $v['label']) ?><?php
                                             if ($variedPricing) {
                                                 echo ' — ' . htmlspecialchars(\Cms\Commerce\Money::format($vNow));
                                             }
                                             if (!$vBuy) {
-                                                echo ' — sold out';   // audit-ok: the system describing stock, as the line below the form does
+                                                echo ' ' . Words::say('product_sold_out_tag');
                                             } ?>
                                         </option>
                                     <?php endforeach; ?>
@@ -403,12 +408,14 @@ $linkText = static function (string $url): string {
                             </span>
 
                             <?php if ($choosers !== []): ?>
-                                <span class="shop-choosers" data-choosers hidden>
+                                <span class="shop-choosers" data-choosers hidden
+                                      data-say-each="<?= Words::say('product_choose_each') ?>" data-say-none="<?= Words::say('product_not_made') ?>"
+                                      data-say-out="<?= Words::say('product_sold_out') ?>" data-say-left="<?= Words::say('product_left') ?>">
                                     <?php foreach ($choosers as $taxKey => $chooser): ?>
                                         <label class="u-visually-hidden" for="choose-<?= htmlspecialchars($taxKey) ?>"><?= htmlspecialchars($chooser['label']) ?></label>
                                         <select class="shop-variant" id="choose-<?= htmlspecialchars($taxKey) ?>"
                                                 data-chooser="<?= htmlspecialchars($taxKey) ?>">
-                                            <option value="">Choose a <?= htmlspecialchars(mb_strtolower($chooser['label'])) ?>…</option><?php /* audit-ok: the prompt a select opens on, naming what is being chosen */ ?>
+                                            <option value=""><?= Words::say('product_choose_a', ['what' => mb_strtolower($chooser['label'])]) ?></option>
                                             <?php foreach ($chooser['terms'] as $term): ?>
                                                 <option value="<?= (int) $term['id'] ?>"><?= htmlspecialchars((string) $term['name']) ?></option>
                                             <?php endforeach; ?>
@@ -423,7 +430,7 @@ $linkText = static function (string $url): string {
                             <?php // ONE OF EACH COURSE (`Commerce\Cart`): it opens to the member who buys it. ?>
                             <input type="hidden" name="quantity" value="1">
                         <?php else: ?>
-                        <label class="u-visually-hidden" for="add-qty">Quantity</label><?php /* audit-ok: the number field's label */ ?>
+                        <label class="u-visually-hidden" for="add-qty"><?= Words::say('col_quantity') ?></label>
                         <?php // THE CEILING IS WHAT IS ACTUALLY THERE. Still
                               // only a courtesy — `Stock::take()` is what
                               // refuses a crafted POST — but a box that lets
@@ -441,17 +448,13 @@ $linkText = static function (string $url): string {
                     <?php // A COURSE BY ARRANGEMENT is shown and never sold
                           // (`Content\Courses::byArrangement()`). ?>
                     <p class="shop-add__unavailable u-text-muted" data-course-arranged>
-                        Access to this <?= htmlspecialchars(\Cms\Content\Courses::noun((string) $post['post_type'])) ?> is arranged with us, not sold here: please get in touch.<?php /* audit-ok: the SYSTEM describing its own state: the course's own tick decided this, the course called what its type calls it */ ?>
+                        <?= Words::say('course_arranged', ['course' => \Cms\Content\Courses::noun((string) $post['post_type'])]) ?>
                     </p>
                 <?php elseif ($product !== null && !$product['purchasable']): ?>
                     <?php // ONLY WHAT CANNOT BE BOUGHT: in a static copy, which has
                           // no basket, a product for sale is its price alone. ?>
-                    <?php // audit-ok: the SYSTEM describing its own state, not
-                          // the shop's copy. Stock decides this sentence, and a
-                          // field here would let an owner word it into a
-                          // contradiction of what the code just decided. ?>
                     <p class="shop-add__unavailable u-text-muted">
-                        This is out of stock and cannot be ordered at the moment.<?php /* audit-ok: the SYSTEM describing its own state: stock decided this, and an editable version could contradict it */ ?>
+                        <?= Words::say('product_none') ?>
                     </p>
                 <?php endif; ?>
 
@@ -477,12 +480,12 @@ $linkText = static function (string $url): string {
                 }
                 ?>
                 <?php if ($soldOut !== [] && !defined('CMS_EXPORT')): /* a static copy keeps no list of who is waiting */ ?>
-                    <form class="shop-waitlist" method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('shop/notify')) ?>" data-waitlist><?php /* audit-ok: a route on this site */ ?>
+                    <form class="shop-waitlist" method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('shop/notify')) ?>" data-waitlist>
                         <?= \Cms\Security\Csrf::field() ?>
                         <input type="hidden" name="product_id" value="<?= (int) $product['id'] ?>">
-                        <label class="shop-waitlist__lead" for="waitlist-email">Sold out in the one you want? Leave your email to hear when it is back.</label><?php /* audit-ok: the SYSTEM describing what this form does with an address */ ?>
+                        <label class="shop-waitlist__lead" for="waitlist-email"><?= Words::say('waitlist_lead') ?></label>
                         <?php if ($variants !== []): ?>
-                            <label class="u-visually-hidden" for="waitlist-option">Which one</label><?php /* audit-ok: the select's label */ ?>
+                            <label class="u-visually-hidden" for="waitlist-option"><?= Words::say('waitlist_which') ?></label>
                             <?php // ITS OWN NAME: `variation_id` is the basket form's, and
                                   // what reads that form reads the option it adds. ?>
                             <select class="shop-variant" id="waitlist-option" name="waitlist_option">
@@ -492,13 +495,13 @@ $linkText = static function (string $url): string {
                             </select>
                         <?php endif; ?>
                         <input class="shop-field__input" type="email" id="waitlist-email" name="email" required autocomplete="email">
-                        <button type="submit" class="shop-btn shop-btn--quiet">Email me</button><?php /* audit-ok: the button names what it does */ ?>
+                        <button type="submit" class="shop-btn shop-btn--quiet"><?= Words::say('waitlist_button') ?></button>
                     </form>
                 <?php endif; ?>
             </div>
         <?php endif; ?>
         <?php if ($variants !== [] || ($product['gallery'] ?? []) !== []): ?>
-            <script src="<?= htmlspecialchars(\Cms\Helpers\Asset::site('assets/js/product.js')) ?>" defer></script><?php /* audit-ok: an asset path on this site */ ?>
+            <script src="<?= htmlspecialchars(\Cms\Helpers\Asset::site('assets/js/product.js')) ?>" defer></script>
         <?php endif; ?>
     <?php endif; ?>
 
@@ -579,14 +582,12 @@ $linkText = static function (string $url): string {
             <nav class="post-nav" aria-label="<?= htmlspecialchars(\Cms\Site\Words::of('more_of', ['type' => mb_strtolower(\Cms\Site\Words::typeLabel($contentType ?? []))])) ?>">
                 <?php if ($older !== null): ?>
                     <a class="post-nav__link post-nav__link--prev" href="<?= htmlspecialchars($entryUrl($older)) ?>" rel="prev">
-                        <?php // audit-ok: the theme's own navigation word, as the pager's "Previous" is — a site renames it in its own template, not per entry. ?>
                         <span class="post-nav__label">&larr; <?= htmlspecialchars(\Cms\Site\Words::of('previous')) ?></span>
                         <span class="post-nav__title"><?= htmlspecialchars((string) $older['title']) ?></span>
                     </a>
                 <?php endif; ?>
                 <?php if ($newer !== null): ?>
                     <a class="post-nav__link post-nav__link--next" href="<?= htmlspecialchars($entryUrl($newer)) ?>" rel="next">
-                        <?php // audit-ok: as "Previous" above. ?>
                         <span class="post-nav__label"><?= htmlspecialchars(\Cms\Site\Words::of('next')) ?> &rarr;</span>
                         <span class="post-nav__title"><?= htmlspecialchars((string) $newer['title']) ?></span>
                     </a>
@@ -596,7 +597,6 @@ $linkText = static function (string $url): string {
 
         <?php if ($related !== []): ?>
             <section class="post-related" aria-labelledby="post-related-title">
-                <?php // audit-ok: the theme's name for this list, like "Previous" — renamed in a site's own template. ?>
                 <h2 class="post-related__title" id="post-related-title"><?= htmlspecialchars(\Cms\Site\Words::of('related')) ?></h2>
                 <ul class="post-list">
                     <?php

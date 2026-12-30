@@ -1,0 +1,39 @@
+# Support tickets' attachments (Tickets\Files). The web server serves them as
+# they are, so no PHP worker is held while one downloads. Each sits in a folder
+# of its own, named by 32 random characters that only the ticket's pages and
+# emails hand out. Nothing here is listed, indexed or run.
+Options -Indexes -ExecCGI -Includes
+DirectoryIndex disabled
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$
+RewriteRule .* - [F]
+</IfModule>
+
+# Nothing here ever runs, whatever its name.
+<FilesMatch "(?i)\.(php\d?|phtml|phar|pht|phps|shtml|cgi|pl|py|sh|asp|aspx|jsp)$">
+    Require all denied
+</FilesMatch>
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+AddType image/heic .heic
+AddType image/heif .heif
+AddType image/avif .avif
+AddType message/rfc822 .eml
+AddType application/vnd.ms-outlook .msg
+AddType video/mp4 .mp4 .mov
+
+<IfModule mod_headers.c>
+Header always set X-Robots-Tag "noindex, nofollow, noarchive, nosnippet"
+Header always set Referrer-Policy "no-referrer"
+Header set X-Content-Type-Options "nosniff"
+Header set Cache-Control "private, max-age=86400, no-transform"
+# Pictures and PDFs open in the browser; everything else arrives as a download, sandboxed even so.
+<FilesMatch "(?i)\.(?!(jpe?g|png|gif|webp|avif|pdf)$)[^.]+$">
+    Header set Content-Disposition "attachment"
+    Header set Content-Security-Policy "sandbox; default-src 'none'"
+</FilesMatch>
+</IfModule>

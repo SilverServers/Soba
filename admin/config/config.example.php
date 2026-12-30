@@ -25,19 +25,21 @@ return [
     // 'trusted_proxies'      => ['173.245.48.0/20', '10.0.0.5'],
     // 'trusted_proxy_header' => 'CF-Connecting-IP',
 
-    // Admin session lifetime in seconds. Default 7200 (2h).
+    // How long somebody stays signed in without using the site, in seconds.
+    // Default 7200 (2h). Sessions are kept in admin/sessions/, so this is the
+    // limit whatever the server's own is.
     'session_lifetime' => 7200,
 
     // ----------------------------------------------------------------
     // Screens a role is granted (optional)
     //
-    // Business details, Words, Menus and Redirects are administrators'
-    // unless a role below is granted them here: `business`, `words`, `menus`
-    // and `redirects`. A grant reaches its role and every role above it, so
-    // editors' screens are shop managers' too. Settings, Security and Users
-    // stay administrators'.
+    // Business details, Site text, Menus, Galleries and Redirects are
+    // administrators' unless a role below is granted them here: `business`,
+    // `words`, `menus`, `galleries` and `redirects`. A grant reaches its role
+    // and every role above it, so editors' screens are shop managers' too.
+    // Settings, Security and Users stay administrators'.
     // ----------------------------------------------------------------
-    // 'grants' => ['editor' => ['business', 'words', 'menus', 'redirects']],
+    // 'grants' => ['editor' => ['business', 'words', 'menus', 'galleries', 'redirects']],
 
     // ----------------------------------------------------------------
     // Mail through Brevo (optional)
@@ -49,6 +51,54 @@ return [
     // ----------------------------------------------------------------
     // 'mail_transport' => 'brevo',
     // 'brevo_api_key'  => 'xkeysib-...',
+
+    // ----------------------------------------------------------------
+    // Mail through Microsoft 365 (optional)
+    //
+    // Every message the CMS sends goes out from one mailbox of the site's own
+    // Microsoft 365, signed in as an app and not with the mailbox's password.
+    // Each is in the mailbox's Sent Items. The From address is Settings →
+    // Email's, or the mailbox when that is blank.
+    //
+    // In Microsoft Entra: register an app, whose overview gives the client and
+    // tenant IDs; under API permissions add Microsoft Graph's Mail.Send, the
+    // application permission, and grant an administrator's consent; under
+    // Certificates & secrets make a client secret and copy its value, which is
+    // shown once. A secret ends, after two years at most: put the next one
+    // here before then, or mail stops and Settings → Email's test says why.
+    // Mail.Send covers every mailbox there is until an Exchange administrator
+    // limits the app to this one.
+    // To set it from a shell with no secret in the command line or its
+    // history, give the block's JSON on stdin:
+    // php admin/bin/config.php set microsoft - --json
+    // ----------------------------------------------------------------
+    // 'mail_transport' => 'microsoft',
+    // 'microsoft' => [
+    //     'tenant_id'     => '00000000-0000-0000-0000-000000000000',
+    //     'client_id'     => '00000000-0000-0000-0000-000000000000',
+    //     'client_secret' => '…',
+    //     'mailbox'       => 'office@example.com',
+    // ],
+
+    // ----------------------------------------------------------------
+    // Mail through an SMTP server named here (optional)
+    //
+    // The server and its login kept in this file, which no backup holds,
+    // and not on Settings → Email, which then says so and asks for neither.
+    // A password saved there before is taken out of the database. The
+    // From address is still Settings → Email's. `encryption` is tls
+    // (STARTTLS, usually port 587), ssl (usually port 465) or '' for none.
+    // To set it from a shell with no password in the command line or its
+    // history, give the block's JSON on stdin:
+    // php admin/bin/config.php set smtp - --json
+    // ----------------------------------------------------------------
+    // 'smtp' => [
+    //     'host'       => 'smtp.example.com',
+    //     'port'       => 587,
+    //     'encryption' => 'tls',
+    //     'username'   => 'site@example.com',
+    //     'password'   => '…',
+    // ],
 
     // ----------------------------------------------------------------
     // Mail kept, not sent (optional)
@@ -131,17 +181,43 @@ return [
     //     'prefix'   => 'example.com/',
     //     'keep'     => 8,
     // ],
+    //
+    // Where the server's own backup, or somebody, already takes admin/backups/
+    // off the server, say who: Tools → Backups and System health then say it
+    // too, with no warning. It is a note, and starts no copy.
+    // 'backup_copied_by' => "the server's nightly backup",
 
     // ----------------------------------------------------------------
     // Card payments, on Stripe's own page (optional)
     //
     // Named here, Settings → Shop offers Card: the customer pays on Stripe's
-    // hosted page and comes back, and the order is marked paid by Stripe's
-    // webhook alone (Commerce\Stripe). `mode` is test or live, and each mode
-    // has its secret key and its webhook's signing secret. In Stripe's
-    // dashboard, send checkout.session.completed,
-    // checkout.session.async_payment_succeeded and charge.refunded to
-    // https://your-site/webhooks/stripe.
+    // hosted page and comes back. The order is marked paid by Stripe's signed
+    // webhook, or as the customer comes back, by the payment asked of Stripe
+    // with the key, whichever is first (Commerce\Stripe). `mode` is test or
+    // live, and each mode has its secret key and its webhook's signing
+    // secret. Settings → Shop names the account the key belongs to, the last
+    // event that arrived, and any payment no event has followed.
+    //
+    // In Stripe's dashboard, add an endpoint at
+    // https://your-site/webhooks/stripe with API version 2026-11-18.endive,
+    // the version every call names, sending checkout.session.completed,
+    // checkout.session.async_payment_succeeded,
+    // checkout.session.async_payment_failed and charge.refunded; a site with
+    // rentals sends payment_intent.amount_capturable_updated,
+    // payment_intent.succeeded and payment_intent.canceled as well. Settings
+    // → Shop lists the ones this site needs.
+    //
+    // A restricted key (rk_test_…, rk_live_…) may stand in for a secret key,
+    // with Checkout Sessions Write (checkout_session_write), PaymentIntents
+    // Write (payment_intent_write), Charges Write (charge_write),
+    // PaymentMethods Read (payment_method_read) and Accounts Read
+    // (connected_account_read). Settings → Shop says what each is for.
+    //
+    // A site that adds a Content-Security-Policy needs form-action 'self'
+    // https://checkout.stripe.com in it, or some browsers keep the
+    // customer on the checkout when they press to pay. To set it from a
+    // shell with no key in the command line or its history, give the
+    // block's JSON on stdin: php admin/bin/config.php set stripe - --json
     // ----------------------------------------------------------------
     // 'stripe' => [
     //     'mode'                => 'test',

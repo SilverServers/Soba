@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Commerce;
 
 use Cms\Models\Option;
+use Cms\Site\Words as Phrases;
 
 /**
  * WHAT DELIVERY COSTS, BY WHERE IT GOES — and the order a customer collects.
@@ -245,10 +246,10 @@ final class Shipping
             return '';
         }
         if ($subtotal >= $rate['free_over']) {
-            return 'Delivery is free on this order.';
+            return Phrases::label('delivery_free');
         }
 
-        return 'Spend ' . Money::format($rate['free_over'] - $subtotal) . ' more and delivery is free.';
+        return Phrases::label('delivery_free_over', ['amount' => Money::format($rate['free_over'] - $subtotal)]);
     }
 
     /**
@@ -268,8 +269,8 @@ final class Shipping
         }
         $name = TaxRates::placeName($country, $byRegion ? $region : '');
 
-        return 'We do not deliver to ' . ($name !== '' ? self::withThe($name) : 'that address') . '.'
-             . (self::pickup() ? ' You can collect your order instead.' : '');
+        return ($name !== '' ? Phrases::label('delivery_none', ['place' => self::withThe($name)]) : Phrases::label('delivery_none_there'))
+             . (self::pickup() ? ' ' . Phrases::label('delivery_collect_instead') : '');
     }
 
     /** "the United States", "the Netherlands" — the names a sentence needs "the" before. */
@@ -289,7 +290,8 @@ final class Shipping
     /**
      * How an order reaches its customer, as its receipt says it: "Delivery to
      * Ontario", "Collected: 12 Queen St W, weekdays 10–4". Copied onto the
-     * order, so changing the pickup address later does not rewrite a receipt.
+     * order, so changing the pickup address later does not rewrite a receipt,
+     * in the site's language, for whoever places it (`Site\Words::of()`).
      *
      * @param array{country?: string, region?: string} $place
      */
@@ -297,10 +299,10 @@ final class Shipping
     {
         if ($method === self::PICKUP) {
             $where = self::pickupWhere();
-            return 'Collected' . ($where !== '' ? ': ' . $where : '');
+            return $where !== '' ? Phrases::of('delivery_collected_at', ['where' => $where]) : Phrases::of('delivery_collected');
         }
         $name = TaxRates::placeName((string) ($place['country'] ?? ''), (string) ($place['region'] ?? ''));
 
-        return 'Delivery' . ($name !== '' ? ' to ' . $name : '');
+        return $name !== '' ? Phrases::of('delivery_to', ['place' => $name]) : Phrases::of('total_delivery');
     }
 }

@@ -8,6 +8,7 @@ use Cms\Helpers\Theme;
 use Cms\Models\FormSubmission;
 use Cms\Models\Option;
 use Cms\Security\ClientIp;
+use Cms\Site\Words;
 
 /**
  * A form's protections against automated submissions:
@@ -105,20 +106,20 @@ final class Guard
     /** The token's field name. */
     public const TOKEN = 't';
 
-    /** @var array<string, string> code => what the sender is told */
+    /** @var array<string, string> code => what the sender is told, a Site text phrase */
     private const MESSAGES = [
-        'cross_site'     => 'This form can only be sent from this website.',
-        'stale_page'     => 'This page is out of date. Please reload it and send your message again.',
-        'token_invalid'  => 'Your session token was invalid. Please reload the page and try again.',
-        'too_fast'       => 'That came through a little too fast. Please try once more.',
-        'expired'        => 'This form expired. Please reload the page and send it again.',
-        'rate_limited'   => 'You have sent several messages just now. Please wait a few minutes and try again.',
-        'flood'          => 'You have sent several messages just now. Please wait a few minutes and try again.',
-        'too_many_links' => 'That message tripped our spam filter (too many links).',
-        'bbcode'         => 'That message tripped our spam filter.',
-        'name_link'      => 'Please enter a real name.',
-        'test_address'   => 'Please use an email address you can be reached at.',
-        'site_rule'      => 'That message tripped our spam filter.',
+        'cross_site'     => 'form_from_elsewhere',
+        'stale_page'     => 'form_stale',
+        'token_invalid'  => 'form_token',
+        'too_fast'       => 'form_fast',
+        'expired'        => 'form_expired',
+        'rate_limited'   => 'form_too_many',
+        'flood'          => 'form_too_many',
+        'too_many_links' => 'form_links',
+        'bbcode'         => 'form_spam',
+        'name_link'      => 'form_real_name',
+        'test_address'   => 'form_real_email',
+        'site_rule'      => 'form_spam',
     ];
 
     /**
@@ -560,7 +561,7 @@ final class Guard
             $file = Theme::file('form-messages.php');
             $site = $file !== null ? (array) (static fn (string $__f): mixed => require $__f)($file) : [];
         }
-        return (string) ($site[$code] ?? self::MESSAGES[$code] ?? 'Your message could not be sent.');
+        return isset($site[$code]) ? (string) $site[$code] : Words::of(self::MESSAGES[$code] ?? 'form_unsent');
     }
 
     private static function validToken(string $token): bool

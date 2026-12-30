@@ -25,7 +25,7 @@ use Cms\Ui\MailOutcome;
 $filtering = $filters['q'] !== '' || $filters['outcome'] !== '';
 $keep      = array_filter(['q' => $filters['q'], 'outcome' => $filters['outcome']], static fn (string $v): bool => $v !== '');
 $listUrl   = static fn (int $to): string => Url::admin('tools/email-log') . ($keep + ($to > 1 ? ['page' => $to] : []) !== [] ? '?' . http_build_query($keep + ($to > 1 ? ['page' => $to] : [])) : '');
-$via       = ['smtp' => 'by SMTP', 'server' => "by the server's mail", 'brevo' => 'by Brevo', 'log' => 'to the mail file'];
+$via       = ['smtp' => 'by SMTP', 'server' => "by the server's mail", 'brevo' => 'by Brevo', 'microsoft' => 'by Microsoft 365', 'log' => 'to the mail file'];
 
 ob_start();
 ?>

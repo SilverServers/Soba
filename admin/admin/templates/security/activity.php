@@ -13,7 +13,7 @@ use Cms\Security\SecurityLog;
 use Cms\Security\Throttle;
 
 /**
- * SECURITY → ACTIVITY LOG — the answer to "who has been trying to get in?". A
+ * SECURITY → ACTIVITY AND ALERTS — the answer to "who has been trying to get in?". A
  * FRAGMENT: `SecurityController` owns the layout.
  *
  *   Lockouts          every address that was shut out, and every NAME locked
@@ -23,12 +23,12 @@ use Cms\Security\Throttle;
  *   Failed sign-ins   the name that was typed, why it failed, from where
  *   Sign-ins          who got in, from where: a failed attempt means little
  *                     without the successful one it was aimed at.
- *   Enumeration       who came looking for usernames, and where they looked
+ *   Username lookups  who came looking for usernames, and where they looked
  *                     (`Security\Enumeration`) — one line per address an hour
  *   Changes           who changed what, on which screen (`Security\Audit`) —
  *                     never a value, so nothing secret to show
- *   Notifications     who is told, and how (`Security\Alerts`): settings, in
- *                     `notifications.php`
+ *   Alerts            who is told, and how (`Security\Alerts`): settings, in
+ *                     `alerts.php`
  *
  * ── THE NAME THAT WAS TYPED, NOT THE ACCOUNT ────────────────────────────────
  * A failure against "administrator" or "test" is still shown under that name —
@@ -69,7 +69,7 @@ $empty = [
 
     <div class="page__header">
         <div class="page__header-main">
-            <h1 class="page__title">Activity log</h1>
+            <h1 class="page__title"><?= h($pageTitle) ?></h1>
         </div>
     </div>
 
@@ -89,9 +89,9 @@ $empty = [
         <?php endforeach; ?>
     </div>
 
-    <?php if ($tab === 'notifications'): ?>
+    <?php if ($tab === 'alerts'): ?>
         <?php // Settings, not rows — the last tab. ?>
-        <?php require __DIR__ . '/notifications.php'; ?>
+        <?php require __DIR__ . '/alerts.php'; ?>
 
     <?php elseif ($rows === []): ?>
         <div class="empty">

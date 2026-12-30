@@ -8,6 +8,7 @@ use Cms\Commerce\Money;
 use Cms\ContentType\Registry;
 use Cms\Database\Database;
 use Cms\Models\Meta;
+use Cms\Site\Words;
 
 /**
  * AN ITEM RENTED BY THE DAY: an entry of a type with the Rentable archetype,
@@ -111,7 +112,7 @@ final class Item
         $words = [];
         foreach (['day', 'week', 'month'] as $unit) {
             if ($item['rates'][$unit] !== null) {
-                $words[] = Money::format($item['rates'][$unit]) . ' a ' . $unit;
+                $words[] = Words::label('rent_rate_words_' . $unit, ['rate' => Money::format($item['rates'][$unit])]);
             }
         }
 
@@ -130,7 +131,7 @@ final class Item
     {
         $rates = self::ratesInWords($item);
 
-        return $rates === '' ? '' : trim($item['title']) . ' for rent: ' . $rates . '.';
+        return $rates === '' ? '' : Words::label('rent_described', ['title' => trim($item['title']), 'rates' => $rates]);
     }
 
     /**

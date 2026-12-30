@@ -11,7 +11,7 @@ use Cms\Helpers\Dates;
 use Cms\Helpers\Url;
 use Cms\Security\Csrf;
 use Cms\Models\Order;
-use Cms\Rentals\Basket;
+use Cms\Rentals\Times;
 use Cms\Ui\BookingStatus;
 use Cms\Ui\OrderStatus;
 use Cms\Ui\RentalStatus;
@@ -101,7 +101,7 @@ ob_start();
                                         <a class="list__row-link list__row-title" href="<?= h($href) ?>">Rental #<?= (int) $r['id'] ?></a>
                                         <div class="list__row-sub">
                                             <?= h(implode(' · ', array_filter([(string) ($r['items'] ?? ''),
-                                                Basket::spanWords((string) $r['pickup_on'], (string) $r['return_on']),
+                                                Times::ofRental($r)['words'],
                                                 !empty($r['delivery']) ? 'delivery' : '']))) ?>
                                         </div>
                                     </div>

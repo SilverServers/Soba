@@ -56,8 +56,6 @@ class PageController
         // The page exists — so the other ending of its address 301s here now, and
         // not before: a 404 stays a 404 (`Url::settle()`).
         \Cms\Helpers\Url::settle();
-        // Edit this page, for a signed-in editor (`Site\EditBar`).
-        \Cms\Site\EditBar::forPage($page);
 
         // Password protected: check session or POST
         if ($page['status'] === 'password') {
@@ -112,6 +110,14 @@ class PageController
             \Cms\Http\Cache::noStore(true);
         }
 
+        // UNLISTED: read by anyone with its address, and offered to no search
+        // engine, in a header as well as in its head, so a whole-page theme
+        // that prints no robots tag says it all the same.
+        $unlisted = $page['status'] === \Cms\Models\Post::UNLISTED;
+        if ($unlisted && !headers_sent()) {
+            header('X-Robots-Tag: noindex, nofollow');
+        }
+
         $navPages  = [];
         $pageTitle = $page['title'];
 
@@ -147,7 +153,8 @@ class PageController
 
         // HOME, EACH PAGE ABOVE IT, THEN ITSELF. A page above it that a
         // visitor cannot open (private, in the trash, its dates gone) is left
-        // out, and so is the front page's own Page, which Home already is.
+        // out, as is an Unlisted one, which no page names, and the front
+        // page's own Page, which Home already is.
         $breadcrumbItems = [['label' => \Cms\Site\Words::of('home'), 'url' => \Cms\Helpers\Url::home()]];
         foreach (Page::above($page) as $above) {
             $aboveUrl = \Cms\Helpers\Url::pageOf($above);
@@ -172,7 +179,7 @@ class PageController
             'og_image'    => $ogImage,
             'og_type'     => 'website',
             'schema_json' => Schema::encode($graph),
-        ] + ($forMembers ? ['robots' => 'noindex, nofollow'] : []));
+        ] + ($forMembers || $unlisted ? ['robots' => 'noindex, nofollow'] : []));
 
         ob_start();
         require Template::locate('page.php');

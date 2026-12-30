@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 use Cms\ContentType\Registry;
+use Cms\Helpers\Asset;
 use Cms\Helpers\Url;
 use Cms\Rentals\Availability;
 use Cms\Rentals\Board;
 use Cms\Rentals\Deposit;
+use Cms\Rentals\Move;
 use Cms\Rentals\Rental;
 use Cms\Rentals\Settings;
 use Cms\Rentals\Units;
@@ -27,8 +29,10 @@ use Cms\Ui\RentalStatus;
  * also listed in the one alert above, and nowhere else is alert colour used.
  *
  * A bar opens a panel with the rental's facts and Open the rental (the
- * `popover` attribute: no script, Esc and a press elsewhere close it). A day's
- * head opens its day sheet. An empty day from today on, on a unit's row,
+ * `popover` attribute: no script, Esc and a press elsewhere close it). One not
+ * yet out is dragged with a mouse to another day or another unit of its item
+ * (rental-move.js), and what that would do is shown in a dialog before it is
+ * made (`rentals/move-box.php`). A day's head opens its day sheet. An empty day from today on, on a unit's row,
  * starts a staff rental of that item from that day. The bar above the table
  * is a GET form, so a view can be sent on.
  *
@@ -38,14 +42,17 @@ use Cms\Ui\RentalStatus;
  * @var string                $find   a renter, a rental's number or a unit
  * @var array<string, mixed>  $board  `Rentals\Board::timeline()`
  * @var list<array<string, mixed>> $rentables every item with a unit
+ * @var array{text: string, refused: bool}|null $said a rental moved from here, or refused
  */
 
 $service = Settings::lets('service');
 $rents   = Settings::lets('rent');
+$moves   = Settings::lets('confirm');
 $day     = static fn (string $d, string $f = 'D, M j'): string => (new DateTimeImmutable($d))->format($f);
 $last    = $board['days'][count($board['days']) - 1]['day'];
 $keep    = array_filter(['days' => $span !== 14 ? $span : null, 'item' => $item ?: null, 'q' => $find !== '' ? $find : null]);
 $move    = static fn (int $by): string => Url::admin('rentals/calendar') . '?' . http_build_query(['from' => Availability::plusDays($from, $by)] + $keep);
+$view    = http_build_query(['from' => $from] + $keep);
 $glyphs  = array_map(static fn (array $shape): string => $shape[0], Board::SHAPES);
 $names   = array_map(static fn (array $shape): string => $shape[1], Board::SHAPES);
 $panels  = [];
@@ -63,6 +70,17 @@ ob_start();
             <a class="btn btn--primary" href="<?= h(Url::admin('rentals/sheet') . '?day=' . \Cms\Helpers\Dates::today()) ?>" data-calendar-sheet><?= icon('print', 'icon icon--sm') ?>Day sheet</a>
         </div>
     </div>
+
+    <?php if ($said !== null): ?>
+        <?php if ($said['refused']): ?>
+            <div class="alert alert--danger" data-rental-refused>
+                <?= icon('triangle-exclamation', 'alert__icon icon', '', 18) ?>
+                <div class="alert__body"><p class="alert__title"><?= h($said['text']) ?></p></div>
+            </div>
+        <?php else: ?>
+            <div class="flashes"><div class="flash flash--success" data-rental-said><?= h($said['text']) ?></div></div>
+        <?php endif; ?>
+    <?php endif; ?>
 
     <?php if ($board['overdue'] !== []): ?>
         <?php $n = count($board['overdue']); ?>
@@ -141,7 +159,11 @@ ob_start();
                     <tr class="rental-calendar__months">
                         <th scope="col" rowspan="2" class="rental-calendar__corner">Unit</th>
                         <?php foreach ($board['months'] as $m): ?>
-                            <th scope="colgroup" colspan="<?= (int) $m['days'] ?>"><?= h($m['name']) ?></th>
+                            <?php if ($m['days'] < 3): ?>
+                                <th scope="colgroup" colspan="<?= (int) $m['days'] ?>" aria-label="<?= h($m['name']) ?>" title="<?= h($m['name']) ?>"><?= h($m['short']) ?></th>
+                            <?php else: ?>
+                                <th scope="colgroup" colspan="<?= (int) $m['days'] ?>"><?= h($m['name']) ?></th>
+                            <?php endif; ?>
                         <?php endforeach; ?>
                     </tr>
                     <tr class="rental-calendar__days">
@@ -223,17 +245,19 @@ ob_start();
                                                     </span>
                                                 <?php endif; ?>
                                             <?php elseif ($b['kind'] === 'late'): ?>
-                                                <?php $late = (int) (new DateTimeImmutable((string) $r['return_on']))->diff(new DateTimeImmutable(\Cms\Helpers\Dates::today()))->days; ?>
+                                                <?php $late = (int) (new DateTimeImmutable((string) $r['line_return']))->diff(new DateTimeImmutable(\Cms\Helpers\Dates::today()))->days; ?>
                                                 <button type="button" class="<?= h($shape) ?>" style="<?= h($style) ?>" popovertarget="rental-panel-<?= (int) $r['id'] ?>" data-calendar-bar="late"
                                                         aria-label="<?= h($r['name'] . ', rental #' . (int) $r['id'] . ': ' . $late . ($late === 1 ? ' day' : ' days') . ' late') ?>">
                                                     <?= icon('triangle-exclamation', 'icon icon--sm') ?><span class="rental-bar__name"><?= h((string) $r['name']) ?></span>
                                                     <span class="rental-bar__no">#<?= (int) $r['id'] ?></span>
                                                 </button>
                                             <?php else: ?>
+                                                <?php // WHAT DRAGGING IT ASKS WITH: its own screen's address, its line and unit, and its days. ?>
                                                 <button type="button" class="<?= h($shape) ?>" style="<?= h($style) ?>" popovertarget="rental-panel-<?= (int) $r['id'] ?>" data-calendar-bar="<?= h($b['kind']) ?>"
+                                                        <?php if ($moves && in_array((string) $r['status'], Move::FROM, true)): ?>data-move-url="<?= h(Url::admin('rentals/' . (int) $r['id'] . '/move')) ?>" data-move-line="<?= (int) $r['line_id'] ?>" data-move-unit="<?= (int) $u['id'] ?>" data-move-pickup="<?= h((string) $r['pickup_on']) ?>" data-move-from="<?= h($b['from']) ?>" data-move-to="<?= h($b['to']) ?>"<?php endif; ?>
                                                         aria-label="<?= h($r['name'] . ', rental #' . (int) $r['id'] . ', ' . strtolower($names[$b['kind']]) . ': ' . $day($b['from']) . ' to ' . $day($b['to'])) ?>">
                                                     <?= icon($glyphs[$b['kind']], 'icon icon--sm') ?>
-                                                    <?php if (!$b['before'] && (string) ($r['pickup_time'] ?? '') !== ''): ?><span class="rental-bar__time"><?= h(substr((string) $r['pickup_time'], 0, 5)) ?></span><?php endif; ?>
+                                                    <?php if (!$b['before'] && (string) ($r['pickup_time'] ?? '') !== '' && $b['from'] === (string) $r['pickup_on']): ?><span class="rental-bar__time"><?= h(substr((string) $r['pickup_time'], 0, 5)) ?></span><?php endif; ?>
                                                     <span class="rental-bar__name"><?= h((string) $r['name']) ?></span>
                                                     <span class="rental-bar__no">#<?= (int) $r['id'] ?></span>
                                                     <?php if (!empty($r['delivery'])): ?><?= icon('location-dot', 'icon icon--sm rental-bar__glyph') ?><?php endif; ?>
@@ -267,7 +291,7 @@ ob_start();
                         <div class="kv-list__row"><span class="kv-list__key">Phone</span><span class="kv-list__val"><a class="link" href="tel:<?= h((string) $r['phone']) ?>"><?= h((string) $r['phone']) ?></a></span></div>
                     <?php endif; ?>
                     <div class="kv-list__row"><span class="kv-list__key"><?= !empty($r['delivery']) ? 'Delivered' : 'Pickup' ?></span><span class="kv-list__val"><?= h($day((string) $r['pickup_on'])) ?><?= (string) ($r['pickup_time'] ?? '') !== '' ? ' at ' . h(substr((string) $r['pickup_time'], 0, 5)) : '' ?></span></div>
-                    <div class="kv-list__row"><span class="kv-list__key">Return</span><span class="kv-list__val"><?= h($day((string) $r['return_on'])) ?><?php
+                    <div class="kv-list__row"><span class="kv-list__key">Return</span><span class="kv-list__val"><?= h($day((string) $r['return_on'])) ?><?= ($due = \Cms\Rentals\Times::dueBy((string) $r['return_on'])) !== null ? ' by ' . h($due) : '' ?><?php
                         if ($r['status'] === 'out' && $r['day_of'][0] > 0): ?><span class="rental-panel__line kv-list__val--muted">Day <?= min($r['day_of'][0], $r['day_of'][1]) ?> of <?= (int) $r['day_of'][1] ?></span><?php endif; ?></span></div>
                     <?php if (!empty($r['delivery'])): ?>
                         <div class="kv-list__row"><span class="kv-list__key">Delivery to</span><span class="kv-list__val"><?= nl2br(h((string) $r['delivery_address'])) ?></span></div>
@@ -281,8 +305,18 @@ ob_start();
                 </div>
             </div>
         <?php endforeach; ?>
+
+        <?php if ($moves): ?>
+            <dialog class="modal" data-move-dialog data-move-view="<?= h($view) ?>" aria-labelledby="move-dialog-title">
+                <div class="modal__inner">
+                    <h2 class="modal__title" id="move-dialog-title"></h2>
+                    <div data-move-in></div>
+                </div>
+            </dialog>
+        <?php endif; ?>
     <?php endif; ?>
 </div>
+<?php if ($moves): ?><script src="<?= h(Asset::admin('js/rental-move.js')) ?>"></script><?php endif; ?>
 <?php
 $pageContent = ob_get_clean();
 require ROOT_PATH . '/admin/templates/layout.php';

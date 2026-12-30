@@ -108,7 +108,7 @@ final class SecurityLog
     }
 
     /**
-     * WHAT A ROW IS, as the Overview and the Activity log both show it: a
+     * WHAT A ROW IS, as the Overview and the activity log both show it: a
      * glyph, a label, a status modifier. One map for the two screens — they
      * each had their own, and the day a wrong second-step code joined the log
      * both called it "Wrong password", which is exactly the thing an owner

@@ -45,12 +45,16 @@ ob_start();
         </div>
 
         <div class="page__header-actions">
-            <a class="btn" href="<?= h(Url::admin('forms/' . $formId . '/edit')) ?>">Edit form</a>
+            <?php if (\Cms\Forms\Access::changes()): ?>
+                <a class="btn" href="<?= h(Url::admin('forms/' . $formId . '/edit')) ?>">Edit form</a>
+            <?php endif; ?>
             <?php // A FILE OF EVERY SUBMISSION:
                   // the received ones, every page of them, for a spreadsheet.
                   // Spam is not in it. ?>
             <?php if ((int) $list['total'] > 0): ?>
-                <a class="btn" href="<?= h(Url::admin('forms/' . $formId . '/submissions.csv')) ?>">Export CSV</a>
+                <?php // A QUIZ'S LIST SHOWING ONE RESULT exports those. ?>
+                <a class="btn" href="<?= h(Url::admin('forms/' . $formId . '/submissions.csv')
+                    . (($list['result'] ?? null) !== null ? '?' . http_build_query(['result' => (string) $list['result'] === '' ? '0' : '=' . (string) $list['result']]) : '')) ?>">Export CSV</a>
             <?php endif; ?>
             <?php // MARK ALL READ IS OFFERED ONLY WHEN SOMETHING IS UNREAD. A
                   // button that is always there and usually does nothing trains

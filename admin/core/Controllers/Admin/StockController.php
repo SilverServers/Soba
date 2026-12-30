@@ -9,6 +9,7 @@ use Cms\Commerce\Product;
 use Cms\Commerce\Stock;
 use Cms\Commerce\StockLog;
 use Cms\Commerce\Variation;
+use Cms\Models\Post;
 use Cms\Security\Csrf;
 
 /**
@@ -82,13 +83,17 @@ final class StockController
         $this->render($report);
     }
 
-    /** One product's history: every change to its counts, newest first. */
+    /**
+     * One product's history: every change to its counts, newest first. Any the
+     * stock screen lists, so one that is private or has no price yet too.
+     */
     public function history(array $vars = []): void
     {
         Auth::requireRole('shop_manager');
         $postId  = (int) ($vars['id'] ?? 0);
-        $product = Product::find($postId);
-        if ($product === null) {
+        $product = Post::find($postId);
+        if ($product === null || !Product::isSellableType((string) $product['post_type'])
+            || (string) $product['status'] === 'trash' || (string) $product['lang'] !== '') {
             header('Location: ' . ADMIN_URL . '/stock');
             exit;
         }

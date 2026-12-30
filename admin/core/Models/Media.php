@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Cms\Models;
 
 use Cms\Database\Database;
+use Cms\Media\Access;
 use Cms\Media\Exif;
 use Cms\Media\Optimizer;
+use Cms\Site\Words;
 use PDO;
 
 class Media
@@ -61,7 +63,8 @@ class Media
 
     /**
      * Return a paginated, filtered list of attachments, in the order asked for
-     * (`SORTS`; newest first when none is, or one this does not know).
+     * (`SORTS`; newest first when none is, or one this does not know). A file
+     * that came in with something else is listed to whoever sees that (`Media\Access`).
      *
      * @param int         $page
      * @param int         $perPage
@@ -86,7 +89,7 @@ class Media
         $pdo    = Database::getInstance();
         $offset = ($page - 1) * $perPage;
 
-        $where  = [];
+        $where  = [Access::sql()];
         $params = [];
 
         // Type filter
@@ -124,7 +127,7 @@ class Media
             $params[':search'] = '%' . $search . '%';
         }
 
-        $whereSql = $where !== [] ? 'WHERE ' . implode(' AND ', $where) : '';
+        $whereSql = 'WHERE ' . implode(' AND ', $where);
 
         // Count
         $countStmt = $pdo->prepare("SELECT COUNT(*) FROM attachments {$whereSql}");
@@ -148,15 +151,15 @@ class Media
     }
 
     /**
-     * The whole library's counts, whatever is filtered: every file, and the
-     * files in no folder. The folder row's All and Unfiled.
+     * The whole library's counts, whatever is filtered: every file the account
+     * may see, and the ones in no folder. The folder row's All and Unfiled.
      *
      * @return array{total: int, unfiled: int}
      */
     public static function tally(): array
     {
         $row = Database::getInstance()
-            ->query('SELECT COUNT(*) AS total, COALESCE(SUM(folder_id IS NULL), 0) AS unfiled FROM attachments')
+            ->query('SELECT COUNT(*) AS total, COALESCE(SUM(folder_id IS NULL), 0) AS unfiled FROM attachments WHERE ' . Access::sql())
             ->fetch(PDO::FETCH_ASSOC);
 
         return ['total' => (int) ($row['total'] ?? 0), 'unfiled' => (int) ($row['unfiled'] ?? 0)];
@@ -174,6 +177,19 @@ class Media
         $stmt->execute([':id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row !== false ? $row : null;
+    }
+
+    /**
+     * A library file the signed-in account may see (`Media\Access::opens()`),
+     * else null: what the media API reads every file it is asked for by.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function visible(int $id): ?array
+    {
+        $file = self::find($id);
+
+        return $file !== null && Access::opens($file) ? $file : null;
     }
 
     /**
@@ -260,9 +276,9 @@ class Media
     public static function sizeInWords(int $bytes): string
     {
         if ($bytes < 1024) {
-            return $bytes . ' B';
+            return Words::label('size_b', ['n' => $bytes]);
         }
-        $units = ['KB', 'MB', 'GB', 'TB'];
+        $units = ['kb', 'mb', 'gb', 'tb'];
         $i     = -1;
         $n     = (float) $bytes;
         do {
@@ -270,7 +286,7 @@ class Media
             $i++;
         } while ($n >= 1024 && $i < count($units) - 1);
 
-        return round($n, $n < 10 ? 1 : 0) . ' ' . $units[$i];
+        return Words::label('size_' . $units[$i], ['n' => (string) round($n, $n < 10 ? 1 : 0)]);
     }
 
     /**
@@ -515,9 +531,12 @@ class Media
      * move; anything else is copied.
      *
      * `uploaded_by` is the account that sent it (migration 162), from the media
-     * API; every other door leaves it unrecorded (`mayDelete()`).
+     * API; every other door leaves it unrecorded (`mayDelete()`). `waiting` is
+     * the API's too: someone is waiting for the answer, so the widths are made
+     * after it (`Media\Sizes::afterAnswer()`). An import's are made here, in
+     * the time it gives itself.
      *
-     * @param array{folder_id?: ?int, visibility?: string, alt_text?: ?string, uploaded_by?: ?int,
+     * @param array{folder_id?: ?int, visibility?: string, alt_text?: ?string, uploaded_by?: ?int, waiting?: bool,
      *              created_at?: \DateTimeInterface|int|string|null, taken_at?: \DateTimeInterface|int|string|null} $opts
      */
     public static function store(string $path, string $originalName, array $opts = [], bool $uploaded = false): int
@@ -567,6 +586,7 @@ class Media
                 'height'        => $facts['height'],
                 'folder_id'     => $opts['folder_id'] ?? null,
                 'visibility'    => $visibility,
+                'belongs_to'    => $opts['belongs_to'] ?? null,
                 'alt_text'      => $opts['alt_text'] ?? null,
                 'taken_at'      => $taken,
                 'created_at'    => $added,
@@ -577,7 +597,11 @@ class Media
             throw $e;
         }
         // Its smaller widths, for a browser to choose from (`Sizes`).
-        \Cms\Media\Sizes::make((array) self::find($id));
+        if ($opts['waiting'] ?? false) {
+            \Cms\Media\Sizes::afterAnswer($id);
+        } else {
+            \Cms\Media\Sizes::make(['id' => $id]);
+        }
 
         return $id;
     }
@@ -642,6 +666,9 @@ class Media
      *
      * `taken_at` and `created_at` are stored UTC moments (`when()`); with no
      * `created_at` the row is dated now, as the column's default dates it.
+     * `belongs_to` names what brought a file in when it is not the library's
+     * own: `Forms\Access::FILE` for one sent with a form, `Media\Access::RENTAL`
+     * for one made for a rental or a booking.
      *
      * @param array<string, mixed> $data
      */
@@ -650,10 +677,10 @@ class Media
         $pdo  = Database::getInstance();
         $stmt = $pdo->prepare(
             'INSERT INTO attachments
-                (filename, site_path, original_name, mime_type, file_size, width, height, folder_id, visibility, alt_text,
+                (filename, site_path, original_name, mime_type, file_size, width, height, folder_id, visibility, belongs_to, alt_text,
                  taken_at, created_at, sizes, uploaded_by)
              VALUES
-                (:filename, :site_path, :original_name, :mime_type, :file_size, :width, :height, :folder_id, :visibility, :alt_text,
+                (:filename, :site_path, :original_name, :mime_type, :file_size, :width, :height, :folder_id, :visibility, :belongs_to, :alt_text,
                  :taken_at, COALESCE(:created_at, CURRENT_TIMESTAMP), :sizes, :uploaded_by)'
         );
         $stmt->execute([
@@ -668,6 +695,7 @@ class Media
             ':height'        => $data['height'] ?? null,
             ':folder_id'     => $data['folder_id'] ?? null,
             ':visibility'    => $data['visibility'] ?? 'public',
+            ':belongs_to'    => $data['belongs_to'] ?? null,
             ':alt_text'      => $data['alt_text'] ?? null,
             ':taken_at'      => $data['taken_at'] ?? null,
             ':created_at'    => $data['created_at'] ?? null,
@@ -793,6 +821,12 @@ class Media
      */
     public static function delete(int $id): bool
     {
+        // Its widths may be being made still (`Sizes::afterAnswer()`).
+        return \Cms\Media\Sizes::alone($id, self::deleteAlone(...));
+    }
+
+    private static function deleteAlone(int $id): bool
+    {
         $attachment = self::find($id);
         if ($attachment === null) {
             return false;
@@ -830,9 +864,21 @@ class Media
     }
 
     /**
-     * Change visibility and physically move the file between directories.
+     * Change visibility and physically move the file between directories. A
+     * file made public gets its smaller widths after the answer.
      */
     public static function changeVisibility(int $id, string $newVisibility): bool
+    {
+        $moved = \Cms\Media\Sizes::alone($id, static fn (int $id): ?bool => self::moveTo($id, $newVisibility));
+        if ($moved === true && $newVisibility === 'public') {
+            \Cms\Media\Sizes::afterAnswer($id);
+        }
+
+        return $moved !== false;
+    }
+
+    /** `changeVisibility()`, with the file to itself: true when it moved, null when it was there already, false when it could not. */
+    private static function moveTo(int $id, string $newVisibility): ?bool
     {
         $attachment = self::find($id);
         if ($attachment === null) {
@@ -841,7 +887,7 @@ class Media
 
         $oldVisibility = $attachment['visibility'] ?? 'public';
         if ($oldVisibility === $newVisibility) {
-            return true;
+            return null;
         }
         // A file the site already had is public where it is, and moving it
         // would break its address (`register()`).
@@ -889,12 +935,8 @@ class Media
         // Update DB record
         $pdo  = Database::getInstance();
         $stmt = $pdo->prepare('UPDATE attachments SET visibility = :vis WHERE id = :id');
-        $done = $stmt->execute([':vis' => $newVisibility, ':id' => $id]);
-        if ($done && $newVisibility === 'public') {
-            \Cms\Media\Sizes::make((array) self::find($id));
-        }
 
-        return $done;
+        return $stmt->execute([':vis' => $newVisibility, ':id' => $id]);
     }
 
     /**
@@ -943,11 +985,13 @@ class Media
      *
      *   ['url' => '/img/blog/x.jpg', 'width' => 1200, 'height' => 800, 'alt' => '…',
      *    'variants' => [480 => '/img/blog/x-480.jpg', 768 => '/img/blog/x-768.jpg'],
-     *    'focus' => ['x' => 50, 'y' => 20], 'position' => '50% 20%']
+     *    'focus' => ['x' => 50, 'y' => 20], 'position' => '50% 20%', 'focused' => true]
      *
      * ITS FOCAL POINT (`focus()`), for a template that cuts the picture to a
      * frame of its own: `position` is ready to print as `object-position`, and
-     * both are the centre for a picture with none set.
+     * both are the centre for a picture with none set. `focused` says whether
+     * one is set, so a theme whose frames cut at a spot of their own keeps that
+     * spot for a picture with none, with no lookup of its own.
      *
      * For any picture in the library: a file the site already had, with its
      * own copies beside it, or an upload, with the widths `Media\Sizes` made.
@@ -956,7 +1000,7 @@ class Media
      * them from itself. A private picture has its `/files/{id}` address and no
      * variants. Null for no such file, or one that is not an image.
      *
-     * @return array{url: string, width: ?int, height: ?int, alt: string, variants: array<int, string>, focus: array{x: int, y: int}, position: string}|null
+     * @return array{url: string, width: ?int, height: ?int, alt: string, variants: array<int, string>, focus: array{x: int, y: int}, position: string, focused: bool}|null
      */
     public static function image(int|string|null $id): ?array
     {
@@ -980,6 +1024,7 @@ class Media
             'variants' => $variants,
             'focus'    => self::focus($row) ?? self::CENTRE,
             'position' => self::position($row),
+            'focused'  => self::focus($row) !== null,
         ];
     }
 
@@ -1111,7 +1156,7 @@ class Media
      * kept (`[{"id": 12, "caption": "…"}]`); a picture no longer in the
      * library is left out.
      *
-     * @return list<array{id: int, url: string, width: ?int, height: ?int, alt: string, variants: array<int, string>, focus: array{x: int, y: int}, position: string, caption: string}>
+     * @return list<array{id: int, url: string, width: ?int, height: ?int, alt: string, variants: array<int, string>, focus: array{x: int, y: int}, position: string, focused: bool, caption: string}>
      */
     public static function gallery(mixed $value): array
     {

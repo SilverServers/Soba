@@ -48,6 +48,10 @@ final class Slug
      * `LoginUrl::problem()` asks without it, so re-saving the address it
      * already has is not refused as taken by itself.
      *
+     * AND EACH ACTIVE ADD-ON'S PUBLIC ADDRESS (`Addons\Addons`): the front
+     * controller hands every address under it to the add-on before any route,
+     * so a page, a type, a term or a redirect there would never be reached.
+     *
      * @return list<string>
      */
     public static function reservedFirstSegments(bool $withSignIn = true): array
@@ -62,6 +66,11 @@ final class Slug
         if ($second !== '') {
             $reserved[] = $second;
         }
+        try {
+            array_push($reserved, ...array_map('strval', array_keys(\Cms\Addons\Addons::addresses())));
+        } catch (\Throwable) {
+            // No options table yet (an install's first request): no add-on is active.
+        }
 
         return array_values(array_unique($reserved));
     }
@@ -71,5 +80,5 @@ final class Slug
      * www/ — `site` among them, the site's own folder, where its admin themes
      * live (`Ui\Theme::SITE_DIR`).
      */
-    public const PUBLIC_SEGMENTS = ['api', 'assets', 'uploads', 'account', 'cart', 'checkout', 'files', 'forms', 'order', 'search', 'site', 'webhooks', 'booking'];
+    public const PUBLIC_SEGMENTS = ['api', 'assets', 'uploads', 'account', 'cart', 'checkout', 'files', 'forms', 'order', 'search', 'site', 'webhooks', 'booking', 'ticket'];
 }

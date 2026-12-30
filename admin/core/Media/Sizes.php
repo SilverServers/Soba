@@ -22,6 +22,12 @@ use Cms\Database\Database;
  * keeps the one file, and `srcset()` names that alone. An image added before
  * these existed gets its widths from `php admin/bin/media-sizes.php`.
  *
+ * NOBODY WAITS FOR THEM. What a person does in the admin is answered first and
+ * the widths are made after it (`afterAnswer()`), a second or two in which a
+ * page prints the image itself. Whatever else is done to the file meanwhile
+ * waits its turn (`alone()`), so a picture deleted, made private, replaced or
+ * renamed while they are being made leaves none of the old ones behind.
+ *
  * A FILE THE SITE ALREADY HAD (`Models\Media::register()`) is never resized.
  * Its widths are the copies the site keeps beside it (`siblings()`), listed
  * where they are, and nothing here writes or deletes in its folder.
@@ -31,18 +37,80 @@ final class Sizes
     /** The widths kept, narrowest first: a phone, a tablet, a laptop, and twice two of them. */
     public const WIDTHS = [300, 768, 1024, 1536, 2048];
 
-    private const QUALITY = 82;
-
     /** What is resized: a still raster image. */
     private const IMAGES = ['image/webp', 'image/jpeg', 'image/png'];
 
+    /** The most seconds a step on a file waits for the one before it, far past what the widths take. */
+    private const WAIT = 20;
+
     /**
-     * Make the widths for an attachment row, after forgetting any it had.
-     * True when it now has every width narrower than itself.
+     * Make the widths for an attachment, after forgetting any it had. True
+     * when it now has every width narrower than itself. Its row is read again
+     * with the file to itself: what it was asked for may be gone by then.
      *
-     * @param array<string, mixed> $attachment `Media::find()`'s row
+     * @param array<string, mixed> $attachment `Media::find()`'s row, of which only the id is taken
      */
     public static function make(array $attachment): bool
+    {
+        return self::alone((int) ($attachment['id'] ?? 0), static function (int $id): bool {
+            $row = \Cms\Models\Media::find($id);
+
+            return $row !== null && self::makeAll($row);
+        });
+    }
+
+    /** The widths of an attachment, made once the answer is sent: for a person waiting on the file. Never throws. */
+    public static function afterAnswer(int $id): void
+    {
+        register_shutdown_function(static function () use ($id): void {
+            try {
+                if (PHP_SAPI !== 'cli' && function_exists('fastcgi_finish_request')) {
+                    if (session_status() === PHP_SESSION_ACTIVE) {
+                        session_write_close();
+                    }
+                    fastcgi_finish_request();
+                }
+                @set_time_limit(120);
+                self::make(['id' => $id]);
+            } catch (\Throwable $e) {
+                error_log('CMS media: no smaller widths of attachment ' . $id . ' — ' . $e->getMessage());
+            }
+        });
+    }
+
+    /**
+     * `$work`, given the attachment's id, with its files to itself: its widths
+     * being made (`make()`), a Replace, a rename, who may see it, and its
+     * delete each wait for the one before. The lock is the database's own
+     * (`GET_LOCK`), let go when the work is done however it ends; past `WAIT`
+     * the work goes on without it, since a file has to be deletable.
+     *
+     * @template T
+     * @param callable(int): T $work
+     * @return T
+     */
+    public static function alone(int $id, callable $work): mixed
+    {
+        $db   = Database::getInstance();
+        $name = 'cms_media_' . substr(md5((string) $db->query('SELECT DATABASE()')->fetchColumn()), 0, 12) . '_' . $id;
+        $take = $db->prepare('SELECT GET_LOCK(?, ?)');
+        $take->execute([$name, self::WAIT]);
+        $held = (int) $take->fetchColumn() === 1;
+        try {
+            return $work($id);
+        } finally {
+            if ($held) {
+                $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$name]);
+            }
+        }
+    }
+
+    /**
+     * `make()`, with the attachment's files to itself.
+     *
+     * @param array<string, mixed> $attachment
+     */
+    private static function makeAll(array $attachment): bool
     {
         // A file the site already had has its own copies (`siblings()`), and
         // nothing is written beside it.
@@ -70,22 +138,20 @@ final class Sizes
                 return false;
             }
             $base = pathinfo((string) $attachment['filename'], PATHINFO_FILENAME);
-            foreach (self::WIDTHS as $w) {
+            // WIDEST FIRST, each from the one before, so each has less to read
+            // than the last, and is the same to look at as one from the image.
+            foreach (array_reverse(self::WIDTHS) as $w) {
                 if ($w >= $width) {
-                    break;
+                    continue;
                 }
-                $h  = max(1, (int) round((int) $attachment['height'] * $w / $width));
-                $im = clone $source;
-                $im->resizeImage($w, $h, \Imagick::FILTER_LANCZOS, 1);
-                $im->setImageFormat('webp');
-                $im->setImageCompressionQuality(self::QUALITY);
-                $file  = $base . '-' . $w . 'w.webp';
-                $bytes = $im->getImageBlob();
-                $im->clear();
+                $h = max(1, (int) round((int) $attachment['height'] * $w / $width));
+                $source->resizeImage($w, $h, \Imagick::FILTER_LANCZOS, 1);
+                $file   = $base . '-' . $w . 'w.webp';
+                $bytes  = Optimizer::encoded($source);
+                $made[] = ['width' => $w, 'height' => $h, 'file' => $file];
                 if (@file_put_contents($dir . '/' . $file, $bytes) !== strlen($bytes)) {
                     throw new \RuntimeException('could not write ' . $file);
                 }
-                $made[] = ['width' => $w, 'height' => $h, 'file' => $file];
             }
             $source->clear();
         } catch (\Throwable $e) {
@@ -96,13 +162,15 @@ final class Sizes
             return false;
         }
 
-        self::record((int) $attachment['id'], $made);
+        self::record((int) $attachment['id'], array_reverse($made));
 
         return true;
     }
 
     /**
-     * Delete an attachment's widths, and say it has none.
+     * Delete an attachment's widths, and say it has none: those its row names,
+     * and any that a making stopped halfway left beside it unnamed. No other
+     * file is called what a picture's copy is (`Media::claimName()`).
      *
      * @param array<string, mixed> $attachment
      */
@@ -112,8 +180,13 @@ final class Sizes
         if (\Cms\Models\Media::isSiteFile($attachment)) {
             return;
         }
-        foreach (self::of($attachment) as $size) {
-            $file = PUBLIC_PATH . '/uploads/' . $size['file'];
+        $stem  = pathinfo((string) ($attachment['filename'] ?? ''), PATHINFO_FILENAME);
+        $names = array_column(self::of($attachment), 'file');
+        foreach ($stem !== '' ? self::WIDTHS : [] as $w) {
+            $names[] = $stem . '-' . $w . 'w.webp';
+        }
+        foreach (array_unique($names) as $name) {
+            $file = PUBLIC_PATH . '/uploads/' . $name;
             if (is_file($file)) {
                 @unlink($file);
             }
@@ -232,6 +305,24 @@ final class Sizes
                  . ' ' . (int) $row['width'] . 'w';
 
         return implode(', ', $parts);
+    }
+
+    /**
+     * `srcset` and `sizes` for an image cut to fill a square of `$side` CSS
+     * pixels, as the library's tiles are: a wide one is drawn wider than the
+     * square, by its own shape, and the rest is out of sight. Both '' for an
+     * image with no widths.
+     *
+     * @param array<string, mixed> $row
+     * @return array{0: string, 1: string}
+     */
+    public static function square(array $row, int $side): array
+    {
+        $srcset = self::srcset($row);
+        $height = (int) ($row['height'] ?? 0);
+        $shape  = $height > 0 ? max(1, (int) ($row['width'] ?? 0) / $height) : 1;
+
+        return $srcset === '' ? ['', ''] : [$srcset, (int) ceil($side * $shape) . 'px'];
     }
 
     /**

@@ -15,6 +15,8 @@ use Cms\Members\Member;
 use Cms\Models\Media;
 use Cms\Models\Meta;
 use Cms\Models\Post;
+use Cms\Site\Language;
+use Cms\Site\Words as Phrases;
 use PDO;
 
 /**
@@ -439,9 +441,9 @@ final class Courses
             $typeKey = count($types) === 1 ? $types[0] : null;
         }
         $type  = $typeKey !== null ? Registry::get($typeKey) : null;
-        $label = trim((string) ($type[$plural ? 'label' : 'label_single'] ?? ''));
+        $label = $type !== null ? trim(Phrases::typeLabel($type, !$plural)) : '';
 
-        return $label !== '' ? $label : ($plural ? 'Courses' : 'Course');
+        return $label !== '' ? $label : Phrases::label($plural ? 'courses' : 'course');
     }
 
     /** The same within a sentence, lower-cased: "Buy the online workshop". */
@@ -454,6 +456,10 @@ final class Courses
     public static function aNoun(?string $typeKey = null): string
     {
         $noun = self::noun($typeKey);
+        // "A" and "an" are English's own: another language's sentence has the name alone.
+        if (Language::visiting() && !str_starts_with(Language::current(), 'en')) {
+            return mb_strtoupper(mb_substr($noun, 0, 1)) . mb_substr($noun, 1);
+        }
 
         return ucfirst(Words::a($noun)) . ' ' . $noun;
     }

@@ -27,7 +27,16 @@
     if (q === '') { return; }
 
     var limit = parseInt(box.getAttribute('data-search-limit') || '50', 10);
-    document.title = document.title.replace(/^Search\b/, 'Search: ' + q);
+    // WHAT THE PAGE SAYS, in its own language: each phrase is on the box, with
+    // {q} and {n} where what was searched for and how many were found go.
+    function words(name, english, n) {
+        return (box.getAttribute('data-' + name) || english).split('{n}').join(String(n)).split('{q}').join(q);
+    }
+
+    var heading = box.getAttribute('data-word') || 'Search';
+    if (document.title.indexOf(heading) === 0) {
+        document.title = words('title', 'Search: {q}') + document.title.slice(heading.length);
+    }
 
     function plain(s) {
         return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -58,11 +67,11 @@
 
         box.textContent = '';
         if (found.length === 0) {
-            box.appendChild(say('p', 'post-list-empty', 'Nothing on this site matches “' + q + '”.'));
+            box.appendChild(say('p', 'post-list-empty', words('none', 'Nothing on this site matches “{q}”.')));
             return;
         }
-        box.appendChild(say('p', 'search-summary', (capped ? 'The first ' : '') + found.length
-            + (found.length === 1 ? ' result' : ' results') + ' for “' + q + '”'));
+        box.appendChild(say('p', 'search-summary', capped ? words('first', 'The first {n} results for “{q}”', found.length)
+            : (found.length === 1 ? words('one', '{n} result for “{q}”', 1) : words('many', '{n} results for “{q}”', found.length))));
         var list = document.createElement('ul');
         list.className = 'post-list';
         // Each result as the site drew it, when the copy was made.

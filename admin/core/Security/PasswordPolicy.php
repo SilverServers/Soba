@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Security;
 
 use Cms\Models\Option;
+use Cms\Site\Words;
 
 /**
  * THE PASSWORD RULE — applied to every place a password is set: adding a
@@ -105,28 +106,28 @@ final class PasswordPolicy
         $problems = [];
 
         if (mb_strlen($password) < $s['min']) {
-            $problems[] = sprintf('Use at least %d characters.', $s['min']);
+            $problems[] = Words::label('password_short', ['n' => $s['min']]);
         }
         if (strlen($password) > self::MAX_BYTES) {
             // bcrypt reads the first 72 bytes and silently ignores the rest,
             // so a longer password would be a shorter one the owner does not
             // know about.
-            $problems[] = sprintf('Use at most %d characters.', self::MAX_BYTES);
+            $problems[] = Words::label('password_long', ['n' => self::MAX_BYTES]);
         }
         if ($s['mixed_case'] && (!preg_match('/\p{Lu}/u', $password) || !preg_match('/\p{Ll}/u', $password))) {
-            $problems[] = 'Use both capital and small letters.';
+            $problems[] = Words::label('password_case');
         }
         if ($s['digit'] && !preg_match('/\d/', $password)) {
-            $problems[] = 'Include a number.';
+            $problems[] = Words::label('password_digit');
         }
         if ($s['symbol'] && !preg_match('/[^\p{L}\p{N}]/u', $password)) {
-            $problems[] = 'Include a symbol, such as ! or -.';
+            $problems[] = Words::label('password_symbol');
         }
         if ($s['common'] && self::isCommon($password)) {
-            $problems[] = 'That is one of the passwords everybody tries first.';
+            $problems[] = Words::label('password_common');
         }
         if ($s['personal'] && self::isPersonal($password, $who)) {
-            $problems[] = 'That is too close to the account\'s own name or the site\'s.';
+            $problems[] = Words::label('password_personal');
         }
 
         return $problems;
@@ -136,19 +137,19 @@ final class PasswordPolicy
     public static function summary(): string
     {
         $s     = self::settings();
-        $parts = [sprintf('At least %d characters', $s['min'])];
+        $parts = [Words::label('password_rule_min', ['n' => $s['min']])];
         if ($s['mixed_case']) {
-            $parts[] = 'capital and small letters';
+            $parts[] = Words::label('password_rule_case');
         }
         if ($s['digit']) {
-            $parts[] = 'a number';
+            $parts[] = Words::label('password_rule_digit');
         }
         if ($s['symbol']) {
-            $parts[] = 'a symbol';
+            $parts[] = Words::label('password_rule_symbol');
         }
         $line = implode(', ', $parts) . '.';
         if ($s['common'] || $s['personal']) {
-            $line .= ' Not a common password' . ($s['personal'] ? ', and not the account\'s own name' : '') . '.';
+            $line .= ' ' . Words::label($s['personal'] ? 'password_rule_common_name' : 'password_rule_common');
         }
 
         return $line;

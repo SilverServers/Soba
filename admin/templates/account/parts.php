@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Cms\Site\Words;
+
 /**
  * THE ACCOUNT PAGES' SHARED PARTS — required by each `account/*.php`, and by
  * a theme's own copy of one if it likes:
@@ -10,11 +12,11 @@ declare(strict_types=1);
  *       one field with its label, what was typed and its error
  *   $accountError(errors)
  *       the form's own error, above its fields
+ *   $passkeyWords()
+ *       what passkeys.js says for the browser, in the site's own words, as the
+ *       attribute its form carries
  *   $accountNav(view, links, csrf)
  *       the account's menu: its front page, purchases, settings, signing out
- *
- * Their words are the system labelling its own parts, and are marked so at
- * each line.
  */
 
 $accountField = static function (string $key, string $label, string $type, array $old, array $errors,
@@ -50,14 +52,24 @@ $accountError = static function (array $errors): void {
     <?php
 };
 
+$passkeyWords = static fn (): string => 'data-passkey-words="' . htmlspecialchars((string) json_encode([
+    'expired' => Words::of('account_expired'),
+    'held'    => Words::of('passkey_held'),
+    'address' => Words::of('passkey_address'),
+    'cannot'  => Words::of('passkey_cannot'),
+    'none'    => Words::of('passkey_none'),
+    'unmade'  => Words::of('passkey_unmade'),
+    'silent'  => Words::of('passkey_silent'),
+], JSON_UNESCAPED_UNICODE)) . '"';
+
 $accountNav = static function (string $view, array $links, string $csrf): void {
     $items = [
-        'home'      => ['Your account', $links['account']],   // audit-ok: the name of the page it opens
-        'purchases' => ['Purchases', $links['purchases']],    // audit-ok: the name of the page it opens
-        'settings'  => ['Settings', $links['settings']],      // audit-ok: the name of the page it opens
+        'home'      => [Words::of('account'), $links['account']],
+        'purchases' => [Words::of('account_purchases'), $links['purchases']],
+        'settings'  => [Words::of('account_settings'), $links['settings']],
     ];
     ?>
-    <nav class="account-nav" aria-label="Your account" data-member-nav><?php /* audit-ok: the menu's name for screen readers */ ?>
+    <nav class="account-nav" aria-label="<?= Words::say('account') ?>" data-member-nav>
         <ul class="account-nav__list">
             <?php foreach ($items as $key => [$label, $href]): ?>
                 <li><a class="account-nav__link<?= $key === $view ? ' is-current' : '' ?>" href="<?= htmlspecialchars($href) ?>"<?= $key === $view ? ' aria-current="page"' : '' ?>><?= htmlspecialchars($label) ?></a></li>
@@ -65,7 +77,7 @@ $accountNav = static function (string $view, array $links, string $csrf): void {
         </ul>
         <form class="account-nav__out" method="post" action="<?= htmlspecialchars($links['sign_out']) ?>" data-member-sign-out>
             <?= $csrf ?>
-            <button type="submit" class="shop-btn shop-btn--quiet">Sign out</button><?php /* audit-ok: the button names what it does */ ?>
+            <button type="submit" class="shop-btn shop-btn--quiet"><?= Words::say('sign_out') ?></button>
         </form>
     </nav>
     <?php

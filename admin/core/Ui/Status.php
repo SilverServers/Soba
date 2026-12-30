@@ -57,7 +57,7 @@ final class Status
         return [
             'published' => ['label' => 'Published', 'icon' => 'check',          'class' => 'status--active'],
             // Read at its address by anyone, listed nowhere (`Post::reachable()`;
-            // migration 176). Entries only: a page has no such status.
+            // migrations 176 and 185).
             'unlisted'  => ['label' => 'Unlisted',  'icon' => 'link',           'class' => ''],
             'password'  => ['label' => 'Password',  'icon' => 'lock',           'class' => ''],
             // Read by members signed in, or one course's (`Members\Access::mayRead()`).

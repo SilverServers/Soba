@@ -3,8 +3,8 @@
       // template are words the owner cannot edit in the admin and the assistant
       // cannot find.
       //
-      // `HomeController` looks up the published page with slug `home`. There may
-      // not be one: a fresh install renders the feed alone.
+      // `HomeController` looks up the page with slug `home`, published or
+      // Unlisted. There may not be one: a fresh install renders the feed alone.
       // `page-content` is the same wrapper `page.php` uses, so the front page's
       // prose is styled by the one rule that already styles page prose, and
       // its shortcodes run as a page's do: a [form], a [gallery], a [phone]. ?>
@@ -16,10 +16,9 @@
 
 <?php if (empty($posts)): ?>
 
-    <?php // audit-ok: same as archive.php — the empty state of a list. ?>
     <?php // AND THE WAY TO FILL IT, in the same line, for someone signed in who
-          // can (`Site\FirstStep`), never a visitor. audit-ok: an editor's
-          // link, not the site's words. ?>
+          // can (`Site\FirstStep`), never a visitor: an editor's link, not one
+          // of the site's words. ?>
     <p class="post-list-empty"><?= htmlspecialchars(\Cms\Site\Words::of('empty_home')) ?>
         <?php if (($first = \Cms\Site\FirstStep::forList()) !== null): ?><a href="<?= htmlspecialchars($first['href']) ?>"><?= htmlspecialchars($first['label']) ?></a><?php endif; ?></p>
 
@@ -33,10 +32,15 @@
                           // list is a 404 per row once there are two content
                           // types — the entry knows which archive it lives under,
                           // the loop does not. ?>
-                    <a href="<?= htmlspecialchars(\Cms\Helpers\Url::entry($p, (string) $p['public_slug'])) ?>">
-                        <?= htmlspecialchars($p['title']) ?>
+                    <?php // PUBLISHED ELSEWHERE, as the card (`partials/post-card.php`). ?>
+                    <?php $offsite = \Cms\Models\Post::offsite($p); ?>
+                    <a href="<?= htmlspecialchars($offsite['url'] ?? \Cms\Helpers\Url::entry($p, (string) $p['public_slug'])) ?>"<?= $offsite !== null ? ' target="_blank" rel="noopener"' : '' ?>>
+                        <?= htmlspecialchars($p['title']) ?><?php if ($offsite !== null): ?><span class="u-visually-hidden"> <?= htmlspecialchars(\Cms\Site\Words::of('elsewhere_opens', ['site' => $offsite['source']])) ?></span><?php endif; ?>
                     </a>
                 </h2>
+                <?php if ($offsite !== null): ?>
+                    <p class="post-list__meta post-list__offsite"><?= htmlspecialchars(\Cms\Site\Words::of('elsewhere_on', ['site' => $offsite['source']])) ?> <span aria-hidden="true">&#8599;</span></p>
+                <?php endif; ?>
                 <p class="post-list__meta">
                     <?= htmlspecialchars(\Cms\Site\Words::of('by')) ?> <?= htmlspecialchars($p['author_name']) ?>
                     &mdash;

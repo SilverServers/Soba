@@ -49,6 +49,7 @@ use Cms\Security\Csrf;
  * half-built field cannot post stray keys.
  *
  * @var array<string, mixed>|null $form      null on create
+ * @var array<string, mixed>|null $copied    the form a new one is started from (`Content\Copy`), or null
  * @var array<string, mixed>      $formData  $_POST on a failed submit
  * @var list<string>              $errors
  * @var bool                      $saved     showEdit() only, from ?saved=1
@@ -59,6 +60,10 @@ $isNew    = ($form ?? null) === null;
 $formData = $formData ?? [];
 $errors   = $errors   ?? [];
 $saved    = $saved    ?? false;
+// WHAT THE SCREEN STARTS AT: the form's own; on a new one nothing, or, copied
+// from another, that one's.
+$copied   = $copied ?? null;
+$start    = $form ?? ($copied !== null ? \Cms\Content\Copy::form($copied) : []);
 // WHERE IT IS SHOWN: the site's form places,
 // which form holds each, and the form a save just took the place from.
 $placesList = $placesList ?? null;
@@ -83,10 +88,10 @@ $val = static function (string $key, string $fallback = '') use ($formData): str
 // `$form['fields']` arrive as ARRAYS, not strings. Decoding again returns null
 // and casting to string yields the literal word "Array" — a hidden input
 // reading `value="Array"`.
-$settings = [];
-if (!$isNew) {
-    $settings = is_array($form['settings'] ?? null) ? $form['settings'] : [];
-}
+//
+// NONE AFTER A REFUSED SAVE: what was sent says it all, and a box unticked
+// there is one that was not sent.
+$settings = $formData === [] && is_array($start['settings'] ?? null) ? $start['settings'] : [];
 $setting = static function (string $key, string $fallback = '') use ($settings, $formData): string {
     if (isset($formData[$key]) && !is_array($formData[$key])) {
         return (string) $formData[$key];
@@ -98,8 +103,8 @@ $setting = static function (string $key, string $fallback = '') use ($settings, 
 // discard the fields), the decoded array from the model, or an empty list.
 if (isset($formData['fields_json']) && is_string($formData['fields_json'])) {
     $fieldsJson = $formData['fields_json'];
-} elseif (is_array($form['fields'] ?? null)) {
-    $fieldsJson = json_encode($form['fields']);
+} elseif (is_array($start['fields'] ?? null)) {
+    $fieldsJson = json_encode($start['fields']);
 } else {
     $fieldsJson = '[]';
 }
@@ -135,7 +140,7 @@ ob_start();
               // title" box under it says the same word twice and puts the thing
               // you rename two clicks from the thing you read. ?>
         <input class="builder__title" type="text" name="title" required
-               value="<?= h($val('title', (string) ($form['title'] ?? ''))) ?>"
+               value="<?= h($val('title', (string) ($start['title'] ?? ''))) ?>"
                placeholder="Untitled form" autocomplete="off"
                aria-label="Form title">
 
@@ -162,19 +167,23 @@ ob_start();
                       // — `Shortcode::process()` matches `[form id="N"]`. It
                       // belongs beside Save, not in a sidebar card three scrolls
                       // down, because embedding is what you do after saving. ?>
-                <button type="button" class="btn btn--sm" data-embed-copy
+                <button type="button" class="btn" data-embed-copy
                         data-embed='[form id="<?= $id ?>"]'>
                     <?= icon('copy', 'icon icon--sm') ?>Embed
                 </button>
             <?php endif; ?>
-            <button type="submit" class="btn btn--primary btn--sm">
+            <button type="submit" class="btn btn--primary">
                 <?= $isNew ? 'Create form' : 'Save changes' ?>
             </button>
         </div>
     </header>
 
-    <?php if ($saved || $errors !== []): ?>
+    <?php if ($saved || $copied !== null || $errors !== []): ?>
         <div class="builder__flash">
+            <?php if ($copied !== null): ?>
+                <?php $copyOf = ['id' => (int) $copied['id'], 'title' => (string) $copied['title'], 'edit' => 'forms/' . (int) $copied['id'] . '/edit', 'create' => 'Create form']; ?>
+                <?php require ROOT_PATH . '/admin/templates/partials/copy-of.php'; ?>
+            <?php endif; ?>
             <?php if ($saved): ?>
                 <div class="flash flash--success">Form saved.</div>
                 <?php if ($movedFrom !== null && ($place = \Cms\Helpers\Places::find($form['place_key'] ?? null)) !== null): ?>
@@ -294,6 +303,15 @@ ob_start();
                                   rows="5" placeholder="One per line"></textarea>
                         <p class="form-help">One choice per line, in the order they appear. To store something
                             other than what is shown (a dropdown, radio buttons or checkboxes): <code>label | value</code>.</p>
+                    </div>
+
+                    <?php // A QUIZ'S POINTS OR RESULTS (`Forms\Quiz`), a row for each
+                          // choice, drawn by forms-builder.js from the Options list
+                          // and Settings → Quiz. ?>
+                    <div class="field" data-opt-wrap="quiz" hidden>
+                        <p class="label" data-quiz-rail-label>Points</p>
+                        <div class="kv-list kv-list--fields" data-quiz-choices></div>
+                        <p class="form-help" data-quiz-rail-help></p>
                     </div>
 
                     <div class="field" data-opt-wrap="description">
@@ -523,7 +541,7 @@ ob_start();
                             <div class="field" data-opt-wrap="blank_label">
                                 <label class="label" for="opt-blank-label">Empty choice reads</label>
                                 <input class="input" type="text" id="opt-blank-label" data-opt="blank_label"
-                                       autocomplete="off" placeholder="— Select —">
+                                       autocomplete="off" placeholder="<?= h(\Cms\Site\Words::word('form_select', false)) ?>">
                             </div>
                             <div class="field" data-opt-wrap="rows">
                                 <label class="label" for="opt-rows">Lines shown</label>
@@ -557,14 +575,13 @@ ob_start();
                                 <input class="input" type="text" id="opt-msg-format"
                                        data-opt="msg_format" autocomplete="off">
                             </div>
-                            <?php // THE FIELD IS THE SWITCH: with words here, a longer
-                                  // answer is refused in them, and the box takes any
-                                  // length; blank, the box stops at the limit. ?>
+                            <?php // The box takes any length: a longer answer stays in it
+                                  // with these words under it, or the site's own. ?>
                             <div class="field" data-opt-wrap="msg_long">
                                 <label class="label" for="opt-msg-long">When it is too long</label>
                                 <input class="input" type="text" id="opt-msg-long"
                                        data-opt="msg_long" autocomplete="off">
-                                <p class="form-help">With words here, an answer over Maximum characters is turned back in them; blank, the box stops at the limit.</p>
+                                <p class="form-help">Shown when an answer is over Maximum characters. Blank uses the site’s own words for it.</p>
                             </div>
                         </div>
                     </details>
@@ -682,6 +699,20 @@ ob_start();
             <?php endif; ?>
 
             <div class="form-card">
+              <?php // SUPPORT TICKETS (`Tickets\Tickets`): this form's submissions
+                    // become tickets, in their own pool beside the inbox. ?>
+              <div class="form-card__section" data-ticket-setting>
+                <?= panel_title('Support tickets', 'support-tickets') ?>
+                <div class="field">
+                    <label class="check-list__row" for="f-tickets">
+                        <input type="checkbox" id="f-tickets" name="tickets" value="1"<?= $setting('tickets') === '1' ? ' checked' : '' ?>>
+                        <span>Opens support tickets</span>
+                    </label>
+                    <p class="form-help">
+                        Each submission becomes a ticket in Tickets instead of a message in the inbox. The sender goes on to their ticket's page, and the ticket's emails go instead of this form's notification. The form needs an Email field, to answer them at.
+                    </p>
+                </div>
+              </div>
               <div class="form-card__section">
                 <?= panel_title('Notifications', 'notifications') ?>
 
@@ -768,7 +799,7 @@ ob_start();
                 <div class="field">
                     <label class="label" for="f-confirm-subject">Subject</label>
                     <input class="input" type="text" id="f-confirm-subject" name="confirm_subject" maxlength="200"
-                           value="<?= h($setting('confirm_subject')) ?>" placeholder="Received: <?= h((string) ($form['title'] ?? 'the form')) ?>">
+                           value="<?= h($setting('confirm_subject')) ?>" placeholder="Received: <?= h((string) ($start['title'] ?? 'the form')) ?>">
                 </div>
                 <div class="field">
                     <label class="label" for="f-confirm-message">Message</label>
@@ -781,19 +812,82 @@ ob_start();
                 </div>
               </div>
 
+              <?php // A QUIZ (`Forms\Quiz`): its kind, and its results, each with a
+                    // title, words, a link and, by points, the scores it takes.
+                    // Each choice's points or result is set in Field options
+                    // (forms-builder.js). A refused save shows the rows posted.
+              $quizKind = $setting('quiz');
+              $quizRows = isset($formData['quiz_results']) && is_array($formData['quiz_results'])
+                  ? array_values(array_filter($formData['quiz_results'], 'is_array'))
+                  : (is_array($settings['quiz_results'] ?? null) ? array_values($settings['quiz_results']) : []);
+              $quizRow  = static function (int|string $i, ?array $row) use ($quizKind): string {
+                  $row  = $row ?? [];
+                  $name = 'quiz_results[' . $i . ']';
+                  $v    = static fn (string $k): string => h(is_scalar($row[$k] ?? null) ? (string) $row[$k] : '');
+                  $pts  = $quizKind !== 'points' ? ' hidden' : '';
+                  return '<div class="repeater__row" data-repeater-row data-quiz-result>'
+                      . '<input type="hidden" name="' . $name . '[key]" value="' . $v('key') . '" data-quiz-result-key>'
+                      . '<div class="repeater__fields form-grid form-grid--12">'
+                      . '<div class="field field--half"><label class="label">Title</label>'
+                      . '<input class="input" type="text" name="' . $name . '[title]" value="' . $v('title') . '" maxlength="200" autocomplete="off" data-quiz-result-title></div>'
+                      . '<div class="field field--half"><label class="label">Link</label>'
+                      . '<input class="input" type="text" name="' . $name . '[link]" value="' . $v('link') . '" maxlength="2000" placeholder="/programs/ or https://" autocomplete="off" spellcheck="false"></div>'
+                      . '<div class="field"><label class="label">Words</label>'
+                      . '<textarea class="textarea" name="' . $name . '[words]" rows="3" maxlength="2000">' . $v('words') . '</textarea></div>'
+                      . '<div class="field field--half" data-quiz-points-field' . $pts . '><label class="label">Lowest score</label>'
+                      . '<input class="input" type="number" step="1" name="' . $name . '[from]" value="' . $v('from') . '"></div>'
+                      . '<div class="field field--half" data-quiz-points-field' . $pts . '><label class="label">Highest score</label>'
+                      . '<input class="input" type="number" step="1" name="' . $name . '[to]" value="' . $v('to') . '"></div>'
+                      . '</div>'
+                      . '<button type="button" class="icon-btn" data-repeater-remove data-tip="Remove this result" aria-label="Remove this result">'
+                      . \Cms\Ui\Icons::render('trash-can', 'icon icon--sm') . '</button></div>';
+              };
+              ?>
+              <div class="form-card__section" data-quiz-settings>
+                <?= panel_title('Quiz', 'quiz') ?>
+                <div class="field">
+                    <label class="label" for="f-quiz">Scored</label>
+                    <select class="select" id="f-quiz" name="quiz" data-quiz-kind>
+                        <option value=""<?= $quizKind === '' ? ' selected' : '' ?>>Not a quiz</option>
+                        <option value="points"<?= $quizKind === 'points' ? ' selected' : '' ?>>By points: the score picks the result</option>
+                        <option value="outcome"<?= $quizKind === 'outcome' ? ' selected' : '' ?>>By outcome: the result chosen most</option>
+                    </select>
+                    <p class="form-help">
+                        Each choice of a dropdown, radio buttons or checkboxes carries its points, or counts toward a result, in its
+                        Field options. The taker's result shows in place of the thank-you message and goes under the confirmation
+                        to the sender; the notification and the inbox show the score and the result.
+                    </p>
+                </div>
+                <div class="field" data-quiz-results<?= $quizKind === '' ? ' hidden' : '' ?>>
+                    <p class="label">Results</p>
+                    <div class="repeater" data-repeater>
+                        <div class="repeater__rows" data-repeater-rows>
+                            <?php foreach ($quizRows as $i => $row): ?>
+                                <?= $quizRow($i, $row) ?>
+                            <?php endforeach; ?>
+                        </div>
+                        <div class="form-actions form-actions--bare">
+                            <button type="button" class="btn" data-repeater-add>Add a result</button>
+                        </div>
+                        <template data-repeater-template><?= $quizRow('__ROW__', null) ?></template>
+                    </div>
+                    <p class="form-help">By points, the first result whose lowest and highest score hold the taker's score is theirs; either left blank has no limit. A link is a page on this site or a whole web address.</p>
+                </div>
+              </div>
+
               <div class="form-card__section">
                 <?= panel_title('After submitting', 'after-submit') ?>
 
                 <div class="field">
                     <label class="label" for="f-submit-label">Button label</label>
                     <input class="input" type="text" id="f-submit-label" name="submit_label"
-                           value="<?= h($setting('submit_label', 'Submit')) ?>">
+                           value="<?= h($setting('submit_label', \Cms\Site\Words::word('form_submit', false))) ?>">
                 </div>
 
                 <div class="field">
                     <label class="label" for="f-success">Thank-you message</label>
                     <textarea class="textarea" id="f-success" name="success_message"
-                              rows="3"><?= h($setting('success_message', 'Thank you! Your submission has been received.')) ?></textarea>
+                              rows="3"><?= h($setting('success_message', \Cms\Site\Words::word('form_thanks', false))) ?></textarea>
                 </div>
 
                 <?php // WITHOUT JAVASCRIPT. ?>
@@ -881,18 +975,18 @@ ob_start();
                     <div class="field">
                         <label class="label" for="f-sending-label">While sending, the button reads</label>
                         <input class="input" type="text" id="f-sending-label" name="sending_label" maxlength="200"
-                               value="<?= h($setting('sending_label')) ?>" placeholder="Sending…">
+                               value="<?= h($setting('sending_label')) ?>" placeholder="<?= h(\Cms\Site\Words::word('form_sending', false)) ?>">
                     </div>
                     <div class="field">
                         <label class="label" for="f-msg-fix">When answers need fixing</label>
                         <input class="input" type="text" id="f-msg-fix" name="msg_fix" maxlength="200"
-                               value="<?= h($setting('msg_fix')) ?>" placeholder="Please check the highlighted fields and try again.">
+                               value="<?= h($setting('msg_fix')) ?>" placeholder="<?= h(\Cms\Site\Words::word('form_fix', false)) ?>">
                     </div>
                 </div>
                 <div class="field">
                     <label class="label" for="f-msg-offline">When it cannot be sent</label>
                     <input class="input" type="text" id="f-msg-offline" name="msg_offline" maxlength="200"
-                           value="<?= h($setting('msg_offline')) ?>" placeholder="We couldn’t send your message just now. Please try again.">
+                           value="<?= h($setting('msg_offline')) ?>" placeholder="<?= h(\Cms\Site\Words::word('form_offline', false)) ?>">
                 </div>
               </div>
 
@@ -1036,6 +1130,8 @@ ob_start();
 <?php // reorder.js BEFORE the builder — the builder calls Reorder.create() at
       // load. Real <script src> tags, not a bundle: there is no build step. ?>
 <script src="<?= h(Asset::admin('js/reorder.js')) ?>"></script>
+<?php // Settings → Quiz's results add and remove rows as every repeater does. ?>
+<script src="<?= h(Asset::admin('js/entry-form.js')) ?>"></script>
 <script src="<?= h(Asset::admin('js/forms-builder.js')) ?>"></script>
 <?php
 $pageContent = ob_get_clean();

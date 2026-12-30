@@ -265,6 +265,21 @@ class ContentTypeDefinition
     }
 
     /**
+     * Where the type's posts are brought in from and what each arrives as
+     * (migration 181, `Content\FeedImport`): an address, or NULL for none;
+     * 'published' or Private, stored as NULL; and the account its entries
+     * are written as. One caller, the Content Type form.
+     */
+    public static function setFeed(int $id, ?string $from, string $status, ?int $by): void
+    {
+        $from = $from !== null && trim($from) !== '' ? trim($from) : null;
+        Database::getInstance()
+            ->prepare('UPDATE content_types SET feed_from = :f, feed_status = :s, feed_by = :b WHERE id = :id')
+            ->execute([':f' => $from, ':s' => $from !== null && $status === 'published' ? 'published' : null,
+                       ':b' => $from !== null ? $by : null, ':id' => $id]);
+    }
+
+    /**
      * The type's own word for its entries' title (migration 150), such as
      * Name; blank is stored as NULL, the word every type had before. One
      * caller, the Content Type form.

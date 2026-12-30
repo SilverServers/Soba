@@ -44,6 +44,12 @@ final class Book
     public static function left(array $time, ?array $live = null): int
     {
         $offering = Offering::find($time['offering_id']);
+        // A REQUEST'S TIME (`Request`): its party within the offering's most,
+        // while the day can still be asked for; it holds no one else's places.
+        if ($time['status'] === Request::STATUS) {
+            return $offering !== null && Request::refused($offering, $time['day'], (string) Request::partOf($time['starts_at']), 1) === null
+                ? Request::most($offering, $time['day']) : 0;
+        }
         $rules    = Availability::rules();
         if ($offering === null || !Offering::isScheduled($offering) || $time['status'] !== 'open'
             || Availability::closedOnline($time['day'], $time['starts_at'], $rules['closes'])) {

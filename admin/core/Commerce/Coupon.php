@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Commerce;
 
 use Cms\Database\Database;
+use Cms\Site\Words as Phrases;
 use PDO;
 
 /**
@@ -181,17 +182,14 @@ final class Coupon
     public static function explain(string $refusal, ?array $coupon = null): string
     {
         return match ($refusal) {
-            self::NOT_FOUND => 'That code was not recognised. Check it and try again.',
-            self::INACTIVE  => 'That code is no longer being accepted.',
-            self::EXPIRED   => 'That code has expired.',
-            self::SPENT     => 'That code has already been used as many times as it can be.',
-            self::TOO_SMALL => 'That code needs a basket of at least '
-                             . Money::format((int) ($coupon['min_spend'] ?? 0)) . '.',
-            self::NOT_STARTED => 'That code works from '
-                             . \Cms\Helpers\Dates::format((string) ($coupon['starts_at'] ?? ''), 'F j') . '.',
-            self::USED_BY_YOU => 'You have already used that code.',
-            self::NOTHING_TO_TAKE => 'That code does not apply to anything in your basket'
-                             . (!empty($coupon['exclude_sale']) ? ', and it leaves items on sale alone' : '') . '.',
+            self::NOT_FOUND       => Phrases::label('coupon_not_found'),
+            self::INACTIVE        => Phrases::label('coupon_inactive'),
+            self::EXPIRED         => Phrases::label('coupon_expired'),
+            self::SPENT           => Phrases::label('coupon_spent'),
+            self::TOO_SMALL       => Phrases::label('coupon_too_small', ['amount' => Money::format((int) ($coupon['min_spend'] ?? 0))]),
+            self::NOT_STARTED     => Phrases::label('coupon_not_started', ['date' => \Cms\Helpers\Dates::asTyped((string) ($coupon['starts_at'] ?? ''), 'F j')]),
+            self::USED_BY_YOU     => Phrases::label('coupon_used_by_you'),
+            self::NOTHING_TO_TAKE => Phrases::label(!empty($coupon['exclude_sale']) ? 'coupon_nothing_sale' : 'coupon_nothing'),
             default         => '',
         };
     }
@@ -255,20 +253,28 @@ final class Coupon
      */
     public static function eligible(array $coupon, array $lines): int
     {
-        $products = self::ids($coupon['product_ids'] ?? null);
-        $terms    = self::ids($coupon['category_ids'] ?? null);
-        $sum      = 0;
+        $sum = 0;
         foreach ($lines as $line) {
-            $named = ($products === [] && $terms === [])
-                || in_array((int) $line['post_id'], $products, true)
-                || array_intersect(array_map('intval', (array) $line['term_ids']), $terms) !== [];
-            if (!$named || (!empty($coupon['exclude_sale']) && !empty($line['on_sale']))) {
-                continue;
-            }
-            $sum += (int) $line['line_total'];
+            $sum += self::reaches($coupon, $line) ? (int) $line['line_total'] : 0;
         }
 
         return $sum;
+    }
+
+    /**
+     * Whether a code takes off this line of the basket.
+     *
+     * @param array{post_id: int, line_total: int, on_sale: bool, term_ids: list<int>} $line
+     */
+    public static function reaches(array $coupon, array $line): bool
+    {
+        $products = self::ids($coupon['product_ids'] ?? null);
+        $terms    = self::ids($coupon['category_ids'] ?? null);
+        $named    = ($products === [] && $terms === [])
+            || in_array((int) $line['post_id'], $products, true)
+            || array_intersect(array_map('intval', (array) $line['term_ids']), $terms) !== [];
+
+        return $named && (empty($coupon['exclude_sale']) || empty($line['on_sale']));
     }
 
     /** @return list<int> ids from a stored JSON list */
@@ -328,16 +334,26 @@ final class Coupon
      */
     public static function cartLines(): array
     {
-        $items = Cart::items();
+        return self::linesOf(Cart::items());
+    }
+
+    /**
+     * The same for lines already read, by their own keys.
+     *
+     * @param  array<int, array<string, mixed>> $items `Cart::items()`
+     * @return array<int, array{post_id: int, line_total: int, on_sale: bool, term_ids: list<int>}>
+     */
+    public static function linesOf(array $items): array
+    {
         $terms = self::termIdsOf(array_map(static fn (array $l): int => (int) $l['product']['id'], $items));
         $out   = [];
-        foreach ($items as $line) {
+        foreach ($items as $key => $line) {
             $product   = $line['product'];
             $variation = $line['variation'];
             [$regular, $now] = $variation !== null
                 ? Variation::prices($variation, $product)
                 : [(int) $product['regular_price'], (int) $product['price']];
-            $out[] = [
+            $out[$key] = [
                 'post_id'    => (int) $product['id'],
                 'line_total' => (int) $line['line_total'],
                 'on_sale'    => $now < $regular,

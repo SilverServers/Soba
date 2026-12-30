@@ -44,9 +44,15 @@ final class Order
     /** Statuses that mean the shop has the money. */
     public const PAID = ['processing', 'completed'];
 
+    /** Why the last `setStatus()` refused, when Stripe refused the refund it needed. */
+    private static string $refused = '';
+
+    /** Whether the last `setStatus()` had its rentals or its bookings email the customer. */
+    private static bool $told = false;
+
     public static function statusLabel(string $status): string
     {
-        return self::STATUSES[$status] ?? $status;
+        return isset(self::STATUSES[$status]) ? \Cms\Site\Words::label('order_' . strtr($status, '-', '_')) : $status;
     }
 
     // ── Reading ─────────────────────────────────────────────────────────────
@@ -371,6 +377,13 @@ final class Order
             'member_id'            => !empty($fields['member_id']) ? (int) $fields['member_id'] : null,
         ];
 
+        // WHAT THE CODE TOOK OFF EACH LINE, over the ones it reached, or over
+        // all of them when the caller does not say which. Migration 187.
+        $lines = array_values($lines);
+        $worth = array_map(static fn (array $l): int => (int) $l['unit_price'] * (int) $l['quantity'], $lines);
+        $under = array_filter($worth, static fn (int $i): bool => (bool) ($lines[$i]['reached'] ?? true), ARRAY_FILTER_USE_KEY);
+        $off   = \Cms\Commerce\Shares::of($discount, array_sum($under) >= $discount ? $under : $worth);
+
         $db->beginTransaction();
         try {
             $names        = array_keys($columns);
@@ -391,11 +404,11 @@ final class Order
             $itemStmt = $db->prepare(
                 'INSERT INTO order_items
                     (order_id, post_id, variation_id, variation_label,
-                     name, sku, quantity, unit_price, line_total, position)
+                     name, sku, quantity, counted_qty, unit_price, line_total, discount, position)
                  VALUES (:order_id, :post_id, :variation_id, :variation_label,
-                         :name, :sku, :quantity, :unit_price, :line_total, :position)'
+                         :name, :sku, :quantity, :counted_qty, :unit_price, :line_total, :discount, :position)'
             );
-            foreach (array_values($lines) as $i => $line) {
+            foreach ($lines as $i => $line) {
                 $qty  = (int) $line['quantity'];
                 $unit = (int) $line['unit_price'];
                 $itemStmt->execute([
@@ -410,8 +423,12 @@ final class Order
                     ':name'       => (string) $line['name'],
                     ':sku'        => (string) ($line['sku'] ?? ''),
                     ':quantity'   => $qty,
+                    // WHAT THE COUNT TOOK FOR IT (`Stock::counted()`), and so
+                    // all it can ever give back. Migration 186.
+                    ':counted_qty' => isset($line['counted_qty']) ? (int) $line['counted_qty'] : null,
                     ':unit_price' => $unit,
                     ':line_total' => $unit * $qty,
+                    ':discount'   => $off[$i] ?? 0,
                     ':position'   => $i,
                 ]);
             }
@@ -481,15 +498,42 @@ final class Order
      * change undone puts an order back where it was, and "your payment is
      * received" a second time is not news to them.
      */
+    /** Why the last `setStatus()` refused, when Stripe refused the refund it needed; '' otherwise. */
+    public static function refusal(): string
+    {
+        return self::$refused;
+    }
+
+    /** Whether the last `setStatus()` had its rentals or its bookings email the customer that they are confirmed. */
+    public static function told(): bool
+    {
+        return self::$told;
+    }
+
     public static function setStatus(int $id, string $status, string $by = '', bool $tell = true): bool
     {
         if (!isset(self::STATUSES[$status])) {
             return false;
         }
 
+        self::$refused = '';
+        self::$told    = false;
         $order = self::find($id);
         if ($order === null || (string) $order['status'] === $status) {
             return false;
+        }
+
+        // ── A CARD ORDER REFUNDED BY ITS STATUS: STRIPE FIRST ──────────────
+        // What is left is refunded at Stripe before anything moves
+        // (`Refund::remainderFirst()`); refused, the order stays as it was,
+        // its note saying why, and `refusal()` says so to the screen.
+        if ($status === 'refunded') {
+            $why = \Cms\Commerce\Refund::remainderFirst($order);
+            if ($why !== null) {
+                self::$refused = $why;
+                self::addNote($id, 'Not moved to ' . self::STATUSES['refunded'] . '. ' . $why, false, $by);
+                return false;
+            }
         }
 
         $db = Database::getInstance();
@@ -514,9 +558,10 @@ final class Order
         // something a person can click twice on a slow page.
         $holds  = (bool) $order['stock_reduced'];
         $should = !in_array($status, ['cancelled', 'refunded'], true);
-        // WHETHER THIS CHANGE PUTS THE GOODS BACK: a refund recorded for the
+        $items  = self::items($id);
+        // WHETHER THIS CHANGE PUTS ANY GOODS BACK: a refund recorded for the
         // rest of the order says so.
-        $givesBack = $holds && !$should;
+        $givesBack = $holds && !$should && self::counted($items) > 0;
 
         // ── AND THE CODE'S USE FOLLOWS THE STATUS TOO ──────────────────────
         // Exactly the shape above, on its own flag: a cancelled order did not
@@ -553,7 +598,6 @@ final class Order
         }
 
         if ($holds !== $should) {
-            $items = self::held(self::items($id));
             if ($should) {
                 // REINSTATED. If the stock has gone in the meantime the order
                 // still moves — the owner asked for it — but the note says so,
@@ -565,21 +609,39 @@ final class Order
                 // lost their `variation_id` would take the count off the
                 // PRODUCT instead — inventing a unit in one place and losing
                 // one in another, on a screen that said "Processing".
+                //
+                // AS MANY AS CANCELLING PUT BACK, so an order cancelled by
+                // mistake and reinstated leaves every count as it was. A line
+                // that was not counted when it was cancelled (null) is asked
+                // for whole, less what its refunds put back.
                 $lines = array_map(static fn (array $i): array => [
                     'post_id'      => $i['post_id'] !== null ? (int) $i['post_id'] : null,
                     'variation_id' => $i['variation_id'] !== null ? (int) $i['variation_id'] : null,
-                    'quantity'     => (int) $i['quantity'],
+                    'quantity'     => $i['counted_qty'] !== null ? (int) $i['counted_qty']
+                                        : max(0, (int) $i['quantity'] - (int) $i['restocked_qty']),
                 ], $items);
                 $took = \Cms\Commerce\StockLog::during('reinstated', $id, $by,
                     static fn (): array => \Cms\Commerce\Stock::takeForOrder($lines, $names));
                 if (!$took['ok']) {
                     self::addNote($id, 'Reinstated, but there was not enough stock for '
                         . $took['short'] . '. Check the count before shipping.', false, $by);
+                } else {
+                    foreach ($items as $i => $item) {
+                        self::keepCounted((int) $item['id'], (int) $took['taken'][$i]);
+                    }
                 }
                 $holds = $took['ok'];
             } else {
                 \Cms\Commerce\StockLog::during($status === 'refunded' ? 'refunded' : 'cancelled', $id, $by,
                     static fn () => \Cms\Commerce\Stock::giveForOrder($items));
+                foreach ($items as $item) {
+                    // SOLD UNCOUNTED, AND STILL NOT COUNTED: its goods are on a
+                    // shelf nobody has counted yet, so a reinstated order takes
+                    // them if somebody has by then.
+                    if ((int) $item['counted_qty'] === 0 && !\Cms\Commerce\Stock::counts($item)) {
+                        self::keepCounted((int) $item['id'], null);
+                    }
+                }
                 $holds = false;
             }
 
@@ -589,8 +651,8 @@ final class Order
 
         self::addNote(
             $id,
-            'Status changed from ' . self::statusLabel((string) $order['status'])
-                . ' to ' . self::statusLabel($status) . '.',
+            'Status changed from ' . (self::STATUSES[(string) $order['status']] ?? (string) $order['status'])
+                . ' to ' . self::STATUSES[$status] . '.',
             false,
             $by
         );
@@ -607,9 +669,11 @@ final class Order
         // Paid and sent each have an email (Settings → Shop turns either off).
         // Sent from here rather than by the screen that asked, so a status
         // changed from the list, several at once, says the same as one changed
-        // on the order. It never throws: a failure is a note on the order.
-        if ($tell) {
-            \Cms\Commerce\OrderMail::statusChanged($id, $status, $by);
+        // on the order. It never throws: a failure is a note on the order. An
+        // order of rentals or of bookings alone is told by theirs, further down.
+        $theirs = \Cms\Commerce\OrderMail::alone($id) !== '';
+        if ($tell && !$theirs) {
+            \Cms\Commerce\OrderMail::statusChanged($id, $status, $by, (string) $order['status']);
         }
 
         // ── AND ITS COURSES OPENED TO ITS MEMBER (`Members\Access`): each line
@@ -622,7 +686,7 @@ final class Order
         // however it is paid; cancelled with it, or refunded with it in full,
         // their places free again.
         if (in_array($status, self::PAID, true)) {
-            \Cms\Bookings\Lifecycle::paid($id, $by);
+            self::$told = \Cms\Bookings\Lifecycle::paid($id, $by);
         } elseif ($status === 'cancelled') {
             \Cms\Bookings\Lifecycle::cancelled($id, $by);
         } elseif ($status === 'refunded') {
@@ -633,9 +697,16 @@ final class Order
         // once it is paid; cancelled with it, or with a full refund, when not
         // yet out, their units free again.
         if (in_array($status, self::PAID, true)) {
-            \Cms\Rentals\Lifecycle::paid($id, $by);
+            self::$told = \Cms\Rentals\Lifecycle::paid($id, $by) || self::$told;
         } elseif ($status === 'cancelled' || $status === 'refunded') {
             \Cms\Rentals\Lifecycle::cancelled($id, $by, $status);
+        }
+
+        // A RECEIPT, when what was paid for had nothing left to confirm and so
+        // sent nothing: a request's fee taken in person, a booking confirmed
+        // before it was paid.
+        if ($tell && $theirs) {
+            \Cms\Commerce\OrderMail::statusChanged($id, $status, $by, (string) $order['status'], self::$told);
         }
 
         // ── AND ANOTHER PROGRAM, IF IT ASKED (`Commerce\Webhooks`): paid when
@@ -796,7 +867,7 @@ final class Order
         try {
             if (!empty($order['stock_reduced'])) {
                 \Cms\Commerce\StockLog::during('deleted', $id, '',
-                    static fn () => \Cms\Commerce\Stock::giveForOrder(self::held(self::items($id))));
+                    static fn () => \Cms\Commerce\Stock::giveForOrder(self::items($id)));
             }
             $code = trim((string) ($order['coupon_code'] ?? ''));
             if ($code !== '' && !empty($order['coupon_redeemed'])) {
@@ -980,10 +1051,15 @@ final class Order
         try {
             // THE SHELF, when the order holds its goods: the new option taken
             // first, so a size that has run out refuses before anything moves.
+            // What the old one's count took for these goes back to it, and the
+            // rest stays with what is left of the line.
+            $counted = $item['counted_qty'] !== null ? (int) $item['counted_qty'] : null;
+            $back    = min($qty, (int) $counted);
+            $took    = null;
             if (!empty($order['stock_reduced'])) {
                 $took = \Cms\Commerce\StockLog::during('exchanged', $id, $by,
-                    static fn (): bool => \Cms\Commerce\Variation::take((int) $to['id'], $qty));
-                if (!$took) {
+                    static fn (): ?int => \Cms\Commerce\Variation::take((int) $to['id'], $qty));
+                if ($took === null) {
                     if ($own) {
                         $db->rollBack();
                     }
@@ -993,28 +1069,31 @@ final class Order
                          . ((int) $left === 1 ? 'is' : 'are') . ' in stock.';
                 }
                 \Cms\Commerce\StockLog::during('exchanged', $id, $by,
-                    static fn () => \Cms\Commerce\Variation::give((int) $item['variation_id'], $qty));
+                    static fn () => \Cms\Commerce\Variation::give((int) $item['variation_id'], $back));
             }
 
             $sku = (string) $to['sku'] !== '' ? (string) $to['sku'] : (string) ($from['sku'] ?? $item['sku']);
             if ($qty === (int) $item['quantity']) {
                 $stmt = $db->prepare(
-                    'UPDATE order_items SET variation_id = :v, variation_label = :l, sku = :s WHERE id = :id'
+                    'UPDATE order_items SET variation_id = :v, variation_label = :l, sku = :s, counted_qty = :c WHERE id = :id'
                 );
-                $stmt->execute([':v' => (int) $to['id'], ':l' => (string) $to['label'], ':s' => $sku, ':id' => $itemId]);
+                $stmt->execute([':v' => (int) $to['id'], ':l' => (string) $to['label'], ':s' => $sku, ':c' => $took, ':id' => $itemId]);
             } else {
                 $keep = (int) $item['quantity'] - $qty;
-                $stmt = $db->prepare('UPDATE order_items SET quantity = :q, line_total = :t WHERE id = :id');
-                $stmt->execute([':q' => $keep, ':t' => (int) $item['unit_price'] * $keep, ':id' => $itemId]);
+                // WHAT A CODE TOOK OFF IT splits with it.
+                $off  = \Cms\Commerce\LineMoney::discountOn($item, $keep, $qty);
+                $stmt = $db->prepare('UPDATE order_items SET quantity = :q, line_total = :t, discount = :d, counted_qty = :c WHERE id = :id');
+                $stmt->execute([':q' => $keep, ':t' => (int) $item['unit_price'] * $keep, ':d' => (int) $item['discount'] - $off,
+                                ':c' => $counted === null ? null : $counted - $back, ':id' => $itemId]);
                 $add = $db->prepare(
                     'INSERT INTO order_items
-                        (order_id, post_id, variation_id, variation_label, name, sku, quantity, unit_price, line_total, position)
-                     VALUES (:o, :p, :v, :l, :n, :s, :q, :u, :t, :pos)'
+                        (order_id, post_id, variation_id, variation_label, name, sku, quantity, counted_qty, unit_price, line_total, discount, position)
+                     VALUES (:o, :p, :v, :l, :n, :s, :q, :c, :u, :t, :d, :pos)'
                 );
                 $add->execute([
                     ':o' => $id, ':p' => (int) $item['post_id'], ':v' => (int) $to['id'], ':l' => (string) $to['label'],
-                    ':n' => (string) $item['name'], ':s' => $sku, ':q' => $qty, ':u' => (int) $item['unit_price'],
-                    ':t' => (int) $item['unit_price'] * $qty, ':pos' => (int) $item['position'],
+                    ':n' => (string) $item['name'], ':s' => $sku, ':q' => $qty, ':c' => $took, ':u' => (int) $item['unit_price'],
+                    ':t' => (int) $item['unit_price'] * $qty, ':d' => $off, ':pos' => (int) $item['position'],
                 ]);
             }
 
@@ -1034,24 +1113,33 @@ final class Order
     }
 
     /**
-     * An order's lines as the shelf counts them: each less what a refund has
-     * already put back, so nothing goes back twice and nothing is taken again
-     * that was never returned to the shelf by the order.
+     * How many units an order's lines have off the counts: what would go back
+     * in stock if it were cancelled now (`order_items.counted_qty`).
      *
-     * @param  list<array<string, mixed>> $items
-     * @return list<array<string, mixed>>
+     * @param list<array<string, mixed>> $items `items()`
      */
-    private static function held(array $items): array
+    public static function counted(array $items): int
     {
-        $out = [];
-        foreach ($items as $item) {
-            $item['quantity'] = (int) $item['quantity'] - (int) ($item['restocked_qty'] ?? 0);
-            if ($item['quantity'] > 0) {
-                $out[] = $item;
-            }
-        }
+        return (int) array_sum(array_map(static fn (array $i): int => (int) $i['counted_qty'], $items));
+    }
 
-        return $out;
+    /** What the count took for one line, kept on it; null to ask again when the order is reinstated. */
+    private static function keepCounted(int $itemId, ?int $units): void
+    {
+        Database::getInstance()->prepare('UPDATE order_items SET counted_qty = :c WHERE id = :id')
+            ->execute([':c' => $units, ':id' => $itemId]);
+    }
+
+    /**
+     * Everything given back that is coming back, by its refunds: the order has
+     * nothing off the counts any more, and what was not put back stays with
+     * the customer. Moving it to Refunded then puts nothing back.
+     */
+    public static function settleStock(int $id): void
+    {
+        $db = Database::getInstance();
+        $db->prepare('UPDATE orders SET stock_reduced = 0 WHERE id = :id')->execute([':id' => $id]);
+        $db->prepare('UPDATE order_items SET counted_qty = 0 WHERE order_id = :id')->execute([':id' => $id]);
     }
 
     /**

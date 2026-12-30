@@ -102,7 +102,7 @@ final class Words
     public static function of(string $html): string
     {
         $html = (string) preg_replace('#<(script|style)\b[^>]*>.*?</\1\s*>#is', ' ', $html);
-        $html = (string) preg_replace('#\[(?:gallery|form)\s+id=["\']?\d+["\']?\s*\]|\[video\s+[^\]]*\]#i', ' ', $html);
+        $html = Shortcode::without($html);
         // The business's details read as the visitor reads them: the number, not [phone].
         $html = \Cms\Site\Business::shortcodes($html);
         $text = html_entity_decode(strip_tags(str_replace('<', ' <', $html)), ENT_QUOTES | ENT_HTML5, 'UTF-8');

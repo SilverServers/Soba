@@ -745,7 +745,7 @@ body {
   top: -100px;
   left: var(--sp-3);
   padding: var(--sp-2) var(--sp-4);
-  background: var(--accent);
+  background: var(--accent-solid, var(--accent));
   color: var(--ink-on-strong);
   font-weight: var(--fw-semi);
   font-size: var(--fs-sm);
@@ -977,8 +977,8 @@ body {
 .cms-form__scale-step:hover .cms-form__scale-mark { border-color: var(--accent); }
 .cms-form__scale-step input:checked + .cms-form__scale-mark {
   color: var(--ink-on-strong);
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-solid, var(--accent));
+  border-color: var(--accent-solid, var(--accent));
 }
 .cms-form__scale-step input:focus-visible + .cms-form__scale-mark {
   outline: 2px solid var(--focus);
@@ -1049,8 +1049,8 @@ body {
 }
 .cms-form__page-next {
   color: var(--ink-on-strong);
-  background: var(--accent);
-  border: 1px solid var(--accent);
+  background: var(--accent-solid, var(--accent));
+  border: 1px solid var(--accent-solid, var(--accent));
 }
 .cms-form__page-back {
   color: var(--ink);
@@ -1107,7 +1107,9 @@ body {
    visitor already knows, and a restyled one is a button that no longer says
    which file is attached. */
 .cms-form__file { max-width: 100%; }
-.cms-form__hint { font-size: var(--fs-sm); color: var(--ink-3); }
+.cms-form__hint,
+.cms-form__help { font-size: var(--fs-sm); color: var(--ink-3); }
+.cms-form__help { margin-top: var(--sp-1); }
 
 /* ── THE BUILT-IN CAPTCHA ────────────────────────────────────────────────────
    A question and a small box. Narrow on purpose: the answer is one or two
@@ -1218,8 +1220,8 @@ body {
 .cms-form__appt-slot:hover span { border-color: var(--accent); }
 .cms-form__appt-slot input:checked + span {
   color: var(--ink-on-strong);
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-solid, var(--accent));
+  border-color: var(--accent-solid, var(--accent));
 }
 .cms-form__appt-slot input:focus-visible + span {
   outline: 2px solid var(--focus);
@@ -1493,7 +1495,15 @@ body {
   resize: vertical;
 }
 
-.cms-form__checkbox-label {
+/* A SET OF CHOICES IS A LIST, one to a line, each spaced as a single tick box
+   is: run together on one line, it is a sentence to pick a word out of. */
+.cms-form__choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.cms-form__checkbox-label,
+.cms-form__choice {
   display: flex;
   align-items: flex-start;
   gap: var(--sp-2);
@@ -1501,13 +1511,26 @@ body {
   color: var(--ink);
   cursor: pointer;
 }
-.cms-form__checkbox {
+.cms-form__checkbox,
+.cms-form__choice input {
   width: 18px;
   height: 18px;
   margin-top: 5px;
-  accent-color: var(--accent);
+  accent-color: var(--accent-solid, var(--accent));
   flex: none;
 }
+
+/* A BOX WHOSE ANSWER WAS REFUSED is outlined, its reason under it
+   (`.cms-form__error`): the box itself, or the mark drawn for one whose own
+   box is out of sight. */
+.cms-form__input.is-invalid,
+.cms-form__signature:has(+ .cms-form__error:not([hidden])) .cms-form__signature-pad,
+.cms-form__toggle-input.is-invalid + .cms-form__toggle-track,
+.cms-form__scale-step input.is-invalid + .cms-form__scale-mark,
+.cms-form__appt-slot input.is-invalid + span { border-color: var(--danger); }
+.cms-form__file.is-invalid:not(:focus-visible) { outline: 1px solid var(--danger); outline-offset: 2px; }
+.cms-form__checkbox.is-invalid:not(:focus-visible),
+.cms-form__choice input.is-invalid:not(:focus-visible) { outline: 1px solid var(--danger); }
 
 .cms-form__actions { margin-top: var(--sp-5); }
 
@@ -1522,14 +1545,14 @@ body {
   font-weight: var(--fw-medium);
   line-height: 1;
   color: var(--ink-on-strong);
-  background: var(--accent);
-  border: 1px solid var(--accent);
+  background: var(--accent-solid, var(--accent));
+  border: 1px solid var(--accent-solid, var(--accent));
   border-radius: var(--r);
   transition: background var(--t-fast), border-color var(--t-fast);
 }
 .cms-form__submit:hover {
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
+  background: var(--accent-solid-hover, var(--accent-strong));
+  border-color: var(--accent-solid-hover, var(--accent-strong));
 }
 .cms-form__submit:disabled {
   opacity: 0.5;
@@ -1568,6 +1591,11 @@ body {
   background: var(--danger-soft);
   border-left-color: var(--danger);
 }
+
+/* A QUIZ'S RESULT in the thank-you's place (`Forms\Quiz`): its title, then
+   its words, a paragraph apart. */
+.cms-form__result > * { margin: 0; }
+.cms-form__result > * + * { margin-top: var(--sp-2); }
 
 /* ABOVE ITS FORM (the form's "Messages show"): the space goes below it. */
 .cms-form__alert--above { margin-top: 0; margin-bottom: var(--sp-4); }
@@ -1787,6 +1815,8 @@ body {
   border-color: var(--accent);
 }
 .shop-instructions { margin: 0; color: var(--ink); }
+/* A button under a panel's words, or under another, stands clear of it. */
+.shop-panel--instructions > p:has(> .shop-btn) { margin: var(--sp-3) 0 0; }
 
 /* ── The line-item table ─────────────────────────────────────────────────── */
 .shop-table {
@@ -1818,7 +1848,7 @@ body {
 
 .shop-qty {
   width: 5rem;
-  min-height: var(--control-h-sm);
+  min-height: var(--control-h);   /* the button's beside it */
   padding: 0 var(--sp-2);
   text-align: right;
   color: var(--ink);
@@ -1839,7 +1869,7 @@ body {
    it in the admin: a native select cannot be given a border radius on every
    platform, so the two would differ on one of them. */
 .shop-variant {
-  min-height: var(--control-h-sm);
+  min-height: var(--control-h);
   padding: 0 var(--sp-6) 0 var(--sp-3);
   font: inherit;
   color: var(--ink);
@@ -1962,13 +1992,13 @@ body {
   font-weight: var(--fw-medium);
   line-height: 1;
   color: var(--ink-on-strong);
-  background: var(--accent);
-  border: 1px solid var(--accent);
+  background: var(--accent-solid, var(--accent));
+  border: 1px solid var(--accent-solid, var(--accent));
   border-radius: var(--r);
   cursor: pointer;
   transition: background var(--t-fast), border-color var(--t-fast);
 }
-.shop-btn:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+.shop-btn:hover { background: var(--accent-solid-hover, var(--accent-strong)); border-color: var(--accent-solid-hover, var(--accent-strong)); }
 .shop-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .shop-btn--quiet {
   color: var(--ink);
@@ -2099,6 +2129,9 @@ body {
 }
 .rent__quantity { max-width: 120px; }
 .rent__quote { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.rent__next { margin: 0; }
+/* The days take two lines on a phone. */
+.rent__next .shop-btn { padding-block: var(--sp-2); line-height: var(--lh-tight); text-align: center; }
 .rent__quote[data-rent-quote="refused"] { color: var(--danger); }
 
 /* The basket's dates, under its lines: their own small form. */
@@ -2419,6 +2452,25 @@ textarea.shop-field__input { min-height: 0; padding: var(--sp-3); line-height: v
 .account-form > .shop-btn { justify-self: start; }
 .account-form > .shop-panel__title,
 .account-form > .shop-account__note { margin: 0; }
+/* The ways to sign in, side by side while they fit, and what a passkey that
+   did not answer says on a line of its own under them. */
+.account-form__ways { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.account-form__ways > .shop-field__error { flex: 1 0 100%; margin: 0; }
+/* A member's passkeys: each its name, its dates and what removes it, on a
+   line, the removing opening under them. */
+.account-passkeys { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
+.account-passkeys__one {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-4);
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+.account-passkeys__one > .shop-account__note { flex: 1 1 14rem; }
+.account-passkeys__off > summary { cursor: pointer; }
+.account-passkeys__off[open] { flex: 1 0 100%; }
+.account-passkeys__off .account-form { margin-top: var(--sp-3); }
 /* A line between the account's panels, such as "New here?", kept off the
    panel below it. */
 .shop-account > .shop-account__note { margin: 0 0 var(--sp-5); }
@@ -2462,7 +2514,7 @@ textarea.shop-field__input { min-height: 0; padding: var(--sp-3); line-height: v
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
   color: var(--ink-on-strong);
-  background: var(--accent);
+  background: var(--accent-solid, var(--accent));
   border-radius: var(--r-full);
 }
 
@@ -2680,7 +2732,7 @@ textarea.shop-field__input { min-height: 0; padding: var(--sp-3); line-height: v
   border: 1px solid var(--border);
   border-radius: var(--r-full);
 }
-.menu .menu__badge--two   { color: var(--ink-on-strong); background: var(--accent); border-color: var(--accent); }
+.menu .menu__badge--two   { color: var(--ink-on-strong); background: var(--accent-solid, var(--accent)); border-color: var(--accent-solid, var(--accent)); }
 .menu .menu__badge--three { color: var(--accent-strong); background: var(--accent-soft); border-color: transparent; }
 .menu .menu__badge--four  { color: var(--surface); background: var(--ink); border-color: var(--ink); }
 /* Hiding the badge alone on a phone or on a desktop, at the same width as the

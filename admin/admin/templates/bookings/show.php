@@ -34,8 +34,6 @@ use Cms\Ui\OrderStatus;
 $bid     = (int) $booking['id'];
 $status  = (string) $booking['status'];
 $party   = (int) $booking['party'];
-$start   = new DateTimeImmutable((string) $booking['day'] . ' ' . (string) $booking['starts_at']);
-$end     = $start->modify('+' . max(1, (int) $booking['minutes']) . ' minutes');
 $answers = json_decode((string) ($booking['answers'] ?? ''), true);
 $answers = array_values(array_filter(is_array($answers) ? $answers : [], 'is_array'));
 $base    = Url::admin('bookings/' . $bid);
@@ -109,7 +107,7 @@ ob_start();
                     </div>
                     <div class="kv-list__row">
                         <span class="kv-list__key">When</span>
-                        <span class="kv-list__val" data-booking-when><?= h(Schedule::dayName((string) $booking['day'])) ?>, <?= h(Schedule::timeName($start->format('H:i:s'))) ?> to <?= h(Schedule::timeName($end->format('H:i:s'))) ?></span>
+                        <span class="kv-list__val" data-booking-when><?= h(Schedule::dayName((string) $booking['day'])) ?>, <?= h(Schedule::hoursName((string) $booking['starts_at'], (int) $booking['minutes'])) ?></span>
                     </div>
                     <div class="kv-list__row">
                         <span class="kv-list__key">People</span>
@@ -195,6 +193,24 @@ ob_start();
                             <div class="kv-list__row">
                                 <span class="kv-list__key"><?= h((string) ($answer['label'] ?? '')) ?></span>
                                 <span class="kv-list__val"><?= nl2br(h((string) ($answer['value'] ?? ''))) ?></span>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
+
+            <?php // ITS SIGNED COPIES (`Documents\Signing`), each opening its PDF. ?>
+            <?php $signedCopies = \Cms\Documents\Signing::forBooking($bid); ?>
+            <?php if ($signedCopies !== []): ?>
+                <div class="form-card__section" data-booking-documents>
+                    <?= panel_title('Documents', 'booking-documents') ?>
+                    <div class="list list--bleed entry-list entry-list--read">
+                        <?php foreach ($signedCopies as $copy): ?>
+                            <div class="list__row" data-booking-signed="<?= (int) $copy['id'] ?>">
+                                <div class="entry-list__main">
+                                    <a class="list__row-link list__row-title" href="<?= h($base . '/documents/' . (int) $copy['id']) ?>"><?= h((string) $copy['title']) ?> (PDF)</a>
+                                    <div class="list__row-sub">Signed by <?= h((string) $copy['name']) ?> at the checkout, version <?= h((string) $copy['version']) ?></div>
+                                </div>
                             </div>
                         <?php endforeach; ?>
                     </div>
@@ -345,12 +361,16 @@ ob_start();
                                             <input type="radio" name="time" value="<?= (int) $t['id'] ?>"<?= $typedTime === (int) $t['id'] ? ' checked' : '' ?>>
                                             <span class="check-list__body">
                                                 <span class="check-list__name"><?= h(Schedule::timeName((string) $t['starts_at'])) ?><?= (int) $t['id'] === (int) $booking['time_id'] ? ', its time now' : '' ?></span>
-                                                <span class="check-list__note"><?= h($t['status'] !== 'open' ? 'Closed' . (trim((string) $t['note']) !== '' ? ': ' . trim((string) $t['note']) : '') : ($t['started'] ? 'Started' : ($t['left'] > 0 ? $t['left'] . ' left' : 'Full'))) ?></span>
+                                                <span class="check-list__note"><?= h($t['status'] === \Cms\Bookings\Request::STATUS ? 'As asked for' : ($t['status'] !== 'open' ? 'Closed' . (trim((string) $t['note']) !== '' ? ': ' . trim((string) $t['note']) : '') : ($t['started'] ? 'Started' : ($t['left'] > 0 ? $t['left'] . ' left' : 'Full')))) ?></span>
                                             </span>
                                         </label>
                                     <?php endforeach; ?>
                                 </div>
                                 </div>
+                            <?php endif; ?>
+                            <?php if (\Cms\Bookings\Request::partOf((string) $booking['starts_at']) !== null): ?>
+                                <?php // A REQUEST IS GIVEN A TIME by adding one for it, on the schedule. ?>
+                                <p class="form-help"><a class="link" href="<?= h(Url::admin('bookings/schedule') . '?' . http_build_query(['offering' => (int) $booking['offering_id'], 'day' => $moveDay]) . '#one-off') ?>" data-booking-add-time>Add a one-off time</a> for <?= h((string) $booking['title']) ?> on <?= h(Schedule::dayName($moveDay)) ?> to give it one.</p>
                             <?php endif; ?>
                             <div class="field">
                                 <label class="label" for="booking-party">People</label>

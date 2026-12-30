@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace Cms\Controllers\Admin;
 
 use Cms\Auth\Auth;
+use Cms\Content\Copy;
 use Cms\Helpers\Dates;
 use Cms\Helpers\Words;
 use Cms\Models\Page;
+use Cms\Models\Post;
 use Cms\Models\Revision;
 use Cms\SEO\Head;
 
 class PageController
 {
+    /** The statuses with something at the address for a visitor: a page saved from one of them leaves a 301 when it moves. */
+    private const AT_ITS_ADDRESS = ['published', Post::UNLISTED, 'password', 'members'];
+
     public function index(array $vars = []): void
     {
         Auth::requireRole('editor');
@@ -21,12 +26,23 @@ class PageController
         require ROOT_PATH . '/admin/templates/pages/list.php';
     }
 
+    /**
+     * A new page's screen, its boxes empty; or, `?copy=` and a page's number,
+     * that page's in them (`Content\Copy`), none of it saved until Create.
+     */
     public function showCreate(array $vars = []): void
     {
         Auth::requireRole('editor');
-        $user          = Auth::user();
-        $page          = null;
-        $parentOptions = Page::parentOptions();
+        $user   = Auth::user();
+        $page   = null;
+        $copied = self::copiedFrom($_GET['copy'] ?? null);
+        if (isset($_GET['copy']) && $copied === null) {
+            http_response_code(404);
+            require ROOT_PATH . '/admin/templates/404.php';
+            return;
+        }
+        $start         = $copied !== null ? Copy::page($copied) : [];
+        $parentOptions = Page::parentOptions(null, (string) ($start['lang'] ?? ''));
         $errors        = [];
         require ROOT_PATH . '/admin/templates/pages/edit.php';
     }
@@ -37,21 +53,26 @@ class PageController
         $user = Auth::user();
         // Every line break posted is a LF, as stored (`Words::lineFeeds()`).
         $_POST = Words::lineFeeds($_POST);
+        // STARTED FROM ANOTHER PAGE (`Content\Copy`): in its language.
+        $copied = self::copiedFrom($_POST['copy_of'] ?? null);
+        $start  = $copied !== null ? Copy::page($copied) : [];
+        $lang   = (string) ($start['lang'] ?? '');
 
-        [$errors, $slug, $status, $passwordHash] = $this->validateAndExtract($_POST, null);
+        [$errors, $slug, $status, $passwordHash] = $this->validateAndExtract($_POST, null, null, $lang);
 
         if (!empty($errors)) {
             $page          = null;
-            $parentOptions = Page::parentOptions();
+            $parentOptions = Page::parentOptions(null, $lang);
             require ROOT_PATH . '/admin/templates/pages/edit.php';
             return;
         }
 
         $id = Page::create([
             // One of the pages Parent offers, or none (`Page::parentFrom()`).
-            'parent_id'         => Page::parentFrom($_POST['parent_id'] ?? null, null, ''),
+            'parent_id'         => Page::parentFrom($_POST['parent_id'] ?? null, null, $lang),
             'title'             => trim($_POST['title']),
             'slug'              => $slug,
+            'lang'              => $lang,
             'content'           => $_POST['content'] ?? '',
             'excerpt'           => is_string($_POST['excerpt'] ?? null) ? $_POST['excerpt'] : null,
             'menu_order'        => (int) ($_POST['menu_order'] ?? 0),
@@ -167,45 +188,6 @@ class PageController
     }
 
     /**
-     * A COPY TO START THE NEXT PAGE FROM: its words, picture, place under its
-     * parent and in the order, and search-engine text, as a Private page of
-     * its own at a free address (`about-copy`), opened for editing. A copy is
-     * never live by itself and carries no password: whoever makes it public
-     * chooses how.
-     */
-    public function handleCopy(array $vars = []): void
-    {
-        Auth::requireRole('editor');
-        $page = Page::find((int) $vars['id']);
-
-        if ($page === null || (string) $page['status'] === 'trash') {
-            http_response_code(404);
-            require ROOT_PATH . '/admin/templates/404.php';
-            return;
-        }
-
-        $user = Auth::user();
-        $id   = Page::create([
-            'parent_id'         => !empty($page['parent_id']) ? (int) $page['parent_id'] : null,
-            'title'             => Page::copyTitle((string) $page['title']),
-            // In the page's own language, as a copy of a translation is one.
-            'slug'              => Page::copySlug((string) $page['slug'], (string) $page['lang']),
-            'lang'              => (string) $page['lang'],
-            'content'           => (string) ($page['content'] ?? ''),
-            'excerpt'           => $page['excerpt'] ?? null,
-            'menu_order'        => (int) ($page['menu_order'] ?? 0),
-            'status'            => 'private',
-            'featured_image_id' => !empty($page['featured_image_id']) ? (int) $page['featured_image_id'] : null,
-            'seo_title'         => (string) ($page['seo_title'] ?? ''),
-            'meta_description'  => (string) ($page['meta_description'] ?? ''),
-            'author_id'         => (int) $user['id'],
-        ]);
-
-        header('Location: ' . ADMIN_URL . '/pages/' . $id . '/edit', true, 303);
-        exit;
-    }
-
-    /**
      * ITS VERSION IN THE SECOND LANGUAGE (`Content\Translation`): the one it
      * has, or a Private copy made now, opened for translating. Refused with
      * no second language, for a translation and in the trash: back to its own
@@ -269,7 +251,10 @@ class PageController
     public function handleRestore(array $vars = []): void
     {
         Auth::requireRole('editor');
-        Page::restore((int) $vars['id']);
+        $page = Page::find((int) $vars['id']);
+        if ($page !== null && Page::restore((int) $page['id'])) {
+            $_SESSION['page_restored'] = ['id' => (int) $page['id'], 'title' => (string) $page['title']];
+        }
         header('Location: ' . ADMIN_URL . '/pages/trash');
         exit;
     }
@@ -279,6 +264,9 @@ class PageController
         Auth::requireRole('editor');
         $user  = Auth::user();
         $pages = Page::allTrashed();
+        // The one just restored, once, for the trash to say so.
+        $restored = is_array($_SESSION['page_restored'] ?? null) ? $_SESSION['page_restored'] : null;
+        unset($_SESSION['page_restored']);
         require ROOT_PATH . '/admin/templates/pages/trash.php';
     }
 
@@ -304,7 +292,7 @@ class PageController
         $out = [];
         foreach ([$id, ...Page::below($id)] as $at) {
             $row = Page::find($at);
-            if ($row !== null && ($at === $id || in_array((string) $row['status'], ['published', 'password', 'members'], true))) {
+            if ($row !== null && ($at === $id || in_array((string) $row['status'], self::AT_ITS_ADDRESS, true))) {
                 $out[$at] = \Cms\Helpers\Url::pageTrail($row);
             }
         }
@@ -328,7 +316,7 @@ class PageController
     {
         $in   = (string) $page['lang'] !== '' ? '/' . $page['lang'] : '';
         $own  = (int) $page['id'];
-        $live = in_array((string) $page['status'], ['published', 'password', 'members'], true);
+        $live = in_array((string) $page['status'], self::AT_ITS_ADDRESS, true);
         foreach ($were as $at => $was) {
             $row = Page::find($at);
             if ($row === null || ($at === $own && !$live)) {
@@ -353,7 +341,7 @@ class PageController
      * @return array{0: string[], 1: string, 2: string, 3: string|null}
      *         [errors, slug, status, password_hash]
      */
-    private function validateAndExtract(array $postData, ?int $editId, ?array $existing = null): array
+    private function validateAndExtract(array $postData, ?int $editId, ?array $existing = null, string $lang = ''): array
     {
         $errors = [];
 
@@ -363,7 +351,7 @@ class PageController
 
         // Slug: user-supplied or auto-generated from title, unique within the
         // page's own language.
-        $lang    = (string) ($existing['lang'] ?? '');
+        $lang    = (string) ($existing['lang'] ?? $lang);
         $rawSlug = self::sanitizeSlugInput($postData['slug'] ?? '');
         // AN ADDRESS A NEW PAGE MADE FROM ITS TITLE (`slug_auto`, the title
         // card) is made unique, -2 and on, a reserved one counted as taken
@@ -402,7 +390,7 @@ class PageController
         }
 
         // Status
-        $allowedStatuses = ['published', 'password', 'members', 'private'];
+        $allowedStatuses = [...self::AT_ITS_ADDRESS, 'private'];
         $status = in_array($postData['status'] ?? '', $allowedStatuses, true)
             ? $postData['status']
             // AN UNRECOGNISED STATUS IS NOT PUBLISHED. A hand-made POST, or a
@@ -423,6 +411,20 @@ class PageController
         }
 
         return [$errors, $slug, $status, $passwordHash];
+    }
+
+    /**
+     * The page a new one is started from, by the number its address or its form
+     * names, or null: none, or one gone or in the trash. A new page whose
+     * original is gone by the time it is created is saved as it stands.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function copiedFrom(mixed $id): ?array
+    {
+        $page = is_scalar($id) && (int) $id > 0 ? Page::find((int) $id) : null;
+
+        return $page !== null && (string) $page['status'] !== 'trash' ? $page : null;
     }
 
     /** The Unpublish date box, in UTC, or null for an empty one. */

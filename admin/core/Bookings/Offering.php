@@ -129,10 +129,12 @@ final class Offering
     /**
      * @param array<string, mixed>       $row
      * @param array<string, string|null> $meta
-     * @return array{id: int, title: string, post_type: string, status: string, minutes: int, most: int}
+     * @return array{id: int, title: string, post_type: string, status: string, minutes: int, most: int, requests: bool, notice: int}
      */
     private static function shape(array $row, array $meta): array
     {
+        $days = trim((string) ($meta['booking_request_days'] ?? ''));
+
         return [
             'id'        => (int) $row['id'],
             'title'     => (string) $row['title'],
@@ -140,6 +142,9 @@ final class Offering
             'status'    => (string) $row['status'],
             'minutes'   => max(0, min(1440, (int) ($meta['booking_minutes'] ?? 0))),
             'most'      => max(0, (int) ($meta['booking_most_people'] ?? 0)),
+            // BOOKED BY REQUEST, at least `notice` days ahead (`Bookings\Request`).
+            'requests'  => $days !== '' && ctype_digit($days),
+            'notice'    => ctype_digit($days) ? min(365, (int) $days) : 0,
         ];
     }
 }

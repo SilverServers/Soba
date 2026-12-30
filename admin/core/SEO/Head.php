@@ -65,6 +65,12 @@ class Head
         // head as Google asks; once a page, on public pages only, and nothing
         // at all while none is typed.
         $html = \Cms\Site\Google::head();
+        // 0b. An Adobe Fonts web project's stylesheet (`Site\AdobeFonts`):
+        // once a page, on public pages only, and nothing while none is typed.
+        $html .= \Cms\Site\AdobeFonts::head();
+        // 0c. The announcements' stylesheet, on a page that may show one
+        // (`Site\Announcements`): here, so the theme's own comes after it.
+        $html .= \Cms\Site\Announcements::head();
 
         // 1. <title>
         $title = $d['title'] ?? '';
@@ -172,10 +178,6 @@ class Head
         if ($schemaJson !== '') {
             $html .= '<script type="application/ld+json">' . $schemaJson . '</script>' . "\n";
         }
-
-        // 8. EDITING FROM THE PUBLIC SITE (`Site\EditBar`): for a signed-in
-        // account alone, the bar's stylesheet, script and links.
-        $html .= \Cms\Site\EditBar::head();
 
         return $html;
     }

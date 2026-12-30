@@ -141,6 +141,8 @@ final class Modules
         '/admin/assistant'                => 'assistant',
         '/admin/forms'                    => 'forms',
         '/forms'                          => 'forms',
+        // Support tickets are opened by a form (`Tickets\Tickets`).
+        '/admin/tickets'                  => 'forms',
     ];
 
     private const ROUTE_HANDLERS = [

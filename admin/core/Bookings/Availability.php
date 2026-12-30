@@ -102,7 +102,7 @@ final class Availability
         $stmt = Database::getInstance()->prepare(
             'SELECT b.id AS booking_id, b.time_id, b.offering_id, b.party, t.starts_at, t.minutes, t.at_once
                FROM bookings b JOIN booking_times t ON t.id = b.time_id
-              WHERE t.day = ? AND ' . Schedule::LIVE . ($except !== null ? ' AND b.id <> ?' : '') . '
+              WHERE t.day = ? AND t.status <> \'' . Request::STATUS . '\' AND ' . Schedule::LIVE . ($except !== null ? ' AND b.id <> ?' : '') . '
               ORDER BY t.starts_at, b.id'
         );
         $stmt->execute($except !== null ? [$day, $except] : [$day]);
@@ -233,6 +233,18 @@ final class Availability
         $at  = Schedule::timeName($time['starts_at']);
         $n   = static fn (int $k, string $one, string $many): string => $k . ' ' . ($k === 1 ? $one : $many);
         $out = [];
+        // A REQUEST'S TIME (`Request`) holds no one else's places: only its day
+        // gone and its party within the day's most are rules it can break.
+        if ($time['status'] === Request::STATUS) {
+            if ($time['day'] < Dates::today()) {
+                $out[] = ['code' => 'past', 'text' => 'This day has gone.'];
+            }
+            if ($party > $most) {
+                $out[] = ['code' => 'most', 'text' => $title . ' takes up to ' . $n($most, 'person', 'people') . ' in a group; this party is ' . $party . '.'];
+            }
+
+            return $out;
+        }
         if ($time['status'] !== 'open') {
             $out[] = ['code' => 'closed', 'text' => 'This time is closed' . (trim($time['note']) !== '' ? ' (' . trim($time['note']) . ')' : '') . '.'];
         }

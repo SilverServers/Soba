@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Cms\Helpers\Asset;
 use Cms\Models\Option;
+use Cms\Site\Words;
 
 /**
  * THE PUBLIC THEME'S LAYOUT.
@@ -60,7 +61,6 @@ if (is_file(PUBLIC_PATH . '/site/theme.css')): ?>
 <?php // THE WAY PAST THE HEADER, first in the page and seen only when a key
       // reaches it: a keyboard or a switch goes straight to what the page is
       // for, not through every link of the menu again (WCAG 2.4.1). ?>
-<?php // audit-ok: the keyboard's way past the header, the admin's own words for it. ?>
 <a class="skip-link" href="#main"><?= htmlspecialchars(\Cms\Site\Words::of('skip')) ?></a>
 <?php // THE SITE'S ANNOUNCEMENTS (`Site\Announcements`), each hidden until its
       // script shows it: a banner here, above the header, and a pop-up or a
@@ -97,7 +97,7 @@ if ($_otherLanguage !== null): ?>
     $_members = !defined('CMS_EXPORT') && \Cms\Members\Member::inUse();
     if ($_members):
     ?>
-        <a href="<?= htmlspecialchars(BASE_URL . '/account') ?>" class="site-header__account" data-member-header><?= \Cms\Members\Member::current() !== null ? 'Your account' : 'Sign in' ?></a><?php /* audit-ok: the name of the page it opens, which the system draws */ ?>
+        <a href="<?= htmlspecialchars(BASE_URL . '/account') ?>" class="site-header__account" data-member-header><?= Words::say(\Cms\Members\Member::current() !== null ? 'account' : 'sign_in') ?></a>
     <?php endif;
     if (\Cms\ContentType\Registry::withArchetype('product') !== [] && !defined('CMS_EXPORT')):
         $_cartCount = \Cms\Commerce\Cart::count();
@@ -106,7 +106,7 @@ if ($_otherLanguage !== null): ?>
                  an order without the email it came in, where the account is
                  not already named. */ ?>
         <?php if (!$_members): ?>
-            <a href="<?= htmlspecialchars(BASE_URL . '/account') ?>" class="site-header__account">Your orders</a><?php /* audit-ok: the name of the page it opens, which the system draws */ ?>
+            <a href="<?= htmlspecialchars(BASE_URL . '/account') ?>" class="site-header__account"><?= Words::say('orders_title') ?></a>
         <?php endif; ?>
         <a href="<?= htmlspecialchars(BASE_URL . '/cart') ?>" class="site-header__cart">
             <?= htmlspecialchars(\Cms\Commerce\Words::of('basket')) ?>
@@ -114,7 +114,7 @@ if ($_otherLanguage !== null): ?>
                      nothing. Absent at zero, present the moment it is not. */ ?>
             <?php if ($_cartCount > 0): ?>
                 <span class="site-header__cart-count"><?= (int) $_cartCount ?></span>
-                <span class="u-visually-hidden">items in your <?= htmlspecialchars(\Cms\Commerce\Words::basketInline()) ?></span><?php /* audit-ok: the words either side of the shop's own name for a basket */ ?>
+                <span class="u-visually-hidden"><?= Words::say('basket_items') ?></span>
             <?php endif; ?>
         </a>
     <?php endif; ?>
@@ -143,7 +143,7 @@ if ($_otherLanguage !== null): ?>
             <?php // TO THE BASKET from a notice about it, and not from one about
                   // something else: an address left for a sold-out size. ?>
             <?php if (($_shopNotice['tone'] ?? '') === 'success' && ($_shopNotice['basket'] ?? true)): ?>
-                <a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/cart') ?>">View basket</a>
+                <a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/cart') ?>"><?= Words::say('basket_view') ?></a>
             <?php endif; ?>
         </div>
     <?php endif; ?>
@@ -169,9 +169,9 @@ $_footerMenus = array_filter([
 ]);
 ?>
 <footer class="site-footer">
-    <?php /* audit-ok: the fallback beside a real field — `site_footer_text` on
-             Settings → General is what an owner types, and blank keeps this
-             rather than emptying the footer of a site that never chose. */ ?>
+    <?php /* `site_footer_text` on Settings → General is what an owner types, and
+             blank keeps this rather than emptying the footer of a site that
+             never chose. */ ?>
     <div class="site-footer__text">
         <?php // Escaped first, so the owner's text stays text; then the
               // business's [phone], [email], [hours] in it become what they say. ?>

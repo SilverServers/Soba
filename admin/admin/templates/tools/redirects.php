@@ -246,8 +246,9 @@ ob_start();
         </div>
     <?php endif; ?>
 
+    <div class="form-main">
     <?php if ($notFound['rows'] !== []): ?>
-        <div class="form-card rd-missing" id="not-found">
+        <div class="form-card" id="not-found">
             <div class="form-card__section">
                 <div class="panel-head">
                     <?= panel_title('Not found', 'not-found') ?>
@@ -317,7 +318,6 @@ ob_start();
         </div>
     <?php endif; ?>
 
-    <div class="form-main">
         <div class="form-card" id="redirect-form">
             <div class="form-card__section">
                 <?= panel_title($editing ? 'Edit redirect' : 'Add a redirect', $editing ? 'edit-redirect' : 'add-redirect') ?>

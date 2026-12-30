@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Cms\Commerce;
 
+use Cms\Database\Database;
 use Cms\Mail\Emails;
 use Cms\Mail\Mailer;
 use Cms\Models\Option;
 use Cms\Models\Order;
+use Cms\Site\Words as Phrases;
 
 /**
  * THE EMAILS AN ORDER SENDS, and what happens when they do not.
@@ -23,6 +25,15 @@ use Cms\Models\Order;
  * spends wondering about; and each refund, with what it was for. A note the
  * owner writes to the customer is emailed too, and any of them can be sent
  * again from the order, for the customer who lost one.
+ *
+ * ── AN ORDER OF RENTALS ALONE, OR OF BOOKINGS ALONE, IS TOLD BY THEIRS ──────
+ * (`alone()`), one email at each step, with what these would have said on it:
+ * the lines, the fees, the tax, the total and how it is paid (`money()`). A
+ * request says it is one as it is sent, and the shop's is the email with the
+ * links to confirm it; one paid online is told once it is paid, and not
+ * before; one paid later, in person or by transfer, gets a receipt then. A
+ * refund, a note, a reminder to pay and a card that failed stay the order's,
+ * whatever was ordered: nothing else tells of them.
  *
  * ── A FAILED EMAIL IS RECORDED ON THE ORDER, NOT ONLY IN A LOG ──────────────
  * `Mailer::send()` returns false rather than throwing, precisely so the order
@@ -63,8 +74,49 @@ final class OrderMail
     {
         $items = Order::items((int) $order['id']);
 
+        // A REQUEST IS TOLD TO BOTH BY ITS OWN EMAILS (a rental's once its
+        // documents are signed, `Rentals\Checkout::afterOrder()`; staff, of a
+        // booking's, by `Bookings\Alert`), and one paid online to its customer
+        // once it is paid: only the shop hears of that one now.
+        $alone = self::alone((int) $order['id']);
+        if ($alone !== '') {
+            if (!PaymentMethods::isOffline((string) $order['payment_method'])) {
+                self::toShop($order, $items);
+            } elseif ($alone === 'bookings') {
+                \Cms\Bookings\BookingMail::requested(\Cms\Bookings\Booking::forOrder((int) $order['id']), 'Shop');
+            }
+
+            return;
+        }
+
         self::toCustomer($order, $items);
         self::toShop($order, $items);
+    }
+
+    /**
+     * WHOSE EMAILS TELL THE CUSTOMER OF AN ORDER: 'rentals' when every line of
+     * it is rented, 'bookings' when every line is a booking, and '' for any
+     * other, which sends its own beside theirs.
+     */
+    public static function alone(int $orderId): string
+    {
+        $stmt = Database::getInstance()->prepare(
+            'SELECT COUNT(*) AS bought,
+                    COALESCE(SUM(EXISTS (SELECT 1 FROM rental_lines l JOIN rentals r ON r.id = l.rental_id WHERE l.order_item_id = i.id AND r.order_id = i.order_id)), 0) AS rented,
+                    COALESCE(SUM(EXISTS (SELECT 1 FROM bookings b WHERE b.order_item_id = i.id AND b.order_id = i.order_id)), 0) AS booked
+               FROM order_items i WHERE i.order_id = ?'
+        );
+        $stmt->execute([$orderId]);
+        $n = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ((int) $n['bought'] === 0) {
+            return '';
+        }
+
+        return match ((int) $n['bought']) {
+            (int) $n['rented'] => 'rentals',
+            (int) $n['booked'] => 'bookings',
+            default            => '',
+        };
     }
 
     /**
@@ -79,17 +131,55 @@ final class OrderMail
         'completed'  => 'commerce_mail_sent',
     ];
 
-    /** After `Order::setStatus()` has moved an order: its status's email, if it has one and it is on. */
-    public static function statusChanged(int $orderId, string $status, string $by = ''): void
+    /**
+     * After `Order::setStatus()` has moved an order: its status's email, if it
+     * has one and it is on.
+     *
+     * AN ORDER OF RENTALS OR BOOKINGS ALONE is told by theirs, once, when it is
+     * first paid: by the email that confirmed them, which the payment sent
+     * (`$told`), or by a receipt when nothing was waiting on it, as a request's
+     * fee taken at the counter. Payment received's switch is the receipt's.
+     *
+     * @param string $from the status it was in
+     * @param bool   $told whether its rentals' or bookings' own email went as it moved
+     */
+    public static function statusChanged(int $orderId, string $status, string $by = '', string $from = '', bool $told = false): void
     {
-        $key = self::STATUS_MAIL[$status] ?? null;
-        if ($key === null || (string) Option::get($key, '1') !== '1') {
+        $alone = self::alone($orderId);
+        $order = Order::find($orderId);
+        if ($order === null || !self::tells($orderId, $from, $status) || ($alone !== '' && $told)) {
             return;
         }
-        $order = Order::find($orderId);
-        if ($order !== null) {
-            self::statusMail($order, $status, $by, false);
+        match ($alone) {
+            'rentals'  => array_map(\Cms\Rentals\RentalMail::paid(...), \Cms\Rentals\Rental::forOrder($orderId)),
+            'bookings' => \Cms\Bookings\BookingMail::paid(\Cms\Bookings\Booking::forOrder($orderId), $by),
+            default    => self::statusMail($order, $status, $by, false),
+        };
+    }
+
+    /** Whether moving an order from one status to another emails its customer, by its settings. */
+    public static function tells(int $orderId, string $from, string $to): bool
+    {
+        $key = self::STATUS_MAIL[$to] ?? null;
+        if ($key === null) {
+            return false;
         }
+        if (self::alone($orderId) !== '') {
+            return !in_array($from, Order::PAID, true) && (string) Option::get(self::STATUS_MAIL['processing'], '1') === '1';
+        }
+
+        return (string) Option::get($key, '1') === '1';
+    }
+
+    /**
+     * Whether a move emails its customer at all, for who approves one: its own
+     * email (`tells()`), or the ones confirming what waits to be paid for.
+     */
+    public static function emails(int $orderId, string $from, string $to): bool
+    {
+        return self::tells($orderId, $from, $to) || (in_array($to, Order::PAID, true) && (
+            array_filter(\Cms\Bookings\Booking::forOrder($orderId), static fn (array $b): bool => in_array((string) $b['status'], ['pending', 'requested'], true)) !== []
+            || array_filter(\Cms\Rentals\Rental::forOrder($orderId), static fn (array $r): bool => (string) $r['status'] === 'pending') !== []));
     }
 
     /**
@@ -138,8 +228,12 @@ final class OrderMail
     {
         // NAMED AS THE CUSTOMER READS THEM, under the panel's own "Emails":
         // the one that goes to the shop says so, the rest go to the customer.
-        $out    = ['confirmation' => 'Order confirmation'];
         $status = (string) $order['status'];
+        $alone  = self::alone((int) $order['id']);
+        if ($alone !== '') {
+            return self::theirs($order, $alone);
+        }
+        $out    = ['confirmation' => 'Order confirmation'];
         if ($status === 'processing') {
             $out['status'] = 'Payment received';
         } elseif ($status === 'completed') {
@@ -150,6 +244,71 @@ final class OrderMail
         }
 
         return $out;
+    }
+
+    /**
+     * What can be sent again of an order of rentals or of bookings alone: the
+     * email of the step each is at, the receipt of one paid later, and the
+     * shop's, which for a request still waiting is the one with its links.
+     *
+     * @return array<string, string>
+     */
+    private static function theirs(array $order, string $alone): array
+    {
+        $out     = [];
+        $offline = PaymentMethods::isOffline((string) $order['payment_method']);
+        $states  = array_map(static fn (array $r): string => (string) $r['status'],
+            $alone === 'rentals' ? \Cms\Rentals\Rental::forOrder((int) $order['id']) : \Cms\Bookings\Booking::forOrder((int) $order['id']));
+        $waits   = in_array('requested', $states, true);
+        if ($waits) {
+            $out['requested'] = $alone === 'rentals' ? 'Reservation request received' : 'Booking request received';
+        }
+        if (array_intersect($states, $alone === 'rentals' ? ['confirmed', 'out', 'returned'] : ['confirmed']) !== []) {
+            $out['confirmed'] = $alone === 'bookings' ? 'Booking confirmed' : ($offline ? 'Reservation confirmed' : 'Rental confirmed');
+        }
+        if ($offline && in_array((string) $order['status'], Order::PAID, true)) {
+            $out['paid'] = 'Payment received';
+        }
+        if (Mailer::adminAddress() !== '') {
+            if ($waits) {
+                $out['request'] = $alone === 'rentals' ? 'Reservation request, to the shop' : 'Booking request, to the shop';
+            } elseif (!$offline) {
+                $out['shop'] = 'New order, to the shop';
+            }
+        }
+
+        return $out;
+    }
+
+    /** One of `theirs()` sent again; the order notes it, as the rental or the booking does. */
+    private static function resendTheirs(array $order, string $alone, string $which, string $by): bool
+    {
+        $id   = (int) $order['id'];
+        $name = self::theirs($order, $alone)[$which];
+        if ($alone === 'rentals') {
+            $sent = false;
+            foreach (\Cms\Rentals\Rental::forOrder($id) as $rental) {
+                $sent = match ($which) {
+                    'requested' => \Cms\Rentals\RentalMail::requestReceived($rental),
+                    'confirmed' => PaymentMethods::isOffline((string) $order['payment_method'])
+                        ? \Cms\Rentals\RentalMail::reservationConfirmed($rental) : \Cms\Rentals\RentalMail::confirmed($rental),
+                    'paid'      => \Cms\Rentals\RentalMail::paid($rental),
+                    default     => \Cms\Rentals\RentalMail::alert($rental),
+                } || $sent;
+            }
+        } else {
+            $all  = \Cms\Bookings\Booking::forOrder($id);
+            $in   = static fn (string $status): array => array_values(array_filter($all, static fn (array $b): bool => (string) $b['status'] === $status));
+            $sent = match ($which) {
+                'requested' => \Cms\Bookings\BookingMail::requested($in('requested'), $by),
+                'confirmed' => \Cms\Bookings\BookingMail::confirmed($in('confirmed'), $by),
+                'paid'      => \Cms\Bookings\BookingMail::paid($all, $by),
+                default     => \Cms\Bookings\Alert::forOrder($id),
+            };
+        }
+        Order::addNote($id, $sent ? 'The email "' . $name . '" was sent again.' : 'The email "' . $name . '" could not be sent again. Check Settings → Email.', false, $by);
+
+        return $sent;
     }
 
     /**
@@ -165,6 +324,10 @@ final class OrderMail
         }
         $items = Order::items((int) $order['id']);
         $by    = $by !== '' ? $by : 'Shop';
+        $alone = self::alone((int) $order['id']);
+        if ($alone !== '' && $which !== 'shop') {
+            return self::resendTheirs($order, $alone, $which, $by);
+        }
 
         return match ($which) {
             'confirmation' => self::toCustomer($order, $items, $by),
@@ -286,6 +449,23 @@ final class OrderMail
         return $sent;
     }
 
+    /**
+     * A card payment Stripe was still confirming that did not go through: to
+     * the customer, with the link back to the order's page to pay again
+     * (`Stripe`'s checkout.session.async_payment_failed). Whether it went; the
+     * caller notes it on the order.
+     */
+    public static function paymentFailed(array $order): bool
+    {
+        $email = trim((string) $order['email']);
+        if ($email === '') {
+            return false;
+        }
+        $mail = self::compose('order-payment-failed', $order, Order::items((int) $order['id']));
+
+        return Mailer::send([$email], $mail['subject'], $mail['text'], ['reply_to' => Mailer::adminAddress(), 'heading' => $mail['heading']]);
+    }
+
     /** Posted to an address: not collected, and not an order with nothing to post (`Order::ships()`). */
     private static function ships(array $order): bool
     {
@@ -396,6 +576,7 @@ final class OrderMail
                 ['refund' => Money::format((int) $more['refund']['amount'], (string) $order['currency'])]],
             'order-note'     => [trim((string) $more['note']) . "\n\n" . self::orderPart($order, $items), []],
             'order-reminder' => [self::howToPay($order) . "\n\n" . self::orderPart($order, $items), ['pay by' => self::payBy((int) $more['lapses_at'])]],
+            'order-payment-failed' => [self::payAgain($order) . "\n\n" . self::orderPart($order, $items), []],
             default          => throw new \InvalidArgumentException('Not one of an order\'s emails: ' . $key),
         };
         $name   = trim((string) ($order['billing_name'] ?? ''));
@@ -430,6 +611,15 @@ final class OrderMail
             . 'Please quote order ' . Order::number($order) . '.';
     }
 
+    /** Where to pay again: the order's own page, which offers its card payment again. */
+    private static function payAgain(array $order): string
+    {
+        $rule = str_repeat('-', self::WIDTH);
+
+        return $rule . "\n" . 'PAY AGAIN — ' . (string) $order['payment_method_title'] . "\n" . $rule . "\n"
+            . \Cms\Helpers\Url::page('order/' . (string) $order['order_key']);
+    }
+
     /** Received: the order, how to pay it or that it is paid, where it goes, and the customer's notes. */
     private static function customerBody(array $order, array $items): string
     {
@@ -445,7 +635,7 @@ final class OrderMail
         // UNLESS IT IS PAID: the same email sent again later says so, rather
         // than asking a customer who has paid to pay.
         if (in_array((string) $order['status'], Order::PAID, true)) {
-            $body .= 'PAID — ' . (string) $order['payment_method_title'] . "\n\n";
+            $body .= self::paidWords($order) . "\n\n";
         } else {
             $body .= self::howToPay($order) . "\n\n";
         }
@@ -548,8 +738,40 @@ final class OrderMail
         return $body;
     }
 
+    /**
+     * WHAT AN ORDER COMES TO, on the email a rental or a booking sends for it:
+     * its lines, its fees, each tax and the total, called an estimate until a
+     * rental asked for is confirmed; then how it is to be paid (`$unpaid`, in
+     * words, for one paid in person, else its way to pay's instructions), or
+     * that it is paid, with the order's number and day, as a receipt has.
+     *
+     * @param array<string, mixed>            $order
+     * @param list<array<string, mixed>>|null $items its lines, else read (`Mail\Samples` gives its own)
+     */
+    public static function money(array $order, ?array $items, string $unpaid, bool $estimate = false): string
+    {
+        $items ??= Order::items((int) $order['id']);
+        $pay = match (true) {
+            in_array((string) $order['status'], Order::PAID, true) => self::paidWords($order) . "\n"
+                . 'Order ' . Order::number($order) . ', placed ' . self::stamp((string) $order['created_at']),
+            (string) $order['payment_method'] === PaymentMethods::IN_PERSON => $unpaid,
+            default => self::howToPay($order),
+        };
+
+        return trim(self::itemTable($items, $order, $estimate ? 'ESTIMATED TOTAL' : 'TOTAL') . ($pay !== '' ? "\n" . $pay : ''), "\n");
+    }
+
+    /** That an order is paid, and how: in person, by what the counter took. */
+    private static function paidWords(array $order): string
+    {
+        $how = (string) $order['payment_method'] === PaymentMethods::IN_PERSON
+            ? (string) ($order['taken'] ?? \Cms\Rentals\Counter::feeTaken((int) $order['id'])) : (string) $order['payment_method_title'];
+
+        return 'PAID — ' . $how;
+    }
+
     /** Whose email it is: the business when Settings → Shop names it, else the site. */
-    private static function footer(): string
+    public static function footer(): string
     {
         $business = Business::lines();
 
@@ -614,7 +836,7 @@ final class OrderMail
      * but `row()` needs the WIDTH to compute the gap either way, so the length
      * is measured directly rather than padding twice.)
      */
-    private static function itemTable(array $items, array $order): string
+    private static function itemTable(array $items, array $order, string $total = 'TOTAL'): string
     {
         $currency = (string) $order['currency'];
         $rule     = str_repeat('-', self::WIDTH);
@@ -641,19 +863,23 @@ final class OrderMail
         // different stories, and the email is the one the customer keeps.
         // `Totals::ofOrder()` reads the rate and the name off the ROW, so an
         // email resent next year still says what it said the day it was sent.
-        foreach (Totals::rows(Totals::ofOrder($order)) as [$label, $amount, $isNote]) {
+        foreach (Phrases::plainly(static fn (): array => Totals::rows(Totals::ofOrder($order))) as [$label, $amount, $isNote]) {
             $out .= self::row($label, Money::format($amount, $currency));
         }
-        $out .= self::row('TOTAL', Money::format((int) $order['total'], $currency));
+        $out .= self::row($total, Money::format((int) $order['total'], $currency));
 
         return $out;
     }
 
-    /** One padded `label ....... figure` line. */
+    /**
+     * One padded `label ....... figure` line. TWO SPACES AT LEAST, however long
+     * the label is (a rental's names its days): that is what sets the figure in
+     * its own column in the HTML part (`Mail\Layout::table()`).
+     */
     private static function row(string $label, string $value): string
     {
         $used = mb_strlen($label) + mb_strlen($value);
-        $gap  = max(1, self::WIDTH - $used);
+        $gap  = max(2, self::WIDTH - $used);
 
         return $label . str_repeat(' ', $gap) . $value . "\n";
     }

@@ -235,24 +235,6 @@ class RedirectsController
     }
 
     /**
-     * A site path, or a full http(s) address. Nothing else.
-     *
-     * THE `//` CASE IS THE WHOLE REASON THIS IS A METHOD. A check written as
-     * `str_starts_with($to, '/') || ^https?://` lets `//example.com/x` through
-     * on its first clause — a protocol-relative URL begins with a slash, so an
-     * off-site destination would walk through a guard meant to allow only
-     * on-site ones and be saved, with nothing on the screen looking wrong.
-     */
-    private static function isAllowedTarget(string $to): bool
-    {
-        if (preg_match('#^https?://#i', $to) === 1) {
-            return true;
-        }
-
-        return str_starts_with($to, '/') && !str_starts_with($to, '//');
-    }
-
-    /**
      * A destination on THIS site as the router will see it — `/about/?x=1` →
      * `/about`, `https://www.this-site/about/` → `/about` — or null for another
      * site. The host is compared without `www.` and without its scheme.
@@ -272,8 +254,8 @@ class RedirectsController
     }
 
     /**
-     * A destination that is the sign-in page moved by Security → Login
-     * protection — the address an install keeps private.
+     * A destination that is the sign-in page moved by Security → Signing
+     * in — the address an install keeps private.
      */
     private static function isSignInAddress(string $to): bool
     {
@@ -338,7 +320,7 @@ class RedirectsController
 
         if (trim($rawTo) === '') {
             $errors[] = 'Enter the address to send visitors to.';
-        } elseif (!self::isAllowedTarget($to)) {
+        } elseif (!Redirects::isAllowedTarget($to)) {
             // Not a taste rule: `to_url` is written straight into a `Location:`
             // header, so `javascript:` and `mailto:` are somebody else's idea of
             // what this control does — and `//other-host` is an off-site jump

@@ -11,6 +11,7 @@ use Cms\Http\Cache;
 use Cms\Security\Audit;
 use Cms\Security\Csrf;
 use Cms\Security\Door;
+use Cms\Security\LoginUrl;
 use Cms\Security\Session;
 
 /**
@@ -33,6 +34,16 @@ use Cms\Security\Session;
  *   /{admin}/tools/{path}[/…]      where it answers — every address under it
  *                                  goes to its entry, which serves what it will
  *
+ * ── AND AN ADD-ON'S SCREENS (`Addons\Addons`) ───────────────────────────────
+ * An active add-on declares its screens in its own addon.php, with the same
+ * keys as a row here and the file in its folder that answers (`entry`), and
+ * they are rows of this list after the site's: the same door, the same role,
+ * the same row in the column. One difference: the CMS serves an add-on
+ * screen's `/assets/…` itself, from the add-on's `assets/` folder
+ * (`Addon::sendFile()`), so an add-on writes no file server of its own. A path
+ * a row here already has is the site's; an add-on asking for it is refused
+ * when activated, and left out (said in the log) if it gets here anyway.
+ *
  * ── WHY THE FRONT CONTROLLER HANDS IT OVER EARLY ────────────────────────────
  * A tool brings its own `icon()` and `partial()`, and so does the CMS, for its
  * templates; two in one request is a fatal "cannot redeclare". So the tool is
@@ -45,8 +56,8 @@ use Cms\Security\Session;
  * ── THE ADMIN'S DOOR FIRST (`Security\Door`) ────────────────────────────────
  * Leaving the front controller early must not mean leaving its door behind:
  * a tool answers with the admin's headers (never framed by another site,
- * never in a Referer), an address Security → Blocking turns away is turned
- * away here too, and a POST is one line in Activity log → Changes. Without
+ * never in a Referer), an address Security → Protection turns away is turned
+ * away here too, and a POST is one line in Activity and alerts → Changes. Without
  * these, a tool would be the one admin page another site could frame.
  *
  * ── THE SIGN-IN, AS FOR ANY ADMIN SCREEN — AND THE ROLE THE ROW NAMES ──────
@@ -92,7 +103,7 @@ use Cms\Security\Session;
  * and none of the admin's components. A row with `'frame' => true` is answered
  * after the admin has loaded instead, through the router like any admin screen
  * (`Controllers\Admin\SiteToolController`), so it has the admin's door, its
- * form-token check on every POST, a line in Activity log → Changes for a POST
+ * form-token check on every POST, a line in Activity and alerts → Changes for a POST
  * that changes something, and the template functions: such a tool defines
  * none of its own. Its entry returns its page, `Tools::page($title, $html)`,
  * and the CMS draws it inside the frame with the tool's sidebar row lit; what
@@ -103,7 +114,7 @@ use Cms\Security\Session;
 final class Tools
 {
     /** The CMS's own pages under /admin/tools/ — never a site tool's path. */
-    public const CORE = ['import-export', 'import', 'redirects', 'static-copy', 'broken-links', 'backups', 'system-health', 'email-log'];
+    public const CORE = ['import-export', 'import', 'redirects', 'static-copy', 'broken-links', 'backups', 'system-health', 'email-log', 'addons'];
 
     /** Who may use a site's tool whose row names no role: the administrators. */
     public const ROLE = 'admin';
@@ -111,7 +122,7 @@ final class Tools
     /** Where a row may sit: the Tools group (the default), or the lead rows under Dashboard. */
     public const PLACES = ['tools', 'top'];
 
-    /** @var array<string, array{label: string, path: string, icon: string, role: string, place: string, frame: bool, csrf: bool, entry: string}>|null */
+    /** @var array<string, array{label: string, path: string, icon: string, role: string, place: string, frame: bool, csrf: bool, entry: string, addon: string, assets: string}>|null */
     private static ?array $all = null;
 
     /** Where a tool's flash messages wait in the session, by tool. */
@@ -119,9 +130,11 @@ final class Tools
 
     /**
      * The site's tools whose entry exists, by path, in the list's order (`rows()`);
-     * a row with no entry file is left out too, said in the log.
+     * a row with no entry file is left out too, said in the log. Then the
+     * active add-ons' screens, by add-on (`Addons::screens()`), each naming
+     * its add-on and its assets folder; a site tool's row names neither.
      *
-     * @return array<string, array{label: string, path: string, icon: string, role: string, place: string, frame: bool, entry: string}>
+     * @return array<string, array{label: string, path: string, icon: string, role: string, place: string, frame: bool, csrf: bool, entry: string, addon: string, assets: string}>
      */
     public static function all(): array
     {
@@ -138,7 +151,21 @@ final class Tools
                 error_log('CMS site tools: "' . $path . '" has no entry at admin/site/tools/' . $path . '.php');
                 continue;
             }
-            $tools[$path] = $tool + ['entry' => $entry];
+            $tools[$path] = $tool + ['entry' => $entry, 'addon' => '', 'assets' => ''];
+        }
+        try {
+            $screens = \Cms\Addons\Addons::screens();
+        } catch (\Throwable $e) {
+            error_log('CMS add-ons: their screens could not be read: ' . $e->getMessage());
+            $screens = [];
+        }
+        foreach ($screens as $screen) {
+            $path = (string) $screen['path'];
+            if (isset($tools[$path])) {
+                error_log('CMS add-ons: "' . $screen['addon'] . '" asks for /admin/tools/' . $path . ', which "' . $tools[$path]['label'] . '" has; it is left out');
+                continue;
+            }
+            $tools[$path] = $screen;
         }
 
         return self::$all = $tools;
@@ -152,10 +179,13 @@ final class Tools
      * A place there is none of is said in the log too, and the row kept, under
      * Tools. Pure: the caller hands it the rows.
      *
+     * `$log` false checks rows without a word in the log: an add-on's, whose
+     * faults Tools → Add-ons shows instead.
+     *
      * @param array<mixed> $list
      * @return array<string, array{label: string, path: string, icon: string, role: string, place: string, frame: bool, csrf: bool}>
      */
-    public static function rows(array $list): array
+    public static function rows(array $list, bool $log = true): array
     {
         $rows = [];
         foreach ($list as $row) {
@@ -165,12 +195,16 @@ final class Tools
             $role  = (string) ($row['role'] ?? self::ROLE);
             if ($label === '' || preg_match('/^[a-z0-9][a-z0-9-]{0,49}$/', $path) !== 1 || in_array($path, self::CORE, true)
                 || !isset(Auth::ROLE_LEVELS[$role])) {
-                error_log('CMS site tools: a row in admin/config/admin-tools.php is left out (label "' . $label . '", path "' . $path . '", role "' . $role . '")');
+                if ($log) {
+                    error_log('CMS site tools: a row in admin/config/admin-tools.php is left out (label "' . $label . '", path "' . $path . '", role "' . $role . '")');
+                }
                 continue;
             }
             $place = (string) ($row['place'] ?? 'tools');
             if (!in_array($place, self::PLACES, true)) {
-                error_log('CMS site tools: "' . $path . '" names a place there is none of ("' . $place . '"); it sits under Tools');
+                if ($log) {
+                    error_log('CMS site tools: "' . $path . '" names a place there is none of ("' . $place . '"); it sits under Tools');
+                }
                 $place = 'tools';
             }
             $rows[$path] = ['label' => $label, 'path' => $path, 'icon' => (string) ($row['icon'] ?? ''), 'role' => $role, 'place' => $place,
@@ -203,29 +237,52 @@ final class Tools
         $sub   = substr($rest, strlen($name));
         $asset = str_starts_with($sub, '/assets/');
 
-        Door::everywhere();
-        Door::adminHeaders();
-        Door::checkAddress();
-        // Watched before anything can write or record, as the front controller
-        // does it: a POST that changed something is one row, at shutdown.
-        if (!$asset && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-            Audit::watch('/admin/tools/' . $tool['path'] . $sub);
-        }
-
+        // The visitor's session first: somebody the admin is hidden from is
+        // given a missing page, with a missing page's headers and no session
+        // (`LoginUrl::hidesAdmin()`), as at every other admin address.
         if ($asset) {
             if (isset($_COOKIE[session_name()])) {
                 session_start(['read_and_close' => true]);
             }
         } else {
-            Session::begin(true);
+            Session::begin(!LoginUrl::enabled());
+        }
+        Door::everywhere();
+        if (!LoginUrl::hidesAdmin()) {
+            Door::adminHeaders();
+            Door::checkAddress();
+        }
+        // Watched before anything can write or record, as the front controller
+        // does it: a POST that changed something is one row, at shutdown.
+        if (!$asset && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            Audit::watch('/admin/tools/' . $tool['path'] . $sub);
         }
         self::admit($tool, $asset);
         self::enter($tool);
+        if ($asset && $tool['addon'] !== '') {
+            self::addonAsset($tool, substr($sub, strlen('/assets/')));
+        }
 
         (static function (string $__entry): void {
             require $__entry;
         })($tool['entry']);
         exit;
+    }
+
+    /**
+     * An add-on screen's asset, from its `assets/` folder: sent with its type
+     * and kept by the browser (a year with `?v=`, as `Addon::asset()` writes
+     * it, else a day), or a plain 404. The request ends here.
+     *
+     * @param array{assets: string} $tool
+     */
+    private static function addonAsset(array $tool, string $rel): never
+    {
+        $file = \Cms\Addons\Addon::within($tool['assets'], $rel);
+        if ($file === null) {
+            self::notFound();
+        }
+        \Cms\Addons\Addon::sendFile($file, ['cache' => isset($_GET['v']) ? 31536000 : 86400]);
     }
 
     /**
@@ -258,6 +315,9 @@ final class Tools
         $asset = str_starts_with(substr($here, strlen($base . '/' . ADMIN_URL_SLUG . '/tools/' . $path)), '/assets/');
         self::admit($tool, $asset);
         self::enter($tool);
+        if ($asset && $tool['addon'] !== '') {
+            self::addonAsset($tool, substr($here, strlen($base . '/' . ADMIN_URL_SLUG . '/tools/' . $path . '/assets/')));
+        }
 
         ob_start();
         try {
@@ -389,7 +449,8 @@ final class Tools
     /**
      * Refuse what this session may not have: a tool's own action (`?do=`)
      * answers JSON it can read, 401 signed out and 403 to another role; an
-     * asset is a bare 404; and a page gets what any admin screen gives
+     * asset is a bare 404, or a missing page where the admin is hidden
+     * (`LoginUrl::hidesAdmin()`); and a page gets what any admin screen gives
      * (`Auth::requireRole()`). Then a POST without the form token, unless
      * the tool's row says another service posts to it.
      *
@@ -399,6 +460,9 @@ final class Tools
     {
         $action = isset($_GET['do']);
         if ($asset) {
+            if (LoginUrl::hidesAdmin()) {
+                LoginUrl::notFound();
+            }
             if (!Auth::check() || !Auth::hasRole($tool['role'])) {
                 self::notFound();
             }
@@ -436,7 +500,7 @@ final class Tools
     /**
      * The tool's own constants, for its entry, and the robots' header.
      *
-     * @param array{path: string} $tool
+     * @param array{path: string, addon?: string} $tool
      */
     private static function enter(array $tool): void
     {
@@ -445,6 +509,9 @@ final class Tools
         define('SITE_TOOL_URL', Url::admin('tools/' . $tool['path']));
         define('SITE_TOOL_ALIAS', $base . '/' . ADMIN_URL_SLUG . '/tools/' . $tool['path']);
         header('X-Robots-Tag: noindex, nofollow, noarchive');
+        if (($tool['addon'] ?? '') !== '') {
+            \Cms\Addons\Addon::enter((string) $tool['addon'], ['screen' => $tool['path']]);
+        }
     }
 
     /** Forget the list, so the next call reads it again. */

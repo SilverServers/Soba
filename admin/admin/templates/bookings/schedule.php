@@ -155,7 +155,7 @@ ob_start();
                     <p class="form-help" data-schedule-no-offerings>A one-off time is for an offering on the site with its minutes, and there is none yet.</p>
                 </div>
             <?php else: ?>
-                <form class="form-card__section" method="post" action="<?= h(Url::admin('bookings/schedule/one-offs')) ?>" data-schedule-one-off-form>
+                <form class="form-card__section" method="post" action="<?= h(Url::admin('bookings/schedule/one-offs')) ?>" id="one-off" data-schedule-one-off-form>
                     <?= $oneOffs === [] ? panel_title('One-off times', 'one-off-times') : '' ?>
                     <?= Csrf::field() ?>
                     <?php if ($oneOffError !== null): ?>

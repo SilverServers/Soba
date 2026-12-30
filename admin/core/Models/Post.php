@@ -571,11 +571,13 @@ class Post
     /**
      * Restore a post from the trash (sets status = 'private').
      */
-    public static function restore(int $id): void
+    public static function restore(int $id): bool
     {
         $pdo  = Database::getInstance();
-        $stmt = $pdo->prepare('UPDATE posts SET status = \'private\' WHERE id = :id');
+        $stmt = $pdo->prepare('UPDATE posts SET status = \'private\' WHERE id = :id AND status = \'trash\'');
         $stmt->execute([':id' => $id]);
+
+        return $stmt->rowCount() > 0;
     }
 
     /**
@@ -1152,6 +1154,55 @@ class Post
     }
 
     /**
+     * AN ENTRY PUBLISHED ELSEWHERE: the original's address and where it is,
+     * or null for an entry whose page is its own. Set in the editor's
+     * Published elsewhere panel (`_offsite_url`, an https address, and
+     * `_offsite_source`, a name such as Substack, else the address's host
+     * without `www.`). Such an entry has no page of its own: its address
+     * answers 301 to the original, the sitemap and the static copy leave it
+     * out, and every link a visitor follows to it goes to the original
+     * (`Helpers\Url::entryLink()`). A theme asks this, once per entry.
+     *
+     * @param  array<string, mixed> $post a row of `posts`, with `meta` attached or not
+     * @return array{url: string, source: string}|null
+     */
+    public static function offsite(array $post): ?array
+    {
+        $meta = is_array($post['meta'] ?? null) ? $post['meta'] : null;
+        $url  = trim((string) ($meta !== null ? ($meta['_offsite_url'] ?? '') : (Meta::get((int) ($post['id'] ?? 0), '_offsite_url') ?? '')));
+        if (!self::isOffsiteUrl($url)) {
+            return null;
+        }
+        $source = trim((string) ($meta !== null ? ($meta['_offsite_source'] ?? '') : (Meta::get((int) $post['id'], '_offsite_source') ?? '')));
+
+        return ['url' => $url, 'source' => $source !== '' ? $source : self::offsiteHost($url)];
+    }
+
+    /** An address an entry may be published at: https, with a host. */
+    public static function isOffsiteUrl(string $url): bool
+    {
+        return preg_match('~^https://[^/\s?#]+\.[^/\s?#]+~i', $url) === 1 && filter_var($url, FILTER_VALIDATE_URL) !== false;
+    }
+
+    /** An address's host without `www.`: where an entry is, when its source is not named. */
+    public static function offsiteHost(string $url): string
+    {
+        return (string) preg_replace('/^www\./i', '', (string) parse_url($url, PHP_URL_HOST));
+    }
+
+    /**
+     * SQL for "not published elsewhere", on `posts` as `$alias` or unnamed:
+     * what the sitemap and the static copy list, since such an entry has no
+     * page of its own (`offsite()`).
+     */
+    public static function notOffsiteSql(string $alias = ''): string
+    {
+        $id = $alias !== '' ? $alias . '.id' : 'id';
+
+        return $id . " NOT IN (SELECT post_id FROM post_meta WHERE meta_key = '_offsite_url' AND meta_value LIKE 'https://%')";
+    }
+
+    /**
      * What stands for an entry in a list: its excerpt if it has one, otherwise
      * the start of its text. `cut` says whether anything was cut, so a caller
      * prints an ellipsis only when there is something missing.
@@ -1176,8 +1227,9 @@ class Post
 
         // A block's end is a word boundary; stripping the tag alone glued
         // "…end of one paragraph" to "Start of the next…".
-        // The business's [phone] and the rest read as the page prints them.
-        $text  = \Cms\Site\Business::shortcodes((string) ($row['content'] ?? ''));
+        // The business's [phone] and the rest read as the page prints them; a
+        // [form] or a [gallery] is drawn on the page and is no words of it.
+        $text  = \Cms\Site\Business::shortcodes(\Cms\Helpers\Shortcode::without((string) ($row['content'] ?? '')));
         $text  = (string) preg_replace('~</(p|h[1-6]|li|div|blockquote|td|th)>|<br\s*/?>~i', ' ', $text);
         $plain = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
         $cut   = mb_substr($plain, 0, $max);

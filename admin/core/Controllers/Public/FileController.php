@@ -7,6 +7,7 @@ namespace Cms\Controllers\Public;
 use Cms\Auth\Auth;
 use Cms\Http\Cache;
 use Cms\Models\Media;
+use Cms\Site\Words;
 
 /**
  * FileController — serves files by attachment ID.
@@ -26,7 +27,7 @@ class FileController
 
         if ($attachment === null) {
             http_response_code(404);
-            echo '404 File Not Found';
+            echo Words::say('file_gone');
             exit;
         }
 
@@ -36,7 +37,7 @@ class FileController
         // (`Members\Access::mayOpenFile()`).
         if (!\Cms\Members\Access::mayOpenFile($attachment)) {
             http_response_code(403);
-            echo '403 Forbidden';
+            echo Words::say('file_private');
             exit;
         }
 
@@ -44,7 +45,7 @@ class FileController
 
         if (!file_exists($filePath)) {
             http_response_code(404);
-            echo '404 File Not Found';
+            echo Words::say('file_gone');
             exit;
         }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Bookings;
 
 use Cms\Forms\Logic;
+use Cms\Site\Words;
 
 /**
  * THE BOOK FORM'S QUESTIONS, and a rental's at the checkout: drawn as the
@@ -98,22 +99,22 @@ final class BookForm
             }
             if ($value === '') {
                 if (!empty($field['required'])) {
-                    $errors[$key] = ($type === 'checkbox' ? 'Tick this to ' : 'Answer this to ') . $to . '.';
+                    $errors[$key] = Words::label(($to === 'rent' ? 'rent' : 'book') . ($type === 'checkbox' ? '_tick' : '_answer'));
                 }
                 continue;
             }
             $problem = match ($type) {
-                'number' => is_numeric($value) ? null : 'Give a number.',
-                'email'  => filter_var($value, FILTER_VALIDATE_EMAIL) !== false ? null : 'Give an email address.',
-                'date'   => Schedule::isDay($value) ? null : 'Give a date.',
-                'select' => isset(((array) ($field['options'] ?? []))[$value]) ? null : 'Choose one of the list.',
+                'number' => is_numeric($value) ? null : Words::label('answer_number'),
+                'email'  => filter_var($value, FILTER_VALIDATE_EMAIL) !== false ? null : Words::label('answer_email'),
+                'date'   => Schedule::isDay($value) ? null : Words::label('answer_date'),
+                'select' => isset(((array) ($field['options'] ?? []))[$value]) ? null : Words::label('answer_choice'),
                 default  => null,
             };
             if ($problem !== null) {
                 $errors[$key] = $problem;
                 continue;
             }
-            $answers[$key] = ['label' => $label, 'value' => $type === 'select' ? (string) $field['options'][$value] : ($type === 'checkbox' ? 'Yes' : $value)];
+            $answers[$key] = ['label' => $label, 'value' => $type === 'select' ? (string) $field['options'][$value] : ($type === 'checkbox' ? Words::label('answer_yes') : $value)];
         }
 
         return ['answers' => $answers, 'typed' => $typed, 'errors' => $errors];
@@ -220,7 +221,7 @@ final class BookForm
     private static function select(array $field, string $id, string $name, string $value, string $attrs): string
     {
         $e   = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES);
-        $out = '<select class="shop-field__input" id="' . $id . '" name="' . $e($name) . '"' . $attrs . '><option value="">Choose…</option>';
+        $out = '<select class="shop-field__input" id="' . $id . '" name="' . $e($name) . '"' . $attrs . '><option value="">' . $e(Words::label('choose')) . '</option>';
         foreach ((array) ($field['options'] ?? []) as $optValue => $optLabel) {
             $out .= '<option value="' . $e((string) $optValue) . '"' . ((string) $optValue === $value ? ' selected' : '') . '>' . $e((string) $optLabel) . '</option>';
         }

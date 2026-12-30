@@ -49,7 +49,10 @@ class BookingScheduleController
         $oneOffs   = Schedule::oneOffs(Dates::today());
         $offerings = Offering::all();
         $said      = $this->takeSaid();
-        $oneOff    = ['offering_id' => '', 'day' => '', 'at' => '', 'groups' => '1'];
+        // FROM A REQUEST'S SCREEN (`Bookings\Request`): its offering and its day, filled in.
+        $asked     = static fn (string $key): string => is_string($_GET[$key] ?? null) ? (string) $_GET[$key] : '';
+        $oneOff    = ['offering_id' => ctype_digit($asked('offering')) ? $asked('offering') : '',
+                      'day' => Schedule::isDay($asked('day')) ? $asked('day') : '', 'at' => '', 'groups' => '1'];
         $oneOffError = null;
 
         $this->render('schedule', compact('seasons', 'changes', 'oneOffs', 'offerings', 'said', 'oneOff', 'oneOffError'), 'Schedule');

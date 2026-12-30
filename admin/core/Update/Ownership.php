@@ -129,7 +129,7 @@ final class Ownership
 
     /**
      * AN ADMIN STILL AT ITS OLD ADDRESS. The admin lives at /admin; hiding it
-     * is Security → Login protection, a setting. A fixed admin address in
+     * is Security → Signing in → Sign-in address, a setting. A fixed admin address in
      * config.php (`admin_url_slug`, with `www/admin/` renamed to match) is no
      * longer read — but an install from before keeps its admin's folder at
      * `www/{slug}/` until the updater moves it back (`Updater`). That is the

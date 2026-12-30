@@ -66,16 +66,13 @@ foreach (\Cms\ContentType\TermFields::sections((string) $taxonomy['key']) as $te
 
 <?php if ($posts === []): ?>
 
-    <?php // audit-ok: what an EMPTY list says. There is no entry to carry it.
-          //
-          // NOT "nothing was found". Nothing is wrong and nothing failed — the
+    <?php // NOT "nothing was found". Nothing is wrong and nothing failed — the
           // term exists and has not been used yet, and a visitor who reads
           // "no results" assumes they mistyped something. ?>
-    <?php // audit-ok ?>
     <?php // AND THE WAY TO FILL IT, in the same line, for someone signed in who
           // can (`Site\FirstStep`): an entry of the taxonomy's first type, filed
-          // under this on its form. Never a visitor. audit-ok: an editor's
-          // link, not the site's words. ?>
+          // under this on its form. Never a visitor: an editor's link, not one
+          // of the site's words. ?>
     <?php $termTypes = array_slice(array_map('strval', (array) ($taxonomy['content_types'] ?? [])), 0, 1); ?>
     <p class="post-list-empty"><?= htmlspecialchars(\Cms\Site\Words::of('empty_term')) ?>
         <?php if ($termTypes !== [] && ($first = \Cms\Site\FirstStep::forList($termTypes)) !== null): ?><a href="<?= htmlspecialchars($first['href']) ?>"><?= htmlspecialchars($first['label']) ?></a><?php endif; ?></p>

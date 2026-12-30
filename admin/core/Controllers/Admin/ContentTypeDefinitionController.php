@@ -254,6 +254,7 @@ class ContentTypeDefinitionController
         $this->saveStaffView($newId, (string) $data['type_key'], $_POST);
         ContentTypeDefinition::setTermRules($newId, $data['term_rules']);
         ContentTypeDefinition::setFieldsPosition($newId, $data['fields_position']);
+        ContentTypeDefinition::setFeed($newId, $data['feed_from'], $data['feed_status'], (int) (Auth::user()['id'] ?? 0) ?: null);
 
         $chosen = $this->seedSelection($_POST);
         foreach ($data['archetypes'] ?? ['post'] as $archetype) {
@@ -362,6 +363,11 @@ class ContentTypeDefinitionController
         $this->saveStaffView((int) $vars['id'], (string) $data['type_key'], $_POST);
         ContentTypeDefinition::setPatterns((int) $vars['id'], $data['title_pattern'], $data['slug_pattern']);
         ContentTypeDefinition::setParentLabel((int) $vars['id'], $data['parent_label']);
+        // ITS ENTRIES ARE WRITTEN AS whoever last gave the address; the same
+        // address saved again keeps the account that gave it.
+        $feedBy = trim((string) ($contentTypeDefinition['feed_from'] ?? '')) === $data['feed_from'] && isset($contentTypeDefinition['feed_by'])
+            ? (int) $contentTypeDefinition['feed_by'] : ((int) (Auth::user()['id'] ?? 0) ?: null);
+        ContentTypeDefinition::setFeed((int) $vars['id'], $data['feed_from'], $data['feed_status'], $feedBy);
 
         // A ticked archetype brings its chosen fields; an unticked one TAKES ITS
         // GROUP AWAY AGAIN — see forgetArchetype() for why that is a delete and
@@ -687,6 +693,14 @@ class ContentTypeDefinitionController
             $errors['title_label'] = 'The title label can be at most 100 characters.';
         }
 
+        // WHERE ITS POSTS ARE BROUGHT IN FROM (migration 181): blank, or an
+        // address `FeedImport` may fetch, refused by name otherwise. Nothing is
+        // fetched here: the type's list says how its reads go.
+        $feedFrom = is_scalar($post['feed_from'] ?? null) ? trim((string) $post['feed_from']) : '';
+        if ($feedFrom !== '' && !\Cms\Content\FeedImport::isAddress($feedFrom)) {
+            $errors['feed_from'] = 'Bring in posts from must be a web address, such as https://name.substack.com.';
+        }
+
         // HOW MANY TERMS OF EACH TAXONOMY ITS ENTRIES TAKE (migration 151), for
         // each taxonomy on the type, in the four answers the taxonomy's own
         // screen gives, or blank for the taxonomy's own rule. "No more than"
@@ -798,6 +812,9 @@ class ContentTypeDefinitionController
             'slug_pattern'     => $patterns['slug_pattern'],
             // WHERE ITS FIELDS GO (migration 149): above its text, or after it.
             'fields_position'  => ($post['fields_position'] ?? '') === 'high' ? 'high' : '',
+            // WHERE ITS POSTS COME FROM AND WHAT EACH ARRIVES AS (migration 181).
+            'feed_from'        => $feedFrom,
+            'feed_status'      => ($post['feed_status'] ?? '') === 'published' ? 'published' : 'private',
         ];
 
         return [$errors, $data];

@@ -15,7 +15,7 @@ declare(strict_types=1);
  *   php admin/bin/security.php unlock <name>   let a locked name in from anywhere
  *   php admin/bin/security.php unlock all      lift every lockout in force
  *   php admin/bin/security.php addresses off   stop turning any address away
- *                                              (Security → Blocking → Addresses)
+ *                                              (Security → Protection → Blocked addresses)
  *   php admin/bin/security.php two-step off <user>
  *                                              an account's two-step sign-in
  *                                              off: a lost phone, no backup codes
@@ -44,7 +44,7 @@ declare(strict_types=1);
  * server. The third operator script, beside migrate.php and update.php
  * (`admin/core/Update/ownership.php`).
  *
- * Lifts are logged like one made from the Activity log, with no account
+ * Lifts are logged like one made in the admin, with no account
  * against them: the server did it, not a person signed in to the admin.
  */
 
@@ -216,7 +216,7 @@ switch ($command) {
         }
         Option::set(AddressRules::MODE_KEY, 'off');
         AddressRules::forget();
-        echo "No address is turned away now. The list is kept: Security → Blocking → Addresses.\n";
+        echo "No address is turned away now. The list is kept: Security → Protection → Blocked addresses.\n";
         exit(0);
 
     case 'two-step':
@@ -323,7 +323,7 @@ switch ($command) {
         exit(0);
 
     case 'files':
-        // The check Security → Files makes, for whoever holds the server — and
+        // The check Security → Protection → Core files makes, for whoever holds the server — and
         // for a cron, should someone want one: exit 3 when any file differs.
         $result = FileCheck::compare(dirname($admin));
         FileCheck::note($result);

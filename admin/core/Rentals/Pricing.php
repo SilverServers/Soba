@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Cms\Rentals;
 
+use Cms\Site\Words;
+
 /**
  * WHAT A SPAN OF DAYS COSTS, from an item's own three rates.
  *
@@ -156,13 +158,13 @@ final class Pricing
      */
     public static function describe(array $parts): string
     {
-        $words = array_map(static fn (array $p): string => $p['count'] . ' ' . $p['unit'] . ($p['count'] === 1 ? '' : 's'), $parts);
-        if (count($words) < 2) {
-            return (string) ($words[0] ?? '');
-        }
-        $last = array_pop($words);
+        return Words::listed(array_values(array_map(static fn (array $p): string => self::inUnits($p['unit'], $p['count']), $parts)));
+    }
 
-        return implode(', ', $words) . ' and ' . $last;
+    /** So many days, weeks or months: "2 days". */
+    public static function inUnits(string $unit, int $n): string
+    {
+        return Words::label('rent_' . $unit . 's' . ($n === 1 ? '_one' : '_many'), ['n' => $n]);
     }
 
     /** @return array{unit: string, count: int, rate: int, amount: int} */

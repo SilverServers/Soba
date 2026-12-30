@@ -7,9 +7,12 @@ declare(strict_types=1);
  *
  *   php admin/bin/health.php
  *
- * Prints the rows the screen shows (`Site\Health`, `Site\GoingLive`): what
- * the site runs on, and what going to production changes, or in production
- * what to see to, each row that names accounts or pages followed by them.
+ * Prints the rows the screen shows (`Site\Health`, `Site\GoingLive`,
+ * `Commerce\StripeStatus`): what the site runs on, what going to production
+ * changes, or in production what to see to, and for a site taking cards,
+ * whose account Stripe's key is (asked of Stripe each time) and whether its
+ * events arrive; each row that names accounts, pages or orders followed by
+ * them.
  * A row that needs attention starts with `!`. The exit status is 1 while any
  * does, and 0 when every check passes, so a launch can rest on one command.
  * It changes nothing, beyond noting the address the site runs at, as a sign-in
@@ -80,6 +83,23 @@ if ($tasks !== []) {
     $print('Scheduled tasks', $tasks);
 }
 
-$problems = \Cms\Site\Health::attention($environment, $goingLive, $tasks);
+// CARD PAYMENTS (`Commerce\StripeStatus`): whose account the key is, asked of
+// Stripe now, and whether Stripe's events arrive. None for a site with no Stripe.
+try {
+    $cards = \Cms\Commerce\StripeStatus::rows(true);
+} catch (\Throwable $e) {
+    $cards = ['unread' => ['label' => 'Card payments', 'value' => 'Cannot be read', 'status' => 'error', 'hint' => $e->getMessage()]];
+}
+if ($cards !== []) {
+    $print('Card payments', $cards);
+}
+
+// EACH TYPE'S FEED it brings posts in from (`Content\FeedImport`).
+$feeds = \Cms\Content\FeedImport::rows();
+if ($feeds !== []) {
+    $print('Posts brought in', $feeds);
+}
+
+$problems = \Cms\Site\Health::attention($environment, $goingLive, $tasks, $cards, $feeds);
 echo "\n", $problems === 0 ? 'Every check passed.' : $problems . ' check' . ($problems === 1 ? ' needs' : 's need') . ' attention.', "\n";
 exit($problems === 0 ? 0 : 1);

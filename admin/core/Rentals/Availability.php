@@ -7,6 +7,7 @@ namespace Cms\Rentals;
 use Cms\Database\Database;
 use Cms\Helpers\Dates;
 use Cms\Site\Business;
+use Cms\Site\Words;
 use PDO;
 
 /**
@@ -33,6 +34,9 @@ final class Availability
     /** The statuses that take a unit (and `pending` only while its hold lasts). */
     public const TAKING = ['pending', 'requested', 'confirmed', 'out'];
 
+    /** How far past the day asked for `nextFree()` looks for a pickup, in days: a year. */
+    public const AHEAD = 365;
+
     /**
      * The ids of the item's units in service that are free for the span, in
      * their order. `$except` is a rental whose own units count as free (a
@@ -43,10 +47,17 @@ final class Availability
     public static function freeUnits(int $postId, string $pickup, string $return, ?int $except = null): array
     {
         $taken = self::takenUnits([$postId], $pickup, $return, $except);
-        $stmt  = Database::getInstance()->prepare('SELECT id FROM rental_units WHERE post_id = ? AND retired_at IS NULL ORDER BY position, id');
+
+        return array_values(array_filter(self::inService($postId), static fn (int $id): bool => !isset($taken[$id])));
+    }
+
+    /** The item's units in service, in their order. @return list<int> */
+    private static function inService(int $postId): array
+    {
+        $stmt = Database::getInstance()->prepare('SELECT id FROM rental_units WHERE post_id = ? AND retired_at IS NULL ORDER BY position, id');
         $stmt->execute([$postId]);
 
-        return array_values(array_filter(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), static fn (int $id): bool => !isset($taken[$id])));
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
     }
 
     /** How many of the item's units are free for the span. */
@@ -56,12 +67,79 @@ final class Availability
     }
 
     /**
-     * How many units of each item are free for the span, by item id: an
-     * archive told a span marks or filters its items by it.
+     * THE FIRST DAYS AN ITEM IS FREE for a rental of `$days`, the pickup and
+     * return days both counted, picked up on `$from` or later: the first span
+     * of that length the basket would take that many of it for, its pickup
+     * looked for a year ahead. Null when there is none: fewer units than
+     * asked for, too many of them taken all that time, or a rental longer
+     * than the site takes. `words` says the days in a sentence.
      *
-     * @param list<int> $postIds
-     * @return array<int, int>
+     * @param array<string, mixed> $item `Item::find()`
+     * @return array{pickup: string, return: string, words: string}|null
      */
+    public static function nextFree(array $item, int $days, string $from, int $quantity = 1): ?array
+    {
+        if ($days < 1 || $days > Settings::mostDays() || !self::isDay($from) || self::notOffered($item, $quantity) !== null) {
+            return null;
+        }
+        $id    = (int) $item['id'];
+        $units = self::inService($id);
+        $from  = max($from, Dates::today());
+        $gap   = Settings::gapDays();
+        // READ ONCE for every day looked at.
+        $taken = count($units) < $quantity ? [] : self::takings([$id], $from, null);
+        for ($ahead = 0; $ahead <= self::AHEAD && count($units) >= $quantity; $ahead++) {
+            $pickup = self::plusDays($from, $ahead);
+            $return = self::plusDays($pickup, $days - 1);
+            if (self::spanRefused($pickup, $return) !== null) {
+                continue;
+            }
+            $last = self::plusDays($return, $gap);
+            $free = array_filter($units, static fn (int $unit): bool => !self::meets($taken[$unit] ?? [], $pickup, $last));
+            if (count($free) >= $quantity) {
+                [$first, $final] = Times::days($pickup, $return);
+
+                return ['pickup' => $pickup, 'return' => $return,
+                    'words' => Words::label('rent_next' . ($pickup === $return ? '_day' : '') . ($quantity > 1 ? '_many' : ''),
+                        ['n' => $quantity, 'day' => $first, 'from' => $first, 'to' => $final])];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * THE DAYS TO OFFER INSTEAD of a span refused because the item's units are
+     * taken: `nextFree()` for as many days, from the pickup asked for. Null
+     * for a span that can be rented, and for one refused for any other reason.
+     *
+     * @param array<string, mixed>|null $item `Item::find()`
+     * @return array{pickup: string, return: string, words: string}|null
+     */
+    public static function instead(?array $item, string $pickup, string $return, int $quantity = 1): ?array
+    {
+        return self::spanRefused($pickup, $return) !== null || self::notOffered($item, $quantity) !== null
+            || self::free((int) $item['id'], $pickup, $return) >= $quantity
+            ? null : self::nextFree($item, Pricing::days($pickup, $return), $pickup, $quantity);
+    }
+
+    /**
+     * THE DAYS A PAGE'S ADDRESS ASKS FOR (`?pickup=2026-12-06&return=2026-12-09`,
+     * and `quantity` for more than one), or null when it names none, or one
+     * that is not a day.
+     *
+     * @return array{pickup: string, return: string, quantity: int}|null
+     */
+    public static function asked(): ?array
+    {
+        $read   = static fn (string $what): string => is_string($_GET[$what] ?? null) ? trim($_GET[$what]) : '';
+        $pickup = $read('pickup');
+        $return = $read('return');
+
+        return self::isDay($pickup) && self::isDay($return)
+            ? ['pickup' => $pickup, 'return' => $return, 'quantity' => max(1, min(Basket::MOST, (int) $read('quantity')))] : null;
+    }
+
     /**
      * AN ARCHIVE OR CATEGORY PAGE ASKED FOR A SPAN (`?pickup=…&return=…`):
      * how many units of each item rented by the day it lists are free then,
@@ -74,11 +152,11 @@ final class Availability
      */
     public static function spanFor(array $posts): ?array
     {
-        $pickup = is_string($_GET['pickup'] ?? null) ? trim($_GET['pickup']) : '';
-        $return = is_string($_GET['return'] ?? null) ? trim($_GET['return']) : '';
-        if ($pickup === '' || $return === '' || self::spanRefused($pickup, $return) !== null) {
+        $asked = self::asked();
+        if ($asked === null || self::spanRefused($asked['pickup'], $asked['return']) !== null) {
             return null;
         }
+        ['pickup' => $pickup, 'return' => $return] = $asked;
         $ids = [];
         foreach ($posts as $post) {
             if (Item::isType((string) ($post['post_type'] ?? ''))) {
@@ -90,6 +168,13 @@ final class Availability
             'free' => self::freeFor($ids, $pickup, $return)];
     }
 
+    /**
+     * How many units of each item are free for the span, by item id: an
+     * archive told a span marks or filters its items by it.
+     *
+     * @param list<int> $postIds
+     * @return array<int, int>
+     */
     public static function freeFor(array $postIds, string $pickup, string $return): array
     {
         $postIds = array_values(array_unique(array_filter(array_map('intval', $postIds))));
@@ -119,17 +204,47 @@ final class Availability
      */
     private static function takenUnits(array $postIds, string $pickup, string $return, ?int $except): array
     {
+        // THE DAYS THE SPAN TAKES: its pickup through its return and the gap.
+        $last = self::plusDays($return, Settings::gapDays());
+
+        return array_map(static fn (): bool => true,
+            array_filter(self::takings($postIds, $pickup, $except), static fn (array $spans): bool => self::meets($spans, $pickup, $last)));
+    }
+
+    /**
+     * Whether any of these meets the days from one to another, both counted.
+     *
+     * @param list<array{0: string, 1: string}> $spans
+     */
+    private static function meets(array $spans, string $first, string $last): bool
+    {
+        foreach ($spans as [$from, $until]) {
+            if ($first <= $until && $last >= $from) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * WHAT TAKES THESE ITEMS' UNITS, by unit id: the first and last day of
+     * each, a rental's last after its turnaround. What was over before `$from`
+     * is left out.
+     *
+     * @param list<int> $postIds
+     * @return array<int, list<array{0: string, 1: string}>>
+     */
+    private static function takings(array $postIds, string $from, ?int $except): array
+    {
         $gap   = Settings::gapDays();
         $today = Dates::today();
-        // THE DAYS THE SPAN TAKES: its pickup through its return and the gap.
-        $last  = self::plusDays($return, $gap);
         $marks = implode(',', array_fill(0, count($postIds), '?'));
         $pdo   = Database::getInstance();
 
         // A RENTAL TAKES A UNIT from its line's pickup through the day it is
         // back (its return day while it is not; today while it is out and
-        // overdue), and then the gap: a span starting on or before that last
-        // day, and ending (with its own gap) on or after the pickup, meets it.
+        // overdue), and then the gap.
         $stmt = $pdo->prepare(
             "SELECT lu.unit_id, l.pickup_on, l.return_on, lu.back_at, r.status
              FROM rental_line_units lu
@@ -150,19 +265,20 @@ final class Availability
             } elseif ($row['status'] === 'out' && $today > $until) {
                 $until = $today;
             }
-            if ($pickup <= self::plusDays($until, $gap) && $last >= (string) $row['pickup_on']) {
-                $taken[(int) $row['unit_id']] = true;
+            $until = self::plusDays($until, $gap);
+            if ($until >= $from) {
+                $taken[(int) $row['unit_id']][] = [(string) $row['pickup_on'], $until];
             }
         }
 
-        // OUT OF SERVICE on a day the span takes.
+        // OUT OF SERVICE, the days themselves.
         $stmt = $pdo->prepare(
-            "SELECT o.unit_id FROM rental_outages o JOIN rental_units u ON u.id = o.unit_id
-             WHERE u.post_id IN ($marks) AND o.starts_on <= ? AND o.ends_on >= ?"
+            "SELECT o.unit_id, o.starts_on, o.ends_on FROM rental_outages o JOIN rental_units u ON u.id = o.unit_id
+             WHERE u.post_id IN ($marks) AND o.ends_on >= ?"
         );
-        $stmt->execute([...$postIds, $last, $pickup]);
-        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $unitId) {
-            $taken[(int) $unitId] = true;
+        $stmt->execute([...$postIds, $from]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $taken[(int) $row['unit_id']][] = [(string) $row['starts_on'], (string) $row['ends_on']];
         }
 
         return $taken;
@@ -178,48 +294,56 @@ final class Availability
      */
     public static function refused(?array $item, string $pickup, string $return, int $quantity = 1): ?string
     {
-        $span = self::spanRefused($pickup, $return);
-        if ($span !== null) {
-            return $span;
-        }
-        if ($item === null || !in_array($item['status'], ['published', \Cms\Models\Post::UNLISTED], true)) {
-            return 'That item is not on the site.';
-        }
-        if ($item['rates']['day'] === null) {
-            return $item['title'] . ' has no day rate yet, so it cannot be rented online.';
-        }
-        if ($quantity < 1) {
-            return 'Rent at least one.';
+        $why = self::spanRefused($pickup, $return) ?? self::notOffered($item, $quantity);
+        if ($why !== null) {
+            return $why;
         }
         $free = self::free($item['id'], $pickup, $return);
         if ($free < $quantity) {
             return $free === 0
-                ? $item['title'] . ' is booked for those days.'
-                : 'Only ' . $free . ' of ' . $item['title'] . ' ' . ($free === 1 ? 'is' : 'are') . ' free for those days.';
+                ? Words::label('rent_taken', ['title' => (string) $item['title']])
+                : Words::label('rent_only' . ($free === 1 ? '_one' : '_many'), ['title' => (string) $item['title'], 'n' => $free]);
         }
 
         return null;
+    }
+
+    /**
+     * Why the item cannot be rented online whatever the days, or null.
+     *
+     * @param array<string, mixed>|null $item
+     */
+    private static function notOffered(?array $item, int $quantity): ?string
+    {
+        if ($item === null || !in_array($item['status'], ['published', \Cms\Models\Post::UNLISTED], true)) {
+            return Words::label('rent_not_here');
+        }
+        if ($item['rates']['day'] === null) {
+            return Words::label('rent_no_rate', ['title' => (string) $item['title']]);
+        }
+
+        return $quantity < 1 ? Words::label('rent_at_least_one') : null;
     }
 
     /** What is wrong with the span itself, or null. */
     public static function spanRefused(string $pickup, string $return): ?string
     {
         if (!self::isDay($pickup) || !self::isDay($return)) {
-            return 'Choose a pickup day and a return day.';
+            return Words::label('rent_choose_days');
         }
         if ($pickup < Dates::today()) {
-            return 'The pickup day has passed.';
+            return Words::label('rent_passed');
         }
         if ($return < $pickup) {
-            return 'The return day is before the pickup day.';
+            return Words::label('rent_backwards');
         }
         if (Pricing::days($pickup, $return) > Settings::mostDays()) {
-            return 'A rental online is at most ' . Settings::mostDays() . ' days.';
+            return Words::label('rent_most_days', ['n' => Settings::mostDays()]);
         }
         if (Settings::openDaysOnly()) {
             foreach (['pickup' => $pickup, 'return' => $return] as $what => $day) {
                 if (!self::opensOn($day)) {
-                    return 'We are closed on ' . self::dayName($day) . ', so the ' . $what . ' cannot be then.';
+                    return Words::label('rent_closed_' . $what, ['day' => self::dayName($day)]);
                 }
             }
         }
@@ -260,6 +384,15 @@ final class Availability
             : null;
     }
 
+    /** Whether Business details has the business open by appointment on a day. */
+    public static function byAppointment(string $day): bool
+    {
+        $at   = \DateTimeImmutable::createFromFormat('!Y-m-d', $day);
+        $span = $at !== false ? (((array) (Business::get()['hours']['week'] ?? []))[strtolower($at->format('l'))] ?? null) : null;
+
+        return is_array($span) && !empty($span['appointment']);
+    }
+
     /**
      * What is wrong with a pickup's time on its day, or null: a time of day,
      * from the day's opening to its closing (`hoursOn()`); midnight closes the
@@ -269,15 +402,15 @@ final class Availability
     {
         $time = \Cms\Bookings\Schedule::time($typed);
         if ($time === null) {
-            return 'Give the time you will pick up.';
+            return Words::label('rent_time_missing');
         }
         $hours = self::hoursOn($day);
         if ($hours !== null) {
             $at     = substr($time, 0, 5);
             $closes = $hours['closes'] === '00:00' ? '24:00' : $hours['closes'];
             if (strcmp($at, $hours['opens']) < 0 || strcmp($at, $closes) > 0) {
-                return 'We are open from ' . self::timeName($hours['opens']) . ' to ' . self::timeName($hours['closes'])
-                    . ' on ' . self::dayName($day) . ': choose a time then.';
+                return Words::label('rent_time_closed', ['opens' => self::timeName($hours['opens']), 'closes' => self::timeName($hours['closes']),
+                    'day' => self::dayName($day)]);
             }
         }
 
@@ -319,6 +452,6 @@ final class Availability
     {
         $at = \DateTimeImmutable::createFromFormat('!Y-m-d', $day);
 
-        return $at === false ? $day : $at->format('l, F j');
+        return $at === false ? $day : Words::dayWords($at, false, true);
     }
 }

@@ -22,6 +22,18 @@ use RuntimeException;
  * orphan. A site file with the name of one of the CMS's is refused: the record
  * would say one of the two had run when only the other had.
  *
+ * ── AND EACH ACTIVE ADD-ON'S (`admin/addons/<name>/migrations/`) ───────────
+ * An add-on's tables are made by the same runner under the same lock, after
+ * the site's, each file recorded as `addon/<name>/<file>` so no add-on's file
+ * can be mistaken for the CMS's or another add-on's (`Addons\Addons`). Only
+ * the active add-ons' run; the records of one deactivated stay, as its tables
+ * do, and are no orphans. Deleting it removes them (`Addons::delete()`).
+ *
+ * AN ADD-ON'S FILE THAT STOPS stops that add-on, never the site or an update:
+ * its later files wait, the others run, and it is deactivated, with why, for
+ * Tools → Add-ons to say (`Addons::stop()`, `addonFailures()`). The CMS's own
+ * and the site's still stop everything, as they always have.
+ *
  * ── WHY IT TAKES A LOCK ─────────────────────────────────────────────────────
  * Two runners used to be able to apply the same file at once: the first
  * requests after a deploy, or an update's CLI run racing a visitor. The second
@@ -33,15 +45,20 @@ use RuntimeException;
  */
 final class Migrator
 {
+    /** @var array<string, string> the add-ons whose migration stopped in the last run(), and why */
+    private array $addonFailures = [];
+
     public function __construct(
         private readonly PDO $pdo,
         private readonly string $dir,
         private readonly ?string $siteDir = null,
+        /** @var array<string, string> each active add-on's migrations folder, by name */
+        private readonly array $addonDirs = [],
     ) {
         // This class executes every `.sql` file it finds, so the path decides
         // what runs against the database. Handed an empty string, the old
         // runner globbed `/*.sql` and executed a 2MB dump of an unrelated site.
-        foreach (array_filter([$dir, $siteDir], 'is_string') as $path) {
+        foreach ([...array_filter([$dir, $siteDir], 'is_string'), ...array_values($addonDirs)] as $path) {
             if (!is_dir($path)) {
                 throw new RuntimeException("Migration directory '{$path}' does not exist. Refusing to run.");
             }
@@ -52,11 +69,34 @@ final class Migrator
      * The CMS's migrations and, when it has one, the site's directory of them
      * (`admin/site/migrations/`). The site's goes in only if it exists.
      */
-    public static function forInstall(PDO $pdo, string $admin): self
+    public static function forInstall(PDO $pdo, string $admin, ?array $addonDirs = null): self
     {
         $site = rtrim($admin, '/') . '/site/migrations';
 
-        return new self($pdo, rtrim($admin, '/') . '/core/Database/migrations', is_dir($site) ? $site : null);
+        return new self($pdo, rtrim($admin, '/') . '/core/Database/migrations', is_dir($site) ? $site : null,
+            $addonDirs ?? self::activeAddons());
+    }
+
+    /**
+     * The active add-ons' migrations folders (`Addons::migrationDirs()`), or
+     * none when they cannot be read: on an install's first request there is
+     * no options table to say which are active.
+     *
+     * @return array<string, string>
+     */
+    public static function activeAddons(): array
+    {
+        try {
+            return \Cms\Addons\Addons::migrationDirs();
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /** How an add-on's migration ids begin: `addon/<name>/`. */
+    public static function addonPrefix(string $name): string
+    {
+        return 'addon/' . $name . '/';
     }
 
     /** @return array<string, string> id => absolute path, in the order they run: the CMS's, then the site's. */
@@ -72,6 +112,13 @@ final class Migrator
                     throw new RuntimeException("The site migration '{$id}' has the name of one of the CMS's own. Rename it.");
                 }
                 $byId[$id] = $path;
+            }
+        }
+        foreach ($this->addonDirs as $name => $dir) {
+            $files = glob(rtrim($dir, '/') . '/*.sql') ?: [];
+            sort($files, SORT_STRING);
+            foreach ($files as $path) {
+                $byId[self::addonPrefix((string) $name) . basename($path)] = $path;
             }
         }
 
@@ -90,10 +137,34 @@ final class Migrator
         return array_map('strval', $rows);
     }
 
-    /** @return list<string> Files not yet recorded, in the order they would run. */
+    /**
+     * Files not yet recorded, in the order they would run; none of an add-on
+     * whose migration stopped in this runner's last run().
+     *
+     * @return list<string>
+     */
     public function pending(): array
     {
-        return array_values(array_diff(array_keys($this->files()), array_keys($this->applied())));
+        $pending = array_values(array_diff(array_keys($this->files()), array_keys($this->applied())));
+
+        return array_values(array_filter($pending, fn (string $id): bool => !isset($this->addonFailures[(string) self::addonOf($id)])));
+    }
+
+    /**
+     * The add-ons whose migration stopped in the last run(), each deactivated:
+     * name => why.
+     *
+     * @return array<string, string>
+     */
+    public function addonFailures(): array
+    {
+        return $this->addonFailures;
+    }
+
+    /** The add-on a migration id is one of, or null for the CMS's and the site's. */
+    private static function addonOf(string $id): ?string
+    {
+        return preg_match('~^addon/([^/]+)/~', $id, $m) === 1 ? $m[1] : null;
     }
 
     /**
@@ -106,7 +177,22 @@ final class Migrator
      */
     public function orphans(): array
     {
-        return array_values(array_diff(array_keys($this->applied()), array_keys($this->files())));
+        // AN ADD-ON NOT ACTIVE keeps its records, as it keeps its tables.
+        $mine = array_map(static fn (string $name): string => self::addonPrefix($name), array_map('strval', array_keys($this->addonDirs)));
+        $recorded = array_filter(array_keys($this->applied()), static function (string $id) use ($mine): bool {
+            if (!str_starts_with($id, 'addon/')) {
+                return true;
+            }
+            foreach ($mine as $prefix) {
+                if (str_starts_with($id, $prefix)) {
+                    return true;
+                }
+            }
+
+            return false;
+        });
+
+        return array_values(array_diff($recorded, array_keys($this->files())));
     }
 
     /**
@@ -118,12 +204,29 @@ final class Migrator
      */
     public function upToDate(): bool
     {
-        $files = array_keys($this->files());
+        // The CMS's and the site's, counted apart from the add-ons' (whose ids
+        // all begin `addon/`, and sort after every plain file name).
+        $all    = array_keys($this->files());
+        $files  = array_values(array_filter($all, static fn (string $id): bool => !str_starts_with($id, 'addon/')));
+        $addons = array_values(array_diff($all, $files));
+        if ($all === []) {
+            return true;
+        }
+        if ($addons !== []) {
+            try {
+                $have = $this->pdo->query("SELECT id FROM migrations WHERE id LIKE 'addon/%'")->fetchAll(PDO::FETCH_COLUMN);
+            } catch (\Throwable) {
+                return false;
+            }
+            if (array_diff($addons, array_map('strval', $have)) !== []) {
+                return false;
+            }
+        }
         if ($files === []) {
             return true;
         }
         try {
-            $row = $this->pdo->query('SELECT COUNT(*) AS n, MAX(id) AS newest FROM migrations')->fetch(PDO::FETCH_ASSOC);
+            $row = $this->pdo->query("SELECT COUNT(*) AS n, MAX(id) AS newest FROM migrations WHERE id NOT LIKE 'addon/%'")->fetch(PDO::FETCH_ASSOC);
         } catch (\Throwable) {
             return false;
         }
@@ -168,7 +271,12 @@ final class Migrator
             // Read again now the lock is held: whoever held it before may have
             // applied some or all of what looked pending a moment ago.
             $ran = [];
+            $this->addonFailures = [];
             foreach ($this->pending() as $id) {
+                $addon = self::addonOf($id);
+                if ($addon !== null && isset($this->addonFailures[$addon])) {
+                    continue;
+                }
                 $sql = (string) file_get_contents($this->files()[$id]);
                 if (trim($sql) === '') {
                     continue;
@@ -176,8 +284,23 @@ final class Migrator
                 if ($before !== null) {
                     $before($id);
                 }
-                $this->apply($id, $sql);
+                try {
+                    $this->apply($id, $sql);
+                } catch (\Throwable $e) {
+                    if ($addon === null) {
+                        throw $e;
+                    }
+                    $this->addonFailures[$addon] = $e->getMessage();
+                    continue;
+                }
                 $ran[] = $id;
+            }
+            foreach ($this->addonFailures as $name => $why) {
+                try {
+                    \Cms\Addons\Addons::stop($name, $why);
+                } catch (\Throwable $e) {
+                    error_log('CMS add-ons: "' . $name . '": ' . $why . ' (and it could not be deactivated: ' . $e->getMessage() . ')');
+                }
             }
 
             return $ran;

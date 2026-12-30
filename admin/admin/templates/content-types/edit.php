@@ -419,7 +419,7 @@ $seedTicked = static function (string $archetype, string $fieldKey) use ($formDa
                                 <label class="label" for="f-copy-suffix">After a copy's title</label>
                                 <input class="input" type="text" id="f-copy-suffix" name="copy_suffix" maxlength="100"
                                        value="<?= h($copyNow['suffix']) ?>" autocomplete="off">
-                                <p class="form-help">Left blank, a copy keeps its title, and its address ends -2.</p>
+                                <p class="form-help">Left blank, a copy starts with its original's title.</p>
                             </div>
                             <div class="field">
                                 <label class="label" for="f-copy-status">A copy starts as</label>
@@ -427,13 +427,13 @@ $seedTicked = static function (string $archetype, string $fieldKey) use ($formDa
                                     <option value="private">Private</option>
                                     <option value="same"<?= $copyNow['status'] === 'same' ? ' selected' : '' ?>>Its original's status</option>
                                 </select>
-                                <p class="form-help">Private keeps a copy off the site until it is published.</p>
+                                <p class="form-help">Its Status can still be changed before it is created.</p>
                             </div>
                             <div class="field">
                                 <label class="label" for="f-copy-skip">Never copied</label>
                                 <input class="input input--mono" type="text" id="f-copy-skip" name="copy_skip" autocomplete="off" spellcheck="false"
                                        value="<?= h($copyNow['skip']) ?>">
-                                <p class="form-help">Fields a copy leaves empty, by key, with commas between; legacy_* is each that begins legacy_.</p>
+                                <p class="form-help">Fields a copy starts without, by key, with commas between; legacy_* is each that begins legacy_.</p>
                             </div>
                         </div>
                     </div>
@@ -486,6 +486,32 @@ $seedTicked = static function (string $archetype, string $fieldKey) use ($formDa
                                        min="0" max="100" step="1" inputmode="numeric"
                                        value="<?= h($val('first_page_extra', '0')) ?>">
                                 <p class="form-help">For a design that leads page 1 with a featured entry: this many more on page 1 of the archive, and page 2 carries on after them. Category pages are not affected.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <?php // POSTS BROUGHT IN FROM A FEED — migration 181,
+                          // `Content\FeedImport`: a publication's address or a
+                          // feed's own, and what a new post arrives as. Its
+                          // reads are said on the type's list, where Check now
+                          // is. Side by side on the grid, as every control in
+                          // this column shares the grid's two edges. ?>
+                    <div class="form-card__section" data-type-feed>
+                        <?= panel_title('Brought in from a feed', 'feed-in') ?>
+                        <div class="form-grid form-grid--2">
+                            <div class="field">
+                                <label class="label" for="f-feed-from">Bring in posts from</label>
+                                <input class="input" type="url" id="f-feed-from" name="feed_from" maxlength="2048"
+                                       value="<?= h($val('feed_from')) ?>" placeholder="https://name.substack.com"
+                                       <?= isset($errors['feed_from']) ? 'aria-invalid="true"' : '' ?>>
+                                <p class="form-help">A publication's address, such as a Substack's, or its RSS or Atom feed. Each new post becomes an entry linking to it, with its picture in the library. It is read every hour, and at once by Check now on the type's list.</p>
+                            </div>
+                            <div class="field">
+                                <label class="label" for="f-feed-status">New posts arrive as</label>
+                                <select class="select" id="f-feed-status" name="feed_status">
+                                    <option value="private">Private, for review</option>
+                                    <option value="published"<?= $val('feed_status', 'private') === 'published' ? ' selected' : '' ?>>Published</option>
+                                </select>
                             </div>
                         </div>
                     </div>
@@ -734,14 +760,17 @@ $seedTicked = static function (string $archetype, string $fieldKey) use ($formDa
                                        placeholder="{title}">
                                 <?php $_parentTokens = $val('parent_type') !== '' && \Cms\ContentType\Registry::get($val('parent_type')) !== null
                                     ? \Cms\ContentType\Patterns::tokens($val('parent_type')) : []; ?>
-                                <p class="form-help">
-                                    Left blank, by its title. Or by its own fields<?php if ($_parentTokens !== []): ?>,
-                                    <?php foreach ($_parentTokens as $_parentToken): ?><code><?= h($_parentToken) ?></code> <?php endforeach; ?>and
-                                    <code>{title}</code><?php endif; ?>: a date in a format after a colon, such as
-                                    <code>{event_start_date:D, M j}</code>.
-                                </p>
+                                <p class="form-help">Left blank, by its title. Or by its own fields, each in braces.</p>
                             </div>
                         </div>
+                        <?php if ($_parentTokens !== []): ?>
+                            <p class="form-help">
+                                Fields on <?= h((string) (\Cms\ContentType\Registry::get($val('parent_type'))['label'] ?? $val('parent_type'))) ?>:
+                                <?php foreach ($_parentTokens as $_parentToken): ?><code><?= h($_parentToken) ?></code> <?php endforeach; ?>
+                                and <code>{title}</code>. A date takes a format after a colon, such as
+                                <code>{<?= h(\Cms\ContentType\Patterns::dateField($val('parent_type')) ?? 'event_start_date') ?>:D, M j}</code>.
+                            </p>
+                        <?php endif; ?>
                     </div>
 
                     <?php

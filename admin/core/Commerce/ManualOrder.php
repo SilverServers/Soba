@@ -218,6 +218,7 @@ final class ManualOrder
         if (!$took['ok']) {
             return ['id' => null, 'errors' => [$took['short'] . ' ran out while the order was being taken.']];
         }
+        $orderLines = Stock::counted($orderLines, $took['taken']);
 
         $place    = $method === Shipping::PICKUP ? TaxRates::home() : ['country' => $country, 'region' => $region];
         $shipping = 0;

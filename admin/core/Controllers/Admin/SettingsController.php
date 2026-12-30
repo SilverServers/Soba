@@ -48,6 +48,8 @@ class SettingsController
              'text'  => 'Titles and descriptions in search results, and how pages look when shared.'],
             ['label' => 'Permalinks', 'icon' => 'permalinks', 'url' => ADMIN_URL . '/settings/permalinks',
              'text'  => 'The shape of your page and article web addresses.'],
+            ['label' => 'Fonts', 'icon' => 'fonts', 'url' => ADMIN_URL . '/settings/fonts',
+             'text'  => 'Fonts the public site loads from Adobe Fonts.'],
             ['label' => 'Email', 'icon' => 'email',      'url' => ADMIN_URL . '/settings/email',
              'text'  => 'Where mail from your site is sent from and how, and what each email says.'],
             ['label' => 'Users', 'icon' => 'users',      'url' => ADMIN_URL . '/users',
@@ -86,7 +88,6 @@ class SettingsController
         // BLANK KEEPS THE COPYRIGHT LINE: a site that has said nothing about
         // its footer should not suddenly have an empty one.
         'site_footer_text' => '',
-        'admin_email'  => '',
         // `<html lang>` on every public page (`Site\Language`).
         \Cms\Site\Language::OPTION => \Cms\Site\Language::DEFAULT,
         // A second language for pages and entries, at its own addresses ('' none).
@@ -114,7 +115,7 @@ class SettingsController
         \Cms\Forms\Captcha::PROVIDER_KEY => 'builtin',
         \Cms\Forms\Captcha::SITE_KEY     => '',
         \Cms\Forms\Captcha::SECRET_KEY   => '',
-        // The sign-in pages' question: the setting Security → Blocking →
+        // The sign-in pages' question: the setting Security → Protection →
         // CAPTCHA keeps, shown beside the forms' captcha (`Security\Challenge`).
         \Cms\Security\Challenge::MODE_KEY => 'failure',
     ];
@@ -147,11 +148,6 @@ class SettingsController
         // white-label default — the host stands in (Head::globalTokens()) —
         // and refusing it made General unsaveable on every fresh install.
         $siteName = trim($_POST['site_name'] ?? '');
-
-        $adminEmail = trim($_POST['admin_email'] ?? '');
-        if ($adminEmail !== '' && !filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
-            $errors[] = 'Please enter a valid email address.';
-        }
 
         $timezone = trim($_POST['timezone'] ?? 'America/Vancouver');
         if (!in_array($timezone, timezone_identifiers_list(), true)) {
@@ -188,7 +184,7 @@ class SettingsController
         // them (a second language is chosen); untouched otherwise.
         // THE SIGN-IN PAGES' QUESTION, beside the forms' captcha. Not posted,
         // it stays as it is; changed, it asks for the password given in the
-        // last ten minutes, as Security → Blocking does for the same setting.
+        // last ten minutes, as Security → Protection does for the same setting.
         $signIn        = (string) ($_POST[\Cms\Security\Challenge::MODE_KEY] ?? \Cms\Security\Challenge::mode());
         $signInRefused = false;
         if (!isset(\Cms\Security\Challenge::MODES[$signIn])) {
@@ -211,7 +207,6 @@ class SettingsController
                 'site_name'    => $siteName,
                 'site_tagline' => trim($_POST['site_tagline'] ?? ''),
                 'site_footer_text' => trim((string) ($_POST['site_footer_text'] ?? '')),
-                'admin_email'  => $adminEmail,
                 \Cms\Site\Language::OPTION => (string) ($_POST[\Cms\Site\Language::OPTION] ?? \Cms\Site\Language::DEFAULT),
                 \Cms\Site\Language::SECOND => $secondLanguage,
                 'timezone'     => $timezone,
@@ -245,7 +240,6 @@ class SettingsController
             'site_name'    => $siteName,
             'site_tagline' => trim($_POST['site_tagline'] ?? ''),
             'site_footer_text' => trim((string) ($_POST['site_footer_text'] ?? '')),
-            'admin_email'  => $adminEmail,
             // ONLY A LANGUAGE THE SELECT OFFERS. A hand-made POST's anything
             // else is English, never a `lang` the page could not stand behind.
             \Cms\Site\Language::OPTION => $ownLanguage,
@@ -402,8 +396,8 @@ class SettingsController
     }
 
     /**
-     * SETTINGS → WORDS: the theme's own words (`Site\Words`), the owner's for
-     * the site's language and for its second.
+     * SETTINGS → SITE TEXT: every phrase the site's public pages say
+     * (`Site\Words`), in its own language and in its second.
      */
     public function showWords(array $vars = []): void
     {
@@ -411,23 +405,38 @@ class SettingsController
         $this->renderWords(false);
     }
 
-    /** Keep the owner's words for each language the screen drew. */
+    /**
+     * Keep the phrases that were changed, and no other: `changes` is JSON, the
+     * language each is in ("own" or "second") => key => what was typed. The
+     * screen has more boxes than PHP takes from one form (`max_input_vars`),
+     * which leaves out the ones past it without a word.
+     */
     public function handleWords(array $vars = []): void
     {
         Auth::requireCan('words');
-        \Cms\Site\Words::save(false, is_array($_POST['own'] ?? null) ? $_POST['own'] : []);
+        $sent = $_POST['changes'] ?? null;
+        $sent = is_string($sent) ? ($sent === '' ? [] : json_decode($sent, true)) : null;
+        if (!is_array($sent)) {
+            http_response_code(422);
+            $this->renderWords(false, 'Nothing was saved: what was sent could not be read. Load the page again and retry.');
+
+            return;
+        }
+        \Cms\Site\Words::save(false, is_array($sent['own'] ?? null) ? $sent['own'] : []);
         if (\Cms\Site\Language::second() !== '') {
-            \Cms\Site\Words::save(true, is_array($_POST['second'] ?? null) ? $_POST['second'] : []);
+            \Cms\Site\Words::save(true, is_array($sent['second'] ?? null) ? $sent['second'] : []);
         }
         $this->renderWords(true);
     }
 
-    private function renderWords(bool $saved): void
+    private function renderWords(bool $saved, string $error = ''): void
     {
         $user        = Auth::user();
         $ownWords    = \Cms\Site\Words::owner(false);
         $secondWords = \Cms\Site\Words::owner(true);
-        $pageTitle   = 'Words';
+        $find        = is_string($_GET['find'] ?? null) ? mb_substr(trim($_GET['find']), 0, 100) : '';
+        $openParts   = is_string($_POST['open'] ?? null) ? explode(' ', $_POST['open']) : [];
+        $pageTitle   = 'Site text';
         $currentPage = 'settings-words';
 
         ob_start();
@@ -481,6 +490,48 @@ class SettingsController
     }
 
     // ----------------------------------------------------------------
+    // Fonts: an Adobe Fonts web project's ID (`Site\AdobeFonts`)
+    // ----------------------------------------------------------------
+
+    public function showFonts(array $vars = []): void
+    {
+        Auth::requireRole('admin');
+        $kit = \Cms\Site\AdobeFonts::kit();
+        $this->renderFonts($kit, $kit, false, []);
+    }
+
+    /**
+     * The ID, or its stylesheet's address, kept as the ID; empty removes it.
+     * Anything else is refused with what was typed, and the ID before kept.
+     */
+    public function handleFonts(array $vars = []): void
+    {
+        Auth::requireRole('admin');
+        $typed = is_scalar($_POST['adobe_fonts_kit'] ?? null) ? trim((string) $_POST['adobe_fonts_kit']) : '';
+        $kit   = $typed === '' ? '' : \Cms\Site\AdobeFonts::kitId($typed);
+        if ($kit === null) {
+            $this->renderFonts($typed, \Cms\Site\AdobeFonts::kit(), false,
+                ['A web project ID is the letters and digits Adobe Fonts gives the project, such as abc1def in use.typekit.net/abc1def.css.']);
+            return;
+        }
+        Option::set(\Cms\Site\AdobeFonts::KEY, $kit);
+        $this->renderFonts($kit, $kit, true, []);
+    }
+
+    /** @param list<string> $errors */
+    private function renderFonts(string $typed, string $kit, bool $saved, array $errors): void
+    {
+        $user        = Auth::user();
+        $pageTitle   = 'Fonts';
+        $currentPage = 'settings-fonts';
+
+        ob_start();
+        require ROOT_PATH . '/admin/templates/settings/fonts.php';
+        $pageContent = ob_get_clean();
+        require ROOT_PATH . '/admin/templates/layout.php';
+    }
+
+    // ----------------------------------------------------------------
     // Email (SMTP) Settings
     // ----------------------------------------------------------------
 
@@ -519,20 +570,6 @@ class SettingsController
         'commerce_country'         => 'CA',
         'commerce_payment_methods' => 'bacs',
         'commerce_admin_email'     => '',
-        // ── THE THREE WORDS A SHOP'S OWN VOICE OWNS ─────────────────────────
-        // Most of the shop's hard-coded strings are FURNITURE — a table's
-        // "Quantity" header, a form's "Country" label, the system saying it has
-        // no payment method enabled — and each of those is marked at its line
-        // with the reason. The answer to text the owner cannot reach is not a
-        // new store per string.
-        //
-        // These three are different, and they are the ones shops actually ask
-        // for: basket or cart or bag, "Add to basket" or "Buy now", and the
-        // sentence at the top of a receipt. Blank falls back to the templates'
-        // own words, so nothing moves until somebody types.
-        'commerce_word_basket'     => '',
-        'commerce_word_add'        => '',
-        'commerce_thanks'          => '',
         // WHOSE RECEIPT IT IS, AND WHAT THE CUSTOMER AGREES TO.
         'commerce_business_name'    => '',
         'commerce_business_address' => '',
@@ -595,6 +632,21 @@ class SettingsController
         $errors  = [];
 
         $this->renderCommerce($options, $saved, $errors, $user);
+    }
+
+    /**
+     * POST /admin/settings/commerce/stripe — Check again: Stripe asked at once
+     * whose account the key is (`Commerce\StripeStatus::account()`), and the
+     * screen drawn again with what it said. Nothing on the form is saved.
+     */
+    public function checkStripe(array $vars = []): void
+    {
+        Auth::requireRole('admin');
+        $account = \Cms\Commerce\StripeStatus::account(true);
+        $notice  = $account === null ? 'Stripe was not asked: ' . (\Cms\Commerce\Stripe::problem() ?? "config.php names no stripe") . '.'
+            : ($account['ok'] ? 'Stripe was asked again, and named the account.' : 'Stripe was asked again, and refused the key.');
+
+        $this->renderCommerce(Option::getMany($this->commerceKeys()), false, [], Auth::user(), null, null, $notice);
     }
 
     public function handleCommerce(array $vars = []): void
@@ -740,19 +792,6 @@ class SettingsController
             'commerce_ship_note'     => trim((string) ($_POST['commerce_ship_note'] ?? '')),
             'commerce_pickup'        => !empty($_POST['commerce_pickup']) ? '1' : '0',
             'commerce_pickup_where'  => trim((string) ($_POST['commerce_pickup_where'] ?? '')),
-            // ── THE WORDING, AND WHY BLANK IS STORED AS BLANK ───────────────
-            // `Commerce\Words` falls back to the built-in word when the option
-            // is empty, so clearing the box has to WRITE an empty string rather
-            // than skip the key — skipping it would leave the previous value in
-            // place and make the field impossible to undo.
-            //
-            // Adding them to `COMMERCE_KEYS` alone was not enough and the
-            // screen said "saved" anyway: that constant is the READ list, and
-            // this array is the WRITE list. Two lists, and the gap between them
-            // is a save that reports success and stores nothing.
-            'commerce_word_basket'   => trim((string) ($_POST['commerce_word_basket'] ?? '')),
-            'commerce_word_add'      => trim((string) ($_POST['commerce_word_add'] ?? '')),
-            'commerce_thanks'        => trim((string) ($_POST['commerce_thanks'] ?? '')),
             'commerce_business_name'    => trim((string) ($_POST['commerce_business_name'] ?? '')),
             'commerce_business_address' => trim((string) ($_POST['commerce_business_address'] ?? '')),
             'commerce_tax_numbers'      => (string) json_encode(Business::clean($taxNumbers)),
@@ -821,12 +860,8 @@ class SettingsController
             'commerce_pickup'      => !empty($_POST['commerce_pickup']) ? '1' : '0',
             'commerce_pickup_where' => trim((string) ($_POST['commerce_pickup_where'] ?? '')),
             'commerce_ship_note'   => trim((string) ($_POST['commerce_ship_note'] ?? '')),
-            // AND THE REST AS TYPED. The wording boxes came back blank and the
-            // ticked methods as stored, so a refusal about a delivery rate
-            // undid changes the owner had made further down the form.
-            'commerce_word_basket' => trim((string) ($_POST['commerce_word_basket'] ?? '')),
-            'commerce_word_add'    => trim((string) ($_POST['commerce_word_add'] ?? '')),
-            'commerce_thanks'      => trim((string) ($_POST['commerce_thanks'] ?? '')),
+            // AND THE REST AS TYPED: a refusal about a delivery rate undoes
+            // nothing changed further down the form.
             'commerce_business_name'    => trim((string) ($_POST['commerce_business_name'] ?? '')),
             'commerce_business_address' => trim((string) ($_POST['commerce_business_address'] ?? '')),
             'commerce_terms_page'       => (string) (int) ($_POST['commerce_terms_page'] ?? 0),
@@ -1099,6 +1134,9 @@ class SettingsController
     public function showEmail(array $vars = []): void
     {
         Auth::requireRole('admin');
+        // A password still kept as it was typed is encrypted, or taken out
+        // where config.php names the server, before the screen says so.
+        \Cms\Mail\Mailer::settle();
         $user     = Auth::user();
         $options  = Option::getMany(self::EMAIL_KEYS);
         $saved    = false;
@@ -1124,7 +1162,7 @@ class SettingsController
 
         $fromEmail = trim($_POST['smtp_from_email'] ?? '');
         if ($fromEmail !== '' && !filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {
-            $errors[] = 'From Email must be a valid email address.';
+            $errors[] = 'The From address must be an email address.';
         }
 
         $encryption = $_POST['smtp_encryption'] ?? 'tls';
@@ -1138,17 +1176,23 @@ class SettingsController
                 $errors[] = $name . ' must be an email address.';
             }
         }
-        // MAIL THROUGH BREVO, OR KEPT IN THE MAIL LOG (config.php): the
-        // sending server's fields are not drawn, so what is stored for them
-        // stays as it is.
-        $noServer = in_array(\Cms\Mail\Mailer::transport(), ['brevo', 'log'], true);
+        // WHERE MAIL GOES SAID IN config.php (Brevo, Microsoft 365, an SMTP
+        // server, the mail log): the sending server's fields are not drawn, so
+        // what is stored for them stays as it is.
+        $noServer = !\Cms\Mail\Mailer::serverIsTyped();
+        // A PASSWORD IS KEPT ENCRYPTED OR NOT AT ALL (`Mail\Smtp`).
+        $password = $noServer ? '' : (string) ($_POST['smtp_password'] ?? '');
+        if ($password !== '' && !\Cms\Security\Sealed::ready()) {
+            $errors[] = \Cms\Mail\Smtp::NO_SECRET;
+        }
 
         if (!empty($errors)) {
             $options = [
                 'smtp_host'       => trim($_POST['smtp_host'] ?? ''),
                 'smtp_port'       => trim($_POST['smtp_port'] ?? '587'),
                 'smtp_username'   => trim($_POST['smtp_username'] ?? ''),
-                'smtp_password'   => $_POST['smtp_password'] ?? '',
+                // The one saved, not the one typed: it is what is kept.
+                'smtp_password'   => (string) (Option::get(\Cms\Mail\Smtp::PASSWORD_KEY, '') ?? ''),
                 'smtp_encryption' => $encryption,
                 'smtp_from_email' => $fromEmail,
                 'smtp_from_name'  => trim($_POST['smtp_from_name'] ?? ''),
@@ -1166,9 +1210,6 @@ class SettingsController
             return;
         }
 
-        // Only update smtp_password if a new value was submitted (non-empty).
-        // An empty field means "keep existing password".
-        $passwordValue = $_POST['smtp_password'] ?? '';
         $saveOptions = ($noServer ? [] : [
             'smtp_host'       => trim($_POST['smtp_host'] ?? ''),
             'smtp_port'       => trim($_POST['smtp_port'] ?? '587'),
@@ -1180,8 +1221,9 @@ class SettingsController
             \Cms\Mail\Mailer::PAUSE_KEY => !empty($_POST['mail_paused']) ? '1' : '',
         ] + $test;
 
-        if ($passwordValue !== '' && !$noServer) {
-            $saveOptions['smtp_password'] = $passwordValue;
+        // An empty box means "keep the one saved".
+        if ($password !== '') {
+            $saveOptions[\Cms\Mail\Smtp::PASSWORD_KEY] = \Cms\Security\Sealed::seal($password);
         }
 
         Option::setMany($saveOptions);
@@ -1200,8 +1242,8 @@ class SettingsController
 
     /**
      * SEND A TEST EMAIL: one message to the address typed, through whatever
-     * this site sends with (`Mailer::transportName()`: Brevo, an SMTP server,
-     * or the server's own mail program), as the settings are saved. What came
+     * this site sends with (`Mailer::transportName()`: Brevo, Microsoft 365, an
+     * SMTP server, or the server's own mail program), as the settings are saved. What came
      * of it is shown on Settings → Email, once: sent, or the transport's own
      * reason it was not (`Mailer::lastError()`), never a key or a password.
      * Back to the screen by a redirect, so a reload does not send it again.

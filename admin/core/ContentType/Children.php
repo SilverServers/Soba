@@ -95,7 +95,7 @@ final class Children
     {
         $out = [];
         foreach (Registry::childTypesOf($parentKey) as $childKey => $definition) {
-            $columns = [['spec' => 'title', 'label' => 'Title']];
+            $columns = [['spec' => 'title', 'label' => Registry::ownTitleLabel((string) $childKey) ?? 'Title']];
             foreach (ContentTypeSchema::fields((string) $childKey) as $field) {
                 if (in_array((string) ($field['type'] ?? 'text'), self::ROW_TYPES, true) && (string) ($field['key'] ?? '') !== '') {
                     $columns[] = ['spec' => (string) $field['key'], 'label' => (string) ($field['label'] ?? $field['key'])];
@@ -131,7 +131,7 @@ final class Children
             }
             $seen[$column] = true;
             if ($column === 'title') {
-                $out[] = ['key' => 'title', 'type' => 'title', 'label' => 'Title'];
+                $out[] = ['key' => 'title', 'type' => 'title', 'label' => Registry::ownTitleLabel($childKey) ?? 'Title'];
                 continue;
             }
             $field = $fields[$column] ?? null;

@@ -40,13 +40,15 @@ use Cms\Security\LoginUrl;
  *   /files/…                private files
  *   /forms/…                form posts
  *   /assets/theme/…         a framed theme's files
- *   the sign-in page        wherever Security → Login protection has moved it
+ *   the sign-in page        wherever Security → Signing in has moved it
  *   a redirect's address    any address a rule in Tools → Redirects sends on,
  *                           as the front controller follows it
  *                           (`Redirects::followed()`), the site's own included:
  *                           the owner made the rule for that address
  *   /{type}, /{type}/…      every Content Type published at an address
  *   /{taxonomy}/…           every taxonomy published at an address
+ *   /{address}, /{address}/…  an active add-on's public pages, at the first
+ *                           segments its addon.php names (`Addons::addresses()`)
  *
  * Nothing else: the home page, Pages, search, the shop, sitemaps and
  * robots.txt are a site with its own router's to serve.
@@ -122,6 +124,11 @@ final class Front
             }
 
             self::boot();
+            // THE CUSTOMERS' TICKET PAGES (`Tickets\Portal`): every address on
+            // their own host name, or /ticket/ on a site that takes tickets.
+            if (\Cms\Tickets\Portal::claims($path)) {
+                return true;
+            }
             if (LoginUrl::enabled() && $path === LoginUrl::path()) {
                 return true;
             }
@@ -130,6 +137,15 @@ final class Front
             }
             if (self::isSiteAddress($path)) {
                 return false;
+            }
+            // AN ACTIVE ADD-ON'S PUBLIC PAGES: the front controller hands its
+            // addresses over (`Addons::dispatchPublic()`). After the site's own
+            // addresses, as a type's are: activating refuses one of those, and
+            // one the site lists later stays the site's.
+            foreach (array_keys(\Cms\Addons\Addons::addresses()) as $at) {
+                if ($path === '/' . $at || str_starts_with($path, '/' . $at . '/')) {
+                    return true;
+                }
             }
             // THE SECOND LANGUAGE'S (`Site\Language`): a type's or a
             // taxonomy's address under its prefix is the CMS's, as the same

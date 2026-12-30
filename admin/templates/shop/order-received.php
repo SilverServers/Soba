@@ -6,6 +6,7 @@ use Cms\Commerce\Countries;
 use Cms\Commerce\Money;
 use Cms\Commerce\Totals;
 use Cms\Models\Order;
+use Cms\Site\Words;
 
 /**
  * THE RECEIPT — what was ordered, and how to pay for it.
@@ -55,11 +56,11 @@ $address = static function (array $order, string $prefix) use ($currency): void 
 };
 ?>
 <div class="shop">
-    <h1 class="shop__title"><?= htmlspecialchars(\Cms\Commerce\Words::of('thanks')) ?></h1>
+    <h1 class="shop__title"><?= Words::say('order_thanks') ?></h1>
     <p class="shop__lede">
-        Your order <strong><?= htmlspecialchars(Order::number($order)) ?></strong> has been received.<?php /* audit-ok: half a sentence around the order number */ ?>
+        <?= Words::html('order_received', ['number' => '<strong>' . htmlspecialchars(Order::number($order)) . '</strong>']) ?>
         <?php if ((string) $order['email'] !== ''): ?>
-            A confirmation is on its way to <?= htmlspecialchars((string) $order['email']) ?>.<?php /* audit-ok: half a sentence around the customer's email address */ ?>
+            <?= Words::say('order_confirmation', ['email' => (string) $order['email']]) ?>
         <?php endif; ?>
     </p>
 
@@ -69,17 +70,17 @@ $address = static function (array $order, string $prefix) use ($currency): void 
               // confirming a payment made there, when it would be a second. ?>
         <?php $cardPaid = in_array((string) $order['status'], Order::PAID, true) || (string) $order['status'] === 'refunded'; ?>
         <section class="shop-panel shop-panel--instructions" data-card-payment="<?= $cardPaid ? 'paid' : ((string) $order['status'] === 'pending' ? 'unpaid' : 'closed') ?>">
-            <h2 class="shop-panel__title">Payment — <?= htmlspecialchars((string) $order['payment_method_title']) ?></h2><?php /* audit-ok: a label in front of the payment method's own name */ ?>
+            <h2 class="shop-panel__title"><?= Words::say('order_payment_by', ['method' => (string) $order['payment_method_title']]) ?></h2>
             <?php if ($cardPaid): ?>
-                <p class="shop-instructions">Paid by card. Thank you.</p><?php /* audit-ok: the system describing the order's own state */ ?>
+                <p class="shop-instructions"><?= Words::say('order_paid_card') ?></p>
             <?php elseif ((string) $order['status'] === 'pending'): ?>
                 <?php if (!empty($_GET['paid'])): ?>
-                    <p class="shop-instructions" data-card-confirming>Stripe is confirming your payment. This page shows it as paid once Stripe tells us, usually within a minute.</p><?php /* audit-ok: the system describing the order's own state */ ?>
+                    <p class="shop-instructions" data-card-confirming><?= Words::say('order_confirming') ?></p>
                 <?php else: ?>
-                    <p class="shop-instructions"><?= !empty($_GET['cancelled']) ? 'The card payment was not finished, so this order is not paid yet.' : 'This order is not paid yet.' ?></p><?php /* audit-ok: the system describing the order's own state */ ?>
-                    <form class="shop-add" method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('order/' . (string) $order['order_key'] . '/pay')) ?>"><?php /* audit-ok: a route on this site */ ?>
+                    <p class="shop-instructions"><?= Words::say(!empty($_GET['cancelled']) ? 'order_unfinished' : 'order_unpaid') ?></p>
+                    <form class="shop-add" method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('order/' . (string) $order['order_key'] . '/pay')) ?>">
                         <?= \Cms\Security\Csrf::field() ?>
-                        <button type="submit" class="shop-btn" data-card-pay>Pay by card</button><?php /* audit-ok: the button naming what it does */ ?>
+                        <button type="submit" class="shop-btn" data-card-pay><?= Words::say('order_pay_card') ?></button>
                     </form>
                 <?php endif; ?>
             <?php endif; ?>
@@ -87,7 +88,7 @@ $address = static function (array $order, string $prefix) use ($currency): void 
     <?php elseif (trim($instructions) !== ''): ?>
         <section class="shop-panel shop-panel--instructions">
             <h2 class="shop-panel__title">
-                How to pay — <?= htmlspecialchars((string) $order['payment_method_title']) ?><?php /* audit-ok: a label in front of the payment method's own name */ ?>
+                <?= Words::say('order_how_to_pay', ['method' => (string) $order['payment_method_title']]) ?>
             </h2>
             <?php // nl2br over an escaped string: the owner types these
                   // instructions in settings as plain text with line breaks,
@@ -98,13 +99,13 @@ $address = static function (array $order, string $prefix) use ($currency): void 
     <?php endif; ?>
 
     <section class="shop-panel">
-        <h2 class="shop-panel__title">Your order</h2><?php /* audit-ok: a section heading */ ?>
+        <h2 class="shop-panel__title"><?= Words::say('checkout_order') ?></h2>
         <table class="shop-table">
             <thead>
                 <tr>
-                    <th scope="col">Product</th><?php /* audit-ok: a column header */ ?>
-                    <th scope="col" class="shop-table__num">Quantity</th><?php /* audit-ok: a column header */ ?>
-                    <th scope="col" class="shop-table__num">Total</th><?php /* audit-ok: a column header */ ?>
+                    <th scope="col"><?= Words::say('col_product') ?></th>
+                    <th scope="col" class="shop-table__num"><?= Words::say('col_quantity') ?></th>
+                    <th scope="col" class="shop-table__num"><?= Words::say('col_total') ?></th>
                 </tr>
             </thead>
             <tbody>
@@ -150,7 +151,7 @@ $address = static function (array $order, string $prefix) use ($currency): void 
                 </div>
             <?php endforeach; ?>
             <div class="shop-totals__row shop-totals__row--grand">
-                <span>Total</span><?php /* audit-ok: the totals table's row label */ ?>
+                <span><?= Words::say('col_total') ?></span>
                 <strong><?= htmlspecialchars(Money::format((int) $order['total'], $currency)) ?></strong>
             </div>
         </div>
@@ -161,7 +162,7 @@ $address = static function (array $order, string $prefix) use ($currency): void 
     <?php $orderBookings = \Cms\Bookings\Booking::forOrder((int) $order['id']); ?>
     <?php if ($orderBookings !== []): ?>
         <section class="shop-panel" data-order-bookings>
-            <h2 class="shop-panel__title"><?= count($orderBookings) === 1 ? 'Your booking' : 'Your bookings' ?></h2><?php /* audit-ok: a section heading */ ?>
+            <h2 class="shop-panel__title"><?= Words::say(count($orderBookings) === 1 ? 'order_booking' : 'order_bookings') ?></h2>
             <ul class="shop-summary">
                 <?php foreach ($orderBookings as $ob): ?>
                     <li class="shop-summary__row" data-order-booking="<?= htmlspecialchars((string) $ob['status']) ?>">
@@ -169,7 +170,7 @@ $address = static function (array $order, string $prefix) use ($currency): void 
                             <a class="shop__link" href="<?= htmlspecialchars(\Cms\Bookings\Booking::pageUrl($ob)) ?>"><?= htmlspecialchars((string) $ob['title']) ?>, <?= htmlspecialchars(\Cms\Bookings\Book::when(['day' => (string) $ob['day'], 'starts_at' => (string) $ob['starts_at']])) ?></a>
                             <span class="u-text-muted">× <?= (int) $ob['party'] ?></span>
                         </span>
-                        <span class="shop-summary__num"><?= htmlspecialchars(\Cms\Bookings\Booking::STATUSES[(string) $ob['status']] ?? (string) $ob['status']) ?></span>
+                        <span class="shop-summary__num"><?= htmlspecialchars(\Cms\Bookings\Booking::statusLabel((string) $ob['status'])) ?></span>
                     </li>
                 <?php endforeach; ?>
             </ul>
@@ -181,7 +182,7 @@ $address = static function (array $order, string $prefix) use ($currency): void 
           // its own page, where the deposit is approved at pickup. ?>
     <?php foreach (($rentals ?? []) as $rental): ?>
         <section class="shop-panel" data-order-rental="<?= htmlspecialchars((string) $rental['status']) ?>">
-            <h2 class="shop-panel__title"><?= $rental['request'] ? 'Your reservation request' : 'Your rental' ?> #<?= (int) $rental['id'] ?> · <?= htmlspecialchars((string) $rental['status_words']) ?></h2><?php /* audit-ok: a section heading naming the rental and where it stands */ ?>
+            <h2 class="shop-panel__title"><?= Words::say($rental['request'] ? 'rental_request' : 'rental_yours') ?> #<?= (int) $rental['id'] ?> · <?= htmlspecialchars((string) $rental['status_words']) ?></h2>
             <ol class="rent-next" data-order-rental-next>
                 <?php foreach ($rental['next'] as $step): ?>
                     <li><?= htmlspecialchars((string) $step) ?></li>
@@ -196,22 +197,22 @@ $address = static function (array $order, string $prefix) use ($currency): void 
                 </dl>
             <?php endif; ?>
             <?php if ($rental['documents'] !== []): ?>
-                <p class="shop-field__label">Your signed copies</p><?php /* audit-ok: a label over the list it names */ ?>
+                <p class="shop-field__label"><?= Words::say('signed_copies') ?></p>
                 <ul class="rent-docs" data-order-rental-documents>
                     <?php foreach ($rental['documents'] as $signed): ?>
-                        <li><a class="shop__link" href="<?= htmlspecialchars((string) $signed['url']) ?>"><?= htmlspecialchars((string) $signed['title']) ?> (PDF)</a></li><?php /* audit-ok: a link naming the owner's own document */ ?>
+                        <li><a class="shop__link" href="<?= htmlspecialchars((string) $signed['url']) ?>"><?= htmlspecialchars((string) $signed['title']) ?> (PDF)</a></li>
                     <?php endforeach; ?>
                 </ul>
             <?php endif; ?>
-            <p><a class="shop__link" href="<?= htmlspecialchars((string) $rental['url']) ?>" data-order-rental-page>Your rental's page</a></p><?php /* audit-ok: a link naming the page it opens */ ?>
+            <p><a class="shop__link" href="<?= htmlspecialchars((string) $rental['url']) ?>" data-order-rental-page><?= Words::say('rental_page_link') ?></a></p>
         </section>
     <?php endforeach; ?>
 
     <section class="shop-panel">
-        <h2 class="shop-panel__title">Details</h2><?php /* audit-ok: a section heading */ ?>
+        <h2 class="shop-panel__title"><?= Words::say('order_details') ?></h2>
         <div class="shop-addresses">
             <div>
-                <h3 class="shop-address__title">Billing</h3><?php /* audit-ok: a section heading */ ?>
+                <h3 class="shop-address__title"><?= Words::say('order_billing') ?></h3>
                 <?php $address($order, 'billing'); ?>
                 <?php if ((string) $order['phone'] !== ''): ?>
                     <p class="u-text-muted u-text-sm"><?= htmlspecialchars((string) $order['phone']) ?></p>
@@ -221,12 +222,12 @@ $address = static function (array $order, string $prefix) use ($currency): void 
             <?php if ((string) ($order['shipping_method'] ?? '') === 'pickup'): ?>
                 <?php // COLLECTED: where and when, in the words the order kept. ?>
                 <div>
-                    <h3 class="shop-address__title">Collection</h3><?php /* audit-ok: a section heading */ ?>
+                    <h3 class="shop-address__title"><?= Words::say('order_collection') ?></h3>
                     <p><?= nl2br(htmlspecialchars($how)) ?></p>
                 </div>
             <?php elseif ((string) $order['shipping_line1'] !== ''): ?>
                 <div>
-                    <h3 class="shop-address__title">Delivery</h3><?php /* audit-ok: a section heading */ ?>
+                    <h3 class="shop-address__title"><?= Words::say('total_delivery') ?></h3>
                     <?php if ($how !== ''): ?><p class="u-text-muted u-text-sm"><?= htmlspecialchars($how) ?></p><?php endif; ?>
                     <?php $address($order, 'shipping'); ?>
                 </div>
@@ -235,15 +236,15 @@ $address = static function (array $order, string $prefix) use ($currency): void 
                       // or leaving a blank column that reads as missing data;
                       // and nothing for an order with nothing to deliver. ?>
                 <div>
-                    <h3 class="shop-address__title">Delivery</h3><?php /* audit-ok: a section heading */ ?>
+                    <h3 class="shop-address__title"><?= Words::say('total_delivery') ?></h3>
                     <?php if ($how !== ''): ?><p class="u-text-muted u-text-sm"><?= htmlspecialchars($how) ?></p><?php endif; ?>
-                    <p class="u-text-muted">Same as the billing address.</p><?php /* audit-ok: the system saying the two addresses matched, which it decided */ ?>
+                    <p class="u-text-muted"><?= Words::say('order_same_address') ?></p>
                 </div>
             <?php endif; ?>
         </div>
 
         <?php if (trim((string) ($order['customer_note'] ?? '')) !== ''): ?>
-            <h3 class="shop-address__title">Your notes</h3><?php /* audit-ok: a section heading */ ?>
+            <h3 class="shop-address__title"><?= Words::say('order_your_notes') ?></h3>
             <p><?= nl2br(htmlspecialchars((string) $order['customer_note'])) ?></p>
         <?php endif; ?>
     </section>
@@ -255,5 +256,5 @@ $address = static function (array $order, string $prefix) use ($currency): void 
         <p class="shop-business u-text-muted u-text-sm" data-business><?= implode('<br>', array_map('htmlspecialchars', $business)) ?></p>
     <?php endif; ?>
 
-    <p><a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/') ?>">Continue shopping</a></p>
+    <p><a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/') ?>"><?= Words::say('shop_continue') ?></a></p>
 </div>

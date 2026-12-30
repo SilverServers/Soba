@@ -272,12 +272,14 @@ class Page
     /**
      * Restore a page from the trash (sets status = 'private').
      */
-    public static function restore(int $id): void
+    public static function restore(int $id): bool
     {
         $pdo  = Database::getInstance();
-        $stmt = $pdo->prepare("UPDATE pages SET status = 'private' WHERE id = :id");
+        $stmt = $pdo->prepare("UPDATE pages SET status = 'private' WHERE id = :id AND status = 'trash'");
         $stmt->execute([':id' => $id]);
         self::forgetPlaces();
+
+        return $stmt->rowCount() > 0;
     }
 
     /**
@@ -302,7 +304,7 @@ class Page
 
     /**
      * Find a live page by slug for the public frontend.
-     * Returns pages with status published, password, or private.
+     * Returns pages with status published, unlisted, password, members or private.
      *
      * Its `author_name` is the PUBLIC byline (`User::bylineSql()`), as on every
      * public query in `Post`: this row is what the page's JSON-LD and the theme
@@ -321,7 +323,7 @@ class Page
             "SELECT p.*, " . \Cms\Models\User::bylineSql('u') . " AS author_name
              FROM pages p
              JOIN users u ON u.id = p.author_id
-             WHERE p.slug = :slug AND p.status IN ('published', 'password', 'members', 'private')
+             WHERE p.slug = :slug AND p.status IN ('published', 'unlisted', 'password', 'members', 'private')
                AND " . \Cms\Models\Post::inLanguage('p', $lang) . "
              LIMIT 1"
         );
@@ -385,8 +387,8 @@ class Page
         // under its parent assumes the parent is in that menu at all.
         //
         // IN THE SITE'S OWN LANGUAGE ONLY: a page in the second language is
-        // never put in a menu on its own.
-        if (empty($data['parent_id']) && $lang === '') {
+        // never put in a menu on its own. Nor is an Unlisted one.
+        if (empty($data['parent_id']) && $lang === '' && ($data['status'] ?? '') !== Post::UNLISTED) {
             MenuItem::autoAddPage($id, (string) $data['title']);
         }
 
@@ -459,6 +461,34 @@ class Page
             . ' AND ' . \Cms\Models\Post::inLanguage($alias, $lang);
     }
 
+    /**
+     * A PAGE ANYONE CAN READ AT ITS ADDRESS, as SQL: `live()`, or Unlisted on
+     * the same unpublish date and in the same language. For a page looked up
+     * by its address or chosen by a setting, never for a list, which asks
+     * `live()`. Of a row in hand, `Post::reachable()`.
+     */
+    public static function reachableSql(string $alias = '', ?string $lang = null): string
+    {
+        $a = $alias !== '' ? $alias . '.' : '';
+        return "{$a}status IN ('published', '" . Post::UNLISTED . "') AND " . Post::notEnded($alias)
+            . ' AND ' . Post::inLanguage($alias, $lang);
+    }
+
+    /**
+     * Is the front page's own Page Unlisted, in `$lang` (null: the language
+     * being drawn)? The front page then asks search engines to leave it out,
+     * and the sitemap does.
+     */
+    public static function frontUnlisted(?string $lang = null): bool
+    {
+        $stmt = Database::getInstance()->prepare(
+            "SELECT 1 FROM pages WHERE slug = :slug AND status = '" . Post::UNLISTED . "' AND " . self::reachableSql('', $lang) . ' LIMIT 1'
+        );
+        $stmt->execute([':slug' => \Cms\Helpers\Url::FRONT_PAGE]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
     /** An unpublish date as stored: a UTC date and time, or null for none. */
     private static function unpublishAt(mixed $value): ?string
     {
@@ -520,31 +550,6 @@ class Page
             $suffix++;
         }
 
-        return $candidate;
-    }
-
-    /**
-     * A copy's title: the page's own with "(copy)" after it, within the
-     * column's 500 characters.
-     */
-    public static function copyTitle(string $title): string
-    {
-        return mb_substr($title, 0, 493) . ' (copy)';
-    }
-
-    /**
-     * A copy's address: the page's own with `-copy` after it, or `-copy-2`,
-     * `-copy-3`… when that is taken in `$lang` (the page's own language) or
-     * one of the site's own addresses.
-     */
-    public static function copySlug(string $slug, string $lang = ''): string
-    {
-        $base      = mb_substr($slug, 0, 480) . '-copy';
-        $candidate = $base;
-        for ($n = 2; self::slugExists($candidate, null, $lang)
-                || in_array($candidate, \Cms\Helpers\Slug::reservedFirstSegments(), true); $n++) {
-            $candidate = $base . '-' . $n;
-        }
         return $candidate;
     }
 

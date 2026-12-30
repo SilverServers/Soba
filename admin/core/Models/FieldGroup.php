@@ -448,6 +448,11 @@ class FieldGroup
             if (isset($field['decimals']))            $settings['decimals']            = (int)    $field['decimals'];
             if (isset($field['prefix']))              $settings['prefix']              = (string) $field['prefix'];
             if (isset($field['suffix']))              $settings['suffix']              = (string) $field['suffix'];
+            // What a new entry's field starts with: text, a number or, for a
+            // tick box, true. FieldRenderer::starting() reads it.
+            if (isset($field['default']) && is_scalar($field['default'])) {
+                $settings['default'] = $field['default'];
+            }
 
             // ── THE FOUR EVERY TYPE HAS ─────────────────────────────────────
             // Presentation, Validation and Conditional Logic are per-field on

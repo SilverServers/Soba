@@ -26,8 +26,8 @@ use Cms\Auth\Auth;
  * A panel's body is HTML: what its callable returns, or what its template
  * prints. It is the site's own code and is printed as it is, so escaping what
  * it prints from the database is its job, as a theme template's is. The
- * panels are drawn first, above the CMS's own (unread form entries, next
- * steps, each type's count, recently edited), in the order declared; with
+ * panels are drawn first, above the CMS's own (unread form entries and
+ * tickets, next steps, each type's count, recently edited), in the order declared; with
  * `instead()`, in their place, for anyone who sees at least one, so an
  * account the site gives no panel still has the CMS's.
  *
@@ -69,6 +69,7 @@ final class DashboardPanels
     public const OWN = [
         'next-steps'       => 'Next steps',
         'form-entries'     => 'Unread form entries',
+        'tickets'          => 'Unread tickets',
         'sales-this-month' => 'Sales this month',
         'counts'           => 'The counts',
         'rentals-today'    => 'Rentals today',

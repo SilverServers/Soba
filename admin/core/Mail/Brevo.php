@@ -93,8 +93,9 @@ final class Brevo
      * @param array{email: string, name?: string}       $sender
      * @param list<array{email: string, name?: string}> $to
      * @param array{email: string, name?: string}|null  $replyTo
+     * @param array<string, string>                     $headers the message's own X- headers
      */
-    public function send(array $sender, array $to, ?array $replyTo, string $subject, string $text, ?string $html = null, array $files = []): bool
+    public function send(array $sender, array $to, ?array $replyTo, string $subject, string $text, ?string $html = null, array $files = [], array $headers = []): bool
     {
         $this->error = '';
         if ($this->key === '') {
@@ -117,6 +118,9 @@ final class Brevo
         // base64 and its name, as Brevo takes them.
         foreach ($files as $file) {
             $payload['attachment'][] = ['content' => base64_encode((string) $file['bytes']), 'name' => (string) $file['name']];
+        }
+        if ($headers !== []) {
+            $payload['headers'] = $headers;
         }
         // A BYTE THAT IS NOT UTF-8 BECOMES U+FFFD. Without the flag the whole
         // message encodes to false; with one that drops it, the body can be

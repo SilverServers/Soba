@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Controllers\Admin;
 
 use Cms\Auth\Auth;
+use Cms\Forms\Access;
 use Cms\Forms\Embed;
 use Cms\Forms\FieldTypes;
 use Cms\Forms\Logic;
@@ -17,8 +18,16 @@ use Cms\Models\Form;
 use Cms\Models\FormSubmission;
 use Cms\Models\Media;
 use Cms\Models\Option;
+use Cms\Site\Words;
 use Cms\Ui\FieldWidth;
 
+/**
+ * FORMS AND WHAT THEY BRING IN. Each action is one of two doors, chosen for the
+ * site on Security → People and access (`Forms\Access`): `requireReads()` on
+ * everything that shows or moves a submission, `requireChanges()` on everything
+ * that adds, edits, copies or deletes a form. Spam's two settings are an
+ * administrator's.
+ */
 class FormController
 {
     // ----------------------------------------------------------------
@@ -27,9 +36,10 @@ class FormController
 
     public function index(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $forms       = Form::all();
+        $mayChange   = Access::changes();
         $placesList  = Places::declared() ? Places::all('form') : null;   // where each form is shown (change 34)
         $pageTitle   = 'Forms';
         $currentPage = 'forms';
@@ -41,10 +51,21 @@ class FormController
     // Create form
     // ----------------------------------------------------------------
 
+    /**
+     * A new form's screen, empty; or, `?copy=` and a form's number, that
+     * form's fields and settings in it (`Content\Copy`), nothing saved until
+     * Create form.
+     */
     public function showCreate(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireChanges();
 
+        $copied = self::copiedFrom($_GET['copy'] ?? null);
+        if (isset($_GET['copy']) && $copied === null) {
+            http_response_code(404);
+            require ROOT_PATH . '/admin/templates/404.php';
+            return;
+        }
         $form     = null;
         $formData = [];
         $errors   = [];
@@ -57,7 +78,7 @@ class FormController
 
     public function handleCreate(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireChanges();
 
         $title  = trim($_POST['title'] ?? '');
         $errors = [];
@@ -68,10 +89,12 @@ class FormController
         self::postedEvent($errors);
         self::postedTest($errors);
         self::postedPage($errors);
+        \Cms\Forms\Quiz::fromPost($_POST, $errors);
         $placeKey = self::postedPlace($errors, null);
 
         if (!empty($errors)) {
             $form     = null;
+            $copied   = self::copiedFrom($_POST['copy_of'] ?? null);
             $formData = $_POST;
             [$placesList, $holders] = self::placesForForm();
             $pageTitle   = 'Create Form';
@@ -91,13 +114,24 @@ class FormController
         exit;
     }
 
+    /**
+     * The form a new one is started from, by the number its address or the
+     * screen names, or null when there is none by it.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function copiedFrom(mixed $id): ?array
+    {
+        return is_scalar($id) && (int) $id > 0 ? Form::find((int) $id) : null;
+    }
+
     // ----------------------------------------------------------------
     // Edit form
     // ----------------------------------------------------------------
 
     public function showEdit(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireChanges();
 
         $form = Form::find((int) ($vars['id'] ?? 0));
         if (!$form) {
@@ -119,7 +153,7 @@ class FormController
 
     public function handleUpdate(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireChanges();
 
         $formId = (int) ($vars['id'] ?? 0);
         $form   = Form::find($formId);
@@ -137,6 +171,7 @@ class FormController
         self::postedEvent($errors);
         self::postedTest($errors);
         self::postedPage($errors);
+        \Cms\Forms\Quiz::fromPost($_POST, $errors);
         $placeKey = self::postedPlace($errors, $form['place_key'] ?? null);
 
         if (!empty($errors)) {
@@ -166,42 +201,12 @@ class FormController
     }
 
     // ----------------------------------------------------------------
-    // Copy form
-    // ----------------------------------------------------------------
-
-    /**
-     * A COPY TO START THE NEXT FORM FROM: every field, condition and setting,
-     * as a form of its own, opened for editing. Not its submissions, and not
-     * its place on the site: a place shows one form, and the copy takes it
-     * only when somebody chooses that on its screen.
-     */
-    public function handleCopy(array $vars = []): void
-    {
-        Auth::requireAuth();
-
-        $form = Form::find((int) ($vars['id'] ?? 0));
-        if (!$form) {
-            header('Location: ' . ADMIN_URL . '/forms');
-            exit;
-        }
-
-        $copyId = Form::create(
-            mb_substr((string) $form['title'], 0, 193) . ' (copy)',
-            is_array($form['fields']) ? $form['fields'] : [],
-            is_array($form['settings']) ? $form['settings'] : []
-        );
-
-        header('Location: ' . ADMIN_URL . '/forms/' . $copyId . '/edit', true, 303);
-        exit;
-    }
-
-    // ----------------------------------------------------------------
     // Delete form
     // ----------------------------------------------------------------
 
     public function handleDelete(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireChanges();
 
         $formId = (int) ($vars['id'] ?? 0);
         $form   = Form::find($formId);
@@ -219,7 +224,7 @@ class FormController
 
     public function submissions(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $formId = (int) ($vars['id'] ?? 0);
         $form   = Form::find($formId);
@@ -228,7 +233,7 @@ class FormController
             exit;
         }
 
-        $list        = self::listPage(FormSubmission::RECEIVED, $formId, 'forms/' . $formId . '/submissions');
+        $list        = self::listPage(FormSubmission::RECEIVED, $formId, 'forms/' . $formId . '/submissions', $form);
         $pageTitle   = 'Submissions: ' . $form['title'];
         $currentPage = 'forms-entries';
 
@@ -243,7 +248,7 @@ class FormController
      */
     public function allSubmissions(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $list        = self::listPage(FormSubmission::RECEIVED, null, 'forms/submissions');
         $pageTitle   = 'All submissions';
@@ -260,7 +265,7 @@ class FormController
      */
     public function spam(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $spamDays = self::spamDays();
         FormSubmission::purgeSpam($spamDays);
@@ -287,10 +292,16 @@ class FormController
      * can show tests alone or leave them out. `hasTests` says whether this
      * list holds any, so the choice is offered only where it does something.
      *
+     * A QUIZ'S RESULT (`?result=`, a quiz's own list): '=' and a result's
+     * title as taken, or '0' for those shown none (`resultAsked()`), with each
+     * result's count for the choice (`FormSubmission::quizResults()`).
+     *
      * @return array<string, mixed>
      */
-    private static function listPage(string $status, ?int $formId, string $path): array
+    private static function listPage(string $status, ?int $formId, string $path, ?array $form = null): array
     {
+        $quiz   = $form !== null && $status === FormSubmission::RECEIVED ? \Cms\Forms\Quiz::kind($form) : '';
+        $result = $quiz !== '' ? self::resultAsked() : null;
         $test = $status === FormSubmission::SPAM ? null : match ((string) ($_GET['test'] ?? '')) {
             'only'  => true,
             'none'  => false,
@@ -304,14 +315,14 @@ class FormController
         $_SESSION['submissions_per_page'] = $perPage;
 
         $page  = ctype_digit((string) ($_GET['page'] ?? '')) ? max(1, (int) $_GET['page']) : 1;
-        $found = FormSubmission::page($status, $formId, $page, $perPage, $test);
+        $found = FormSubmission::page($status, $formId, $page, $perPage, $test, $result);
         $pages = max(1, (int) ceil($found['total'] / $perPage));
         // PAST THE LAST PAGE — rows left since the link was drawn (a bulk
         // delete on the last page, an Empty spam in another tab): the last
         // page, rather than an empty list that says there is nothing here.
         if ($page > $pages) {
             $page  = $pages;
-            $found = FormSubmission::page($status, $formId, $page, $perPage, $test);
+            $found = FormSubmission::page($status, $formId, $page, $perPage, $test, $result);
         }
 
         $report = $_SESSION['submissions_bulk_report'] ?? null;
@@ -332,7 +343,24 @@ class FormController
             'report'  => $report,
             'test'    => $test,
             'hasTests' => $status === FormSubmission::RECEIVED && FormSubmission::hasTests($formId),
+            'quiz'     => $quiz,
+            'result'   => $result,
+            'quizResults' => $quiz !== '' && $formId !== null ? FormSubmission::quizResults($formId) : [],
         ];
+    }
+
+    /**
+     * The quiz result a list or its export asks for: a title as taken
+     * (`?result==Title`), '' for those shown none (`?result=0`), or null for
+     * every one.
+     */
+    private static function resultAsked(): ?string
+    {
+        $asked = is_string($_GET['result'] ?? null) ? (string) $_GET['result'] : '';
+        if ($asked === '0') {
+            return '';
+        }
+        return str_starts_with($asked, '=') && strlen($asked) > 1 ? mb_substr(substr($asked, 1), 0, 200) : null;
     }
 
     // ----------------------------------------------------------------
@@ -342,7 +370,7 @@ class FormController
     /** One form's received submissions, newest first, under the form's own labels. */
     public function exportCsv(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $formId = (int) ($vars['id'] ?? 0);
         $form   = Form::find($formId);
@@ -353,13 +381,13 @@ class FormController
 
         $name = Slug::clean((string) $form['title']);
         self::sendCsv(($name !== '' ? $name : 'form') . '-submissions-' . Dates::format(time(), 'Y-m-d') . '.csv',
-            [$formId => $form], $formId);
+            [$formId => $form], $formId, \Cms\Forms\Quiz::kind($form) !== '' ? self::resultAsked() : null);
     }
 
     /** Every form's received submissions in one file, newest first, each with its form. */
     public function exportAllCsv(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $forms = [];
         foreach (Form::all() as $f) {
@@ -393,10 +421,17 @@ class FormController
      * gets a leading apostrophe. An upload is its file's address, as the
      * submission screen makes it a link, never the bare attachment number.
      *
+     * A QUIZ (`Forms\Quiz`) adds Score, by points, and Result after the
+     * answers: each as kept with the submission. One quiz's file holds the
+     * result its list was showing (`$result`, as `resultAsked()` reads it).
+     *
      * @param array<int, array<string, mixed>> $forms id => form
      */
-    private static function sendCsv(string $filename, array $forms, ?int $formId): never
+    private static function sendCsv(string $filename, array $forms, ?int $formId, ?string $result = null): never
     {
+        $kinds     = array_values(array_filter(array_map(static fn (array $f): string => \Cms\Forms\Quiz::kind($f), $forms)));
+        $hasScore  = in_array('points', $kinds, true);
+        $hasResult = $kinds !== [];
         $columns = [];
         $uploads = [];
         foreach ($forms as $form) {
@@ -433,8 +468,9 @@ class FormController
         $tests = FormSubmission::hasTests($formId);
 
         fwrite($out, "\xEF\xBB\xBF");
-        $line(array_merge(['Submitted'], $formId === null ? ['Form'] : [], array_values($columns), ['Page', 'From', 'Email sent'], $tests ? ['Test'] : []));
-        FormSubmission::eachReceived($formId, static function (array $s) use ($line, $columns, $uploads, $forms, $formId, $tests): void {
+        $line(array_merge(['Submitted'], $formId === null ? ['Form'] : [], array_values($columns),
+            $hasScore ? ['Score'] : [], $hasResult ? ['Result'] : [], ['Page', 'From', 'Email sent'], $tests ? ['Test'] : []));
+        FormSubmission::eachReceived($formId, static function (array $s) use ($line, $columns, $uploads, $forms, $formId, $tests, $hasScore, $hasResult): void {
             $row = [Dates::format((string) $s['submitted_at'], 'Y-m-d H:i')];
             if ($formId === null) {
                 $row[] = (string) ($forms[(int) $s['form_id']]['title'] ?? '');
@@ -448,6 +484,12 @@ class FormController
                     ? implode(', ', array_map(static fn ($x): string => is_scalar($x) ? (string) $x : (string) json_encode($x), $v))
                     : (string) $v;
             }
+            if ($hasScore) {
+                $row[] = $s['quiz_score'] !== null ? (string) (int) $s['quiz_score'] : '';
+            }
+            if ($hasResult) {
+                $row[] = (string) ($s['quiz_result'] ?? '');
+            }
             $sent  = $s['notified'];
             $row[] = (string) ($s['source_page'] ?? '');
             $row[] = (string) ($s['ip_address'] ?? '');
@@ -456,7 +498,7 @@ class FormController
                 $row[] = (int) ($s['is_test'] ?? 0) === 1 ? 'Yes' : '';
             }
             $line($row);
-        });
+        }, 500, $result);
         fclose($out);
         exit;
     }
@@ -473,7 +515,7 @@ class FormController
      */
     public function handleBulk(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $status = ($_POST['status'] ?? '') === FormSubmission::SPAM ? FormSubmission::SPAM : FormSubmission::RECEIVED;
         $formId = ctype_digit((string) ($_POST['form'] ?? '')) && (int) $_POST['form'] > 0 ? (int) $_POST['form'] : null;
@@ -507,7 +549,7 @@ class FormController
      */
     public function handleEmptySpam(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $result = FormSubmission::emptySpam(null);
         $_SESSION['submissions_bulk_report'] = [
@@ -539,7 +581,7 @@ class FormController
     /** One received submission a person says is spam. Back to the list it left. */
     public function handleMarkSpam(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $submissionId = (int) ($vars['sid'] ?? 0);
         $submission   = FormSubmission::find($submissionId);
@@ -554,7 +596,7 @@ class FormController
     /** A turned-away submission that was a real one: received again. */
     public function handleNotSpam(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $submissionId = (int) ($vars['sid'] ?? 0);
         FormSubmission::markNotSpam($submissionId);
@@ -570,7 +612,7 @@ class FormController
      */
     public function handleResend(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $submissionId = (int) ($vars['sid'] ?? 0);
         $submission   = FormSubmission::find($submissionId);
@@ -682,7 +724,7 @@ class FormController
 
     public function showSubmission(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $submissionId = (int) ($vars['sid'] ?? 0);
         $submission   = FormSubmission::find($submissionId);
@@ -725,7 +767,7 @@ class FormController
 
     public function handleMarkAllRead(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $formId = (int) ($vars['id'] ?? 0);
         FormSubmission::markAllRead($formId);
@@ -740,7 +782,7 @@ class FormController
 
     public function handleDeleteSubmission(array $vars = []): void
     {
-        Auth::requireAuth();
+        Access::requireReads();
 
         $submissionId = (int) ($vars['sid'] ?? 0);
         $submission   = FormSubmission::find($submissionId);
@@ -919,6 +961,11 @@ class FormController
                 $out['logic'] = $logic;
             }
 
+            // A QUIZ'S POINTS AND OUTCOMES, for this field's own choices
+            // (`Forms\Quiz::fieldMaps()`), kept whether or not the form is a
+            // quiz now, so changing its kind and back loses nothing.
+            $out += \Cms\Forms\Quiz::fieldMaps($field, $type);
+
             $fields[] = $out;
         }
         return $fields;
@@ -929,7 +976,11 @@ class FormController
      */
     private function parseSettings(array $post): array
     {
-        return [
+        // A QUIZ (`Forms\Quiz`): its kind and its results, checked before
+        // the save by `fromPost()` with the screen's other checks.
+        $checked = [];
+
+        return \Cms\Forms\Quiz::fromPost($post, $checked) + [
             'recipients'     => trim($post['recipients'] ?? ''),
             'subject'        => trim($post['subject'] ?? ''),
             'reply_to'       => trim($post['reply_to'] ?? ''),
@@ -937,8 +988,8 @@ class FormController
             // message is the switch, blank sends none.
             'confirm_subject' => mb_substr(trim((string) ($post['confirm_subject'] ?? '')), 0, 200),
             'confirm_message' => mb_substr(trim(str_replace(["\r\n", "\r"], "\n", (string) ($post['confirm_message'] ?? ''))), 0, 5000),
-            'success_message' => trim($post['success_message'] ?? 'Thank you! Your submission has been received.'),
-            'submit_label'   => trim($post['submit_label'] ?? 'Submit'),
+            'success_message' => trim($post['success_message'] ?? Words::word('form_thanks', false)),
+            'submit_label'   => trim($post['submit_label'] ?? Words::word('form_submit', false)),
             // Where a browser without JavaScript goes after sending (change
             // 35); blank: back to the page it came from, marked sent.
             'redirect'       => trim((string) ($post['redirect'] ?? '')),
@@ -961,6 +1012,9 @@ class FormController
             // 'thanks': a post the rules turn away is answered as one sent
             // (`Forms\Guard::answersSent()`); blank: its sender is told.
             'spam_answer'    => ($post['spam_answer'] ?? '') === 'thanks' ? 'thanks' : '',
+            // '1': its submissions open support tickets, in Tickets' own pool
+            // (`Tickets\Tickets`), instead of landing in the inbox.
+            'tickets'        => ($post['tickets'] ?? '') === '1' ? '1' : '',
             // HOW IT IS DRAWN ON A PAGE (`Helpers\Shortcode`, form.js): its
             // element's id (`Form::elementId()`) and classes, its button's
             // classes, its fields' ids, where its messages show, whether it

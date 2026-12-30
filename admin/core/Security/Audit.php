@@ -7,6 +7,7 @@ namespace Cms\Security;
 use Cms\Auth\Auth;
 use Cms\Database\Writes;
 use Cms\Ui\AdminMenu;
+use Cms\Ui\SecurityScreens;
 
 /**
  * WHO CHANGED WHAT — a trail of the changes made in the admin.
@@ -25,11 +26,12 @@ use Cms\Ui\AdminMenu;
  * nothing to mask because nothing is taken.
  *
  * ── "WHICH SCREEN" IS THE SIDEBAR'S OWN NAME ────────────────────────────────
- * Forms post to an action (`/admin/security/notifications`) but are filled in
- * on a screen (`/admin/security/activity?tab=notifications`). The screen is
+ * Forms post to an action (`/admin/security/activity/alerts`) but are filled in
+ * on a screen (`/admin/security/activity?tab=alerts`). The screen is
  * the form's Referer when it is this site's — the admin sends Referrer-Policy:
  * same-origin, so it always is — named as the sidebar names it ("Security ›
- * Activity log"), with its tab. Otherwise the action is named.
+ * Activity and alerts"), with its tab or its section. Otherwise the action is
+ * named.
  *
  * The name is the row the sidebar LIGHTS on that page, asked of the sidebar,
  * not worked out again here. A copy of its matching (the longest row address
@@ -151,6 +153,12 @@ final class Audit
             $group !== '' => $group,
             default       => $from,
         };
+        // A SECTION OF A SCREEN posts to an address of its own, so the change
+        // names it: "Security › Protection › CAPTCHA".
+        $at   = SecurityScreens::at($path);
+        if ($at !== null && $row !== null && str_ends_with($row['href'], '/security/' . $at[0])) {
+            return $name . ' › ' . SecurityScreens::title($at[1]);
+        }
         $tab  = is_string($query['tab'] ?? null) ? preg_replace('/[^a-z0-9-]/', '', strtolower($query['tab'])) : '';
 
         return $tab !== '' ? $name . ' (' . $tab . ')' : $name;

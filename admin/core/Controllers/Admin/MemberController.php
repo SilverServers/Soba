@@ -13,6 +13,7 @@ use Cms\Members\Links;
 use Cms\Members\Member;
 use Cms\Members\Session as MemberSession;
 use Cms\Members\SignIn;
+use Cms\Security\Passkeys;
 
 /**
  * MEMBERS — everyone with an account on the public site (`Members\*`,
@@ -27,6 +28,7 @@ use Cms\Members\SignIn;
  *   POST /admin/members/{id}              their name and address
  *   POST /admin/members/{id}/link         a link to choose a new password, emailed
  *   POST /admin/members/{id}/sign-out     every browser they are signed in on, signed out
+ *   POST /admin/members/{id}/passkeys/{passkey}/remove   one passkey removed, for a lost device, and signed out
  *   POST /admin/members/{id}/suspend      suspended, and signed out
  *   POST /admin/members/{id}/restore      restored
  *   POST /admin/members/{id}/lift         the lock on their account lifted
@@ -182,6 +184,20 @@ class MemberController
         $ended  = MemberSession::endAll((int) $member['id']);
         $this->say($ended === 1 ? 'Signed out on 1 browser.' : 'Signed out on ' . $ended . ' browsers.');
         $this->redirect(Url::admin('members/' . (int) $member['id']));
+    }
+
+    /** One of their passkeys, on a device they have lost: every browser goes with it, as an admin user's do. */
+    public function removePasskey(array $vars = []): void
+    {
+        Auth::requireRole(self::ROLE);
+        $member = $this->find($vars);
+        $id     = (int) $member['id'];
+        $name   = Passkeys::remove($id, (int) ($vars['pid'] ?? 0), Passkeys::MEMBERS);
+        if ($name !== null) {
+            MemberSession::endAll($id);
+            $this->say('The passkey “' . $name . '” is removed, and they are signed out everywhere.');
+        }
+        $this->redirect(Url::admin('members/' . $id));
     }
 
     public function suspend(array $vars = []): void

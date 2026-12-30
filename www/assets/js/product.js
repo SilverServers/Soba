@@ -26,7 +26,10 @@
    The thumbnails under the main photo swap it, and an option with a photo of
    its own puts it there when chosen — as soon as the choice so far names one
    photo, so Grey chosen before a size already shows the grey hoodie. The
-   thumbnail of whatever is in the frame is the current one.
+   thumbnail of whatever is in the frame is the current one, and the photo
+   takes the alt text of the picture it now shows (`data-alt` on a thumbnail,
+   `data-image-alt` on an option), so a screen reader names the picture that
+   is there.
 
    No build step. Plain script tag, deferred. */
 
@@ -36,13 +39,16 @@
   var photo  = document.querySelector('[data-product-photo] img');
   var thumbs = document.querySelectorAll('[data-photo-thumb]');
 
-  function show(url) {
+  function show(url, alt) {
     if (!photo || !url) {
       return;
     }
     if (photo.getAttribute('src') !== url) {
       photo.removeAttribute('srcset');
       photo.src = url;
+    }
+    if (typeof alt === 'string') {
+      photo.alt = alt;
     }
     for (var k = 0; k < thumbs.length; k++) {
       if (thumbs[k].getAttribute('data-full') === url) {
@@ -62,7 +68,7 @@
         return;
       }
       e.preventDefault();
-      show(this.getAttribute('data-full'));
+      show(this.getAttribute('data-full'), this.getAttribute('data-alt'));
     });
   }
 
@@ -95,7 +101,8 @@
       price: o.getAttribute('data-price') || '',
       was: o.getAttribute('data-was') || '',
       left: o.getAttribute('data-left') || '',
-      image: o.getAttribute('data-image') || ''
+      image: o.getAttribute('data-image') || '',
+      alt: o.getAttribute('data-image-alt')
     });
   }
 
@@ -138,6 +145,11 @@
       }
     }
     return true;
+  }
+
+  // WHAT THE PANEL SAYS, in the page's language: its phrases are on it.
+  function words(name, english) {
+    return panel.getAttribute('data-say-' + name) || english;
   }
 
   function say(text) {
@@ -204,6 +216,7 @@
       // A CHOICE SO FAR THAT NAMES ONE PHOTO shows it: every option still in
       // play has the same one. Nothing chosen changes nothing.
       var shared = '';
+      var sharedAlt = null;
       for (var s = 0; s < options.length && Object.keys(map).length; s++) {
         if (!matches(options[s], map, '')) {
           continue;
@@ -213,28 +226,29 @@
           break;
         }
         shared = options[s].image;
+        sharedAlt = options[s].alt;
       }
-      show(shared);
+      show(shared, sharedAlt);
       combined.value = '';
       say('');
       return;
     }
     if (!found) {
       combined.value = '';
-      say('Not made in that combination.');
+      say(words('none', 'Not made in that combination.'));
       return;
     }
 
-    show(found.image);
+    show(found.image, found.alt);
     setPrice(found);
     if (!found.buy) {
       combined.value = '';
-      say('Sold out.');
+      say(words('out', 'Sold out.'));
       return;
     }
     combined.value = found.el.value;
     var left = parseInt(found.left, 10);
-    say(left > 0 && left <= 5 ? 'Only ' + left + ' left.' : '');
+    say(left > 0 && left <= 5 ? words('left', 'Only {n} left.').split('{n}').join(String(left)) : '');
   }
 
   for (var r = 0; r < choosers.length; r++) {
@@ -251,7 +265,7 @@
         e.preventDefault();
         refresh();
         if (note && note.hidden) {
-          say('Choose one of each.');
+          say(words('each', 'Choose one of each.'));
         }
       }
     });

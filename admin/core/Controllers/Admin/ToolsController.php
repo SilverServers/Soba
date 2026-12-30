@@ -60,7 +60,11 @@ class ToolsController
         // The site's own scheduled tasks, and a line for each of their runs.
         $tasks     = \Cms\Site\Tasks::rows();
         $taskRuns  = $tasks !== [] ? \Cms\Site\Tasks::runs(null, 20) : [];
-        $problems  = \Cms\Site\Health::attention($checks, $goingLive, $tasks);
+        // Card payments: whose account Stripe's key is, and whether its events arrive.
+        $cards     = \Cms\Commerce\StripeStatus::rows();
+        // Each type's feed it brings posts in from, and how its last read went.
+        $feeds     = \Cms\Content\FeedImport::rows();
+        $problems  = \Cms\Site\Health::attention($checks, $goingLive, $tasks, $cards, $feeds);
 
         // What a button did, on the way back here.
         $trashed  = isset($_GET['trashed']) && ctype_digit((string) $_GET['trashed']) ? (int) $_GET['trashed'] : null;

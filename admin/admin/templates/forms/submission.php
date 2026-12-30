@@ -187,7 +187,8 @@ ob_start();
                             // becomes something you can open. A row whose
                             // attachment has since been deleted says so rather
                             // than linking to a 404 — the file is gone and the
-                            // submission is still a fact.
+                            // submission is still a fact. An optional one
+                            // nobody sent has nothing stored, and says that.
                             $kind = $types[(string) $key] ?? '';
                             $file = null;
                             if (in_array($kind, ['file', 'signature'], true)
@@ -206,7 +207,9 @@ ob_start();
                                             ?><?= h((string) ($file['original_name'] ?: $file['filename'])) ?>
                                         </a>
                                     <?php elseif (in_array($kind, ['file', 'signature'], true)): ?>
-                                        <span class="kv-list__val--muted">The file is no longer stored.</span>
+                                        <span class="kv-list__val--muted"><?= (string) $value !== '' ? 'The file is no longer stored.' : ($kind === 'file' ? 'No file was sent.' : 'Not signed.') ?></span>
+                                    <?php elseif (($to = \Cms\Models\FormSubmission::linkFor($kind, (string) $value)) !== ''): ?>
+                                        <a class="link" href="<?= h($to) ?>"<?= $kind === 'url' ? ' target="_blank" rel="noopener noreferrer"' : '' ?>><?= h((string) $value) ?></a>
                                     <?php else: ?>
                                         <?= nl2br(h((string) $value)) ?>
                                     <?php endif; ?>
@@ -216,6 +219,26 @@ ob_start();
                     </div>
                 <?php endif; ?>
             </div>
+
+            <?php // A QUIZ'S MARK, as it was taken (`Forms\Quiz`, migration 182):
+                  // its score by points, and the result the taker was shown. ?>
+            <?php if (($submission['quiz_score'] ?? null) !== null || ($submission['quiz_result'] ?? null) !== null || \Cms\Forms\Quiz::kind($form) !== ''): ?>
+                <div class="form-card__section" data-quiz-mark>
+                    <?= panel_title('Quiz', 'quiz') ?>
+                    <div class="kv-list">
+                        <?php if (($submission['quiz_score'] ?? null) !== null): ?>
+                            <div class="kv-list__row">
+                                <span class="kv-list__key">Score</span>
+                                <span class="kv-list__val" data-quiz-score><?= (int) $submission['quiz_score'] ?></span>
+                            </div>
+                        <?php endif; ?>
+                        <div class="kv-list__row">
+                            <span class="kv-list__key">Result</span>
+                            <span class="kv-list__val" data-quiz-result><?php if (($submission['quiz_result'] ?? null) !== null): ?><?= h((string) $submission['quiz_result']) ?><?php else: ?><span class="kv-list__val--muted">None of the results</span><?php endif; ?></span>
+                        </div>
+                    </div>
+                </div>
+            <?php endif; ?>
 
             <div class="form-card__section">
                 <?= panel_title('Received', 'received') ?>
@@ -280,7 +303,7 @@ ob_start();
             <?php if (($mails ?? []) !== []): ?>
                 <?php
                 $mailKinds = ['notification' => 'Notification', 'resend' => 'Sent again', 'confirmation' => 'Confirmation', 'history' => 'Before this site'];
-                $mailWays  = ['brevo' => 'Brevo', 'smtp' => 'the SMTP server', 'server' => "the server's mail program", 'log' => 'the mail log'];
+                $mailWays  = ['brevo' => 'Brevo', 'microsoft' => 'Microsoft 365', 'smtp' => 'the SMTP server', 'server' => "the server's mail program", 'log' => 'the mail log'];
                 ?>
                 <div class="form-card__section" data-mails>
                     <?= panel_title('Emails', 'emails') ?>

@@ -14,7 +14,7 @@ use Cms\Http\Cache;
  * front controller gets that far (a tool brings its own `icon()`). Written
  * twice, the two lists drift, and the door a tool walks through is the one
  * that stops being checked — which is how site tools first shipped: framable,
- * and open to an address Security → Blocking had turned away.
+ * and open to an address Security → Protection had turned away.
  *
  * Nothing here loads a template or `Ui/globals.php` until it turns somebody
  * away (`AddressRules::turnAway()`), and then the request ends: a tool's own
@@ -25,7 +25,7 @@ final class Door
     /**
      * On every response. `nosniff`: nothing here ever wants a browser to guess
      * that a download is a script. Strict-Transport-Security only when the
-     * owner has switched it on (Security → HTTPS) — it is
+     * owner has switched it on (Security → Protection → HTTPS only) — it is
      * irreversible for its whole max-age, so it is theirs to decide.
      */
     public static function everywhere(): void
@@ -56,8 +56,8 @@ final class Door
     }
 
     /**
-     * WHO MAY REACH THE DOOR AT ALL (Security → Blocking → Addresses): before
-     * the form token, the router or any sign-in is looked at — a turned-away
+     * WHO MAY REACH THE DOOR AT ALL (Security → Protection → Blocked addresses):
+     * before the form token, the router or any sign-in is looked at — a turned-away
      * address learns nothing about what is behind it. Ends the request for an
      * address the rules refuse.
      */

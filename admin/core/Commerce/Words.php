@@ -4,78 +4,36 @@ declare(strict_types=1);
 
 namespace Cms\Commerce;
 
-use Cms\Models\Option;
+use Cms\Site\Words as Phrases;
 
 /**
- * WHAT THIS SHOP CALLS THINGS.
- *
- * ── THREE SETTINGS, NOT FIFTY-FIVE ──────────────────────────────────────────
- * The shop templates had 55 hard-coded strings. The obvious response — a field
- * per string — is the one to refuse: a store invented for each thing that
- * cannot otherwise be reached brings its own screen and its own family of
- * operations.
- *
- * So each of the 55 was judged. Most are FURNITURE: a table's "Quantity"
- * header, a form's "Country" label, the checkout saying the shop has no payment
- * method enabled. Those are the system labelling its own parts and describing
- * its own state, they are marked at their line with that reason, and they are
- * a translation concern rather than content.
- *
- * These three are the ones a shop's own voice owns, and the ones shops actually
- * ask to change:
- *
- *     basket   basket / cart / bag        the noun, everywhere
- *     add      "Add to basket" / "Buy now"  the button that starts a sale
- *     thanks   the first line of a receipt
- *
- * ── BLANK MEANS THE WORD THE TEMPLATES ALREADY USED ─────────────────────────
- * The defaults live here and not in the settings table, so an install that has
- * never opened the Commerce screen renders exactly what it rendered yesterday.
- * A default written into the options row would also mean the owner cannot get
- * back to it once they have typed over it.
+ * WHAT THIS SHOP CALLS THINGS: the basket's name, the button that starts a
+ * sale and the first line of a receipt, by the short names a theme's own
+ * templates ask for them with. They are three of the site's phrases
+ * (`Site\Words`), changed with the rest on Settings → Site text.
  */
 final class Words
 {
-    private const FALLBACKS = [
-        'basket' => 'Basket',
-        'add'    => 'Add to basket',
-        'thanks' => 'Thank you',
-    ];
+    private const KEYS = ['basket' => 'basket', 'add' => 'basket_add', 'thanks' => 'order_thanks'];
 
-    /** The shop's word for one of the three, or the built-in one. */
+    /** One of the three, in the language of the page being drawn; '' for any other. */
     public static function of(string $which): string
     {
-        $fallback = self::FALLBACKS[$which] ?? '';
-        if ($fallback === '') {
-            return '';
-        }
-
-        $set = trim((string) (Option::get('commerce_word_' . $which) ?? ''));
-
-        // `commerce_thanks` breaks the `commerce_word_*` pattern because it is a
-        // SENTENCE and not a noun, and naming it `commerce_word_thanks` would
-        // invite the next person to add `commerce_word_checkout_intro`. One
-        // exception, stated, rather than a pattern that quietly stops meaning
-        // anything.
-        if ($which === 'thanks') {
-            $set = trim((string) (Option::get('commerce_thanks') ?? ''));
-        }
-
-        return $set !== '' ? $set : $fallback;
+        return isset(self::KEYS[$which]) ? Phrases::of(self::KEYS[$which]) : '';
     }
 
     /**
      * The basket's name in the middle of a sentence — "items in your basket".
      *
-     * LOWERCASED ONLY WHEN THE OWNER'S WORD IS A PLAIN ONE. "Bag" becomes "bag";
-     * a shop that typed "Shopping Bag" gets "Shopping Bag", because lowercasing
-     * a name somebody capitalised on purpose is the sort of cleverness that
-     * turns "MyShop Bag" into "myshop bag".
+     * In lower case only when it is one plain word: "Bag" becomes "bag", and
+     * "Shopping Bag", capitalised on purpose, stays as it was typed. In the
+     * language of the page being drawn, or the site's own (false) or second
+     * (true) when one is named.
      */
-    public static function basketInline(): string
+    public static function basketInline(?bool $second = null): string
     {
-        $word = self::of('basket');
+        $word = $second === null ? self::of('basket') : Phrases::word('basket', $second);
 
-        return preg_match('/^[A-Z][a-z]+$/', $word) === 1 ? strtolower($word) : $word;
+        return preg_match('/^\p{Lu}\p{Ll}+$/u', $word) === 1 ? mb_strtolower($word) : $word;
     }
 }

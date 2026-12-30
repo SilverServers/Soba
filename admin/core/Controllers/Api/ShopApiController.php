@@ -126,7 +126,7 @@ class ShopApiController
                 $this->json(400, ['error' => 'status is one of ' . implode(', ', array_keys(Order::STATUSES)) . '.']);
             }
             if (!Order::setStatus($id, $status, $by)) {
-                $this->json(409, ['error' => 'The order could not move to ' . $status . '.']);
+                $this->json(409, ['error' => Order::refusal() !== '' ? Order::refusal() : 'The order could not move to ' . $status . '.']);
             }
         }
         if (is_array($body['tracking'] ?? null)) {

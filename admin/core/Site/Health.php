@@ -94,6 +94,18 @@ final class Health
             'hint'   => implode(' ', $notes),
         ];
 
+        // ── FONTS FROM ADOBE (`Site\AdobeFonts`), once a web project is named:
+        // a third party every public page loads from, for the site's privacy
+        // policy to name.
+        if (($kit = \Cms\Site\AdobeFonts::kit()) !== '') {
+            $checks['adobe_fonts'] = [
+                'label'  => 'Fonts from Adobe',
+                'value'  => 'Web project ' . $kit,
+                'status' => 'info',
+                'hint'   => 'Every public page loads its fonts from Adobe, so the site\'s privacy policy should name Adobe. It is set on Settings → Fonts.',
+            ];
+        }
+
         // ── MIGRATIONS, BY NAME — the CMS's and the site's own ──────────────
         // Asked of the Migrator that runs them, which knows both directories
         // (`admin/site/migrations/`). Counting the files in the CMS's

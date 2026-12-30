@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Commerce;
 
 use Cms\Models\Option;
+use Cms\Site\Words as Phrases;
 
 /**
  * HOW A CUSTOMER SAYS THEY WILL PAY.
@@ -85,17 +86,18 @@ final class PaymentMethods
     private const ENABLED_KEY = 'commerce_payment_methods';
 
     /**
-     * A RESERVATION REQUEST'S METHOD, paid in person at pickup: never offered
-     * at the checkout or ticked on Settings → Payments, but set on the order
-     * of a basket that checks out as a request (`Rentals\Basket::asRequest()`),
-     * and paid once staff record the fee taken (`Rentals\Counter::payment()`).
+     * A REQUEST'S METHOD, paid in person: never offered at the checkout or
+     * ticked on Settings → Payments, but set on the order of a basket that
+     * checks out as a request (`Rentals\Checkout::method()`): a rental's, paid
+     * at pickup once staff record the fee taken (`Rentals\Counter::payment()`),
+     * or a booking asked for on a day (`Bookings\Request`).
      */
     public const IN_PERSON = 'in_person';
 
     private const IN_PERSON_WORDS = [
         'title'        => 'Paid in person',
-        'description'  => 'A reservation request: nothing is paid online.',
-        'instructions' => 'Nothing has been charged. The rental fee and the deposit are taken in person when you pick up.',
+        'description'  => 'A request: nothing is paid online.',
+        'instructions' => 'Nothing has been charged. What is owed is taken in person, once the request is confirmed.',
     ];
 
     /** Per-method overrides live under these prefixes. */
@@ -120,14 +122,7 @@ final class PaymentMethods
      */
     public static function enabled(bool $delivers = true): array
     {
-        $raw = Option::get(self::ENABLED_KEY, null);
-
-        if ($raw === null) {
-            $ids = ['bacs'];                       // never configured
-        } else {
-            $ids = array_filter(array_map('trim', explode(',', $raw)));
-        }
-
+        $ids = self::tickedIds();
         $out = [];
         foreach (self::METHODS as $id => $default) {
             // A CARD ONLY WITH STRIPE'S KEYS: ticked without them, it is not offered.
@@ -137,6 +132,21 @@ final class PaymentMethods
         }
 
         return $out;
+    }
+
+    /** Whether the owner ticked this method under How customers pay, whether or not it can be offered. */
+    public static function ticked(string $id): bool
+    {
+        return in_array($id, self::tickedIds(), true);
+    }
+
+    /** @return list<string> the methods ticked under How customers pay */
+    private static function tickedIds(): array
+    {
+        $raw = Option::get(self::ENABLED_KEY, null);
+
+        // Never configured: bank transfer alone.
+        return $raw === null ? ['bacs'] : array_values(array_filter(array_map('trim', explode(',', $raw))));
     }
 
     /** Is this id one the customer may actually pick right now? */
@@ -157,6 +167,13 @@ final class PaymentMethods
         $default = self::METHODS[$id] ?? ($id === self::IN_PERSON ? self::IN_PERSON_WORDS : ['title' => $id, 'description' => '', 'instructions' => '']);
         if (!$delivers) {
             $default = (self::NOTHING_TO_DELIVER[$id] ?? []) + $default;
+        }
+
+        // THE DEFAULTS IN THE SITE'S WORDS (`Site\Words`), and on a screen of
+        // the admin's own the English they are written in above.
+        foreach (isset(self::METHODS[$id]) || $id === self::IN_PERSON ? ['title' => '', 'description' => '_about', 'instructions' => '_how'] : [] as $part => $suffix) {
+            $key            = 'pay_' . $id . $suffix;
+            $default[$part] = Phrases::label(!$delivers && isset(self::NOTHING_TO_DELIVER[$id][$part]) ? $key . '_no_delivery' : $key);
         }
 
         $title = trim((string) Option::get(self::TITLE_PREFIX . $id, ''));

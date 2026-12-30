@@ -5,13 +5,18 @@ declare(strict_types=1);
 namespace Cms\Controllers\Public;
 
 use Cms\Commerce\Stripe;
+use Cms\Documents\Documents;
 use Cms\Documents\Signing;
 use Cms\Helpers\Template;
 use Cms\Helpers\Url;
 use Cms\Rentals\Agreement;
 use Cms\Rentals\Deposit;
+use Cms\Rentals\Move;
 use Cms\Rentals\Rental;
+use Cms\Rentals\RentalMail;
+use Cms\Security\Csrf;
 use Cms\SEO\Head;
+use Cms\Site\Words;
 
 /**
  * A RENTER'S OWN PAGES, reached by the rental's token as a booking's are:
@@ -29,6 +34,8 @@ use Cms\SEO\Head;
  *   GET /rental/{token}/agreements/{aid}   the renter's copy of its rental
  *                                          agreement, as a PDF; never the
  *                                          business's, which names serials
+ *   GET, POST /rental/{token}/sign         its documents signed again, once it
+ *                                          is moved to other days (`Rentals\Move`)
  *
  * Never indexed, never kept by a browser's cache.
  */
@@ -53,9 +60,10 @@ class RentalController
         $signed  = Signing::forRental((int) $rental['id']);
         $agreements = Agreement::forRental((int) $rental['id']);
         $depositUrl = Deposit::approvalUrl($rental);
-        Head::set(['title' => 'Rental #' . (int) $rental['id'], 'robots' => 'noindex, nofollow']);
+        $signUrl   = self::toSign($rental) !== [] ? Url::page('rental/' . $rental['token'] . '/sign') : '';
+        $pageTitle = Words::of('rental_title', ['n' => (int) $rental['id']]);
+        Head::set(['title' => $pageTitle, 'robots' => 'noindex, nofollow']);
         \Cms\Http\Cache::noStore(true);
-        $pageTitle = 'Rental #' . (int) $rental['id'];
         ob_start();
         require Template::locate('rental.php');
         $pageContent = ob_get_clean();
@@ -73,10 +81,59 @@ class RentalController
             exit;
         }
         \Cms\Security\Session::ensure();
-        $_SESSION['shop_notice'] = ['text' => $error ?? 'The deposit is ' . strtolower(Deposit::STATUSES[(string) $rental['deposit_status']] ?? 'settled') . '.',
+        $_SESSION['shop_notice'] = ['text' => $error ?? Words::of('rental_deposit_is', ['status' => Deposit::statusInline((string) $rental['deposit_status'])]),
             'tone' => $error !== null ? 'error' : 'success', 'basket' => false];
         header('Location: ' . Url::page('rental/' . $rental['token']), true, 303);
         exit;
+    }
+
+    /**
+     * WHAT WAS SIGNED FOR OTHER DAYS, SIGNED AGAIN: each of the rental's
+     * documents its renter signed before it was moved, as the checkout draws
+     * and reads them. The signed copies are emailed as the counter's are.
+     */
+    public function sign(array $vars = []): void
+    {
+        $rental    = $this->rental($vars);
+        $documents = self::toSign($rental);
+        $page      = Url::page('rental/' . $rental['token']);
+        \Cms\Security\Session::ensure();
+        if ($documents === []) {
+            header('Location: ' . $page, true, 303);
+            exit;
+        }
+        $errors = [];
+        $notice = '';
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            if (!Csrf::validate()) {
+                $notice = Words::of('account_expired');
+            } else {
+                $errors = \Cms\Rentals\Checkout::unsigned($documents);
+                if ($errors === []) {
+                    $kept = Words::plainly(static fn (): array => \Cms\Rentals\Checkout::keepSigned($rental, $documents, \Cms\Security\ClientIp::get(), 'page'));
+                    RentalMail::signedCopies(Rental::find((int) $rental['id']) ?? $rental, $kept);
+                    $_SESSION['shop_notice'] = ['text' => Words::of('rental_signed'), 'tone' => 'success', 'basket' => false];
+                    header('Location: ' . $page, true, 303);
+                    exit;
+                }
+            }
+            http_response_code(422);
+        }
+        $lines     = Rental::lines((int) $rental['id']);
+        $documents = array_map([\Cms\Rentals\Checkout::class, 'drawn'], $documents);
+        $pageTitle = Words::of('rental_sign');
+        Head::set(['title' => $pageTitle, 'robots' => 'noindex, nofollow']);
+        \Cms\Http\Cache::noStore(true);
+        ob_start();
+        require Template::locate('rental-sign.php');
+        $pageContent = ob_get_clean();
+        require Template::locate('base.php');
+    }
+
+    /** What a rental not yet out is to have signed again. @param array<string, mixed> $rental @return list<array<string, mixed>> */
+    private static function toSign(array $rental): array
+    {
+        return in_array((string) $rental['status'], Move::FROM, true) ? Documents::againFor((int) $rental['id']) : [];
     }
 
     public function document(array $vars = []): void

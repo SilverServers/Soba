@@ -18,6 +18,7 @@ use Cms\Models\Option;
 use Cms\Models\Order;
 use Cms\Security\Csrf;
 use Cms\SEO\Head;
+use Cms\Site\Words;
 
 /**
  * THE PUBLIC SHOP — basket, checkout, and the page a customer lands on after.
@@ -43,8 +44,10 @@ class ShopController
     public function cart(array $vars = []): void
     {
         $items    = Cart::items();
-        // THE BASKET'S RENTALS, as the page and a theme word them (`Rentals\Basket::summary()`), or null.
+        // THE BASKET'S RENTALS, as the page and a theme word them (`Rentals\Basket::summary()`), or null;
+        // and, without rentals, whether a booking in it is asked for on a day (`Bookings\Request`).
         $rentals  = \Cms\Rentals\Basket::summary($items);
+        $bookingRequest = $rentals === null && \Cms\Bookings\Request::inBasket($items);
         // WHAT THE BASKET CHANGED AS IT WAS READ, said on the basket itself: a
         // time filled or closed, a size sold out, a line made smaller. Read
         // here, they were kept until a checkout emptied it, and a line that
@@ -62,11 +65,11 @@ class ShopController
         $totals   = Totals::forCart();
 
         Head::set([
-            'title'  => 'Basket — ' . $this->siteName(),
+            'title'  => Words::of('basket') . ' — ' . $this->siteName(),
             'robots' => 'noindex, nofollow',
         ]);
 
-        $pageTitle = 'Basket';
+        $pageTitle = Words::of('basket');
 
         ob_start();
         require Template::locate('shop/cart.php');
@@ -136,7 +139,7 @@ class ShopController
         }
 
         if ($lines === []) {
-            $this->notice('Choose something to add to your basket.', 'error');
+            $this->notice(Words::of('basket_choose_something'), 'error');
             $this->back(BASE_URL . '/cart');
         }
 
@@ -165,15 +168,14 @@ class ShopController
             $reasons[$said['text']] = $said['text'];
         }
         if ($gone > 0) {
-            $reasons['gone'] = $gone === 1 ? 'One of the items chosen is no longer available.'
-                : $gone . ' of the items chosen are no longer available.';
+            $reasons['gone'] = Words::many('basket_gone', $gone);
         }
         if ($over > 0) {
-            $reasons['over'] = 'At most ' . self::MOST_LINES . ' items are added at once, so the rest were not.';
+            $reasons['over'] = Words::of('basket_most_lines', ['n' => self::MOST_LINES]);
         }
         $first = $added === [] ? [] : [count($added) === 1
-            ? $added[0] . ' was added to your basket.'
-            : $added[0] . ' and ' . (count($added) - 1) . ' more were added to your basket.'];
+            ? Words::of('basket_added', ['title' => $added[0]])
+            : Words::of('basket_added_more', ['title' => $added[0], 'n' => count($added) - 1])];
         $this->notice(implode(' ', array_merge($first, array_values($reasons))), $added !== [] || $allOpen ? 'success' : 'error');
         $this->back(BASE_URL . '/cart');
     }
@@ -202,25 +204,25 @@ class ShopController
         }
 
         if ($product === null) {
-            return ['added' => '', 'text' => 'That product is no longer available.', 'tone' => 'error', 'gone' => true];
+            return ['added' => '', 'text' => Words::of('basket_gone'), 'tone' => 'error', 'gone' => true];
         }
         $title = (string) $product['title'];
         if ($row !== null && \Cms\Bookings\Offering::isType((string) $row['post_type'])) {
             // A BOOKABLE OFFERING IS BOOKED AT A TIME, on its page's Book form (`book()`).
-            return $no($title . ' is booked at one of its times: choose one on its page.');
+            return $no(Words::of('basket_offering', ['title' => $title]));
         }
         if (!empty($product['arranged'])) {
-            return $no($title . ' is not sold here: access to it is arranged with us.');
+            return $no(Words::of('basket_arranged', ['title' => $title]));
         }
         if ($row !== null && \Cms\Content\Courses::isCourseType((string) $row['post_type']) && \Cms\Content\Courses::isFree($row)) {
             // A FREE COURSE IS TAKEN, NOT BOUGHT: one click on its page.
-            return $no($title . ' is free: start it from its page.');
+            return $no(Words::of('basket_course_free', ['title' => $title]));
         }
         if ($row !== null && \Cms\Members\Access::has((int) \Cms\Members\Member::currentId(), \Cms\Content\Courses::accessId($row))) {
-            return $no('You can open ' . $title . ' already.', 'success');
+            return $no(Words::of('basket_course_open', ['title' => $title]), 'success');
         }
         if (!$product['purchasable']) {
-            return $no($title . ' is out of stock.');
+            return $no(Words::of('out_of_stock_named', ['title' => $title]));
         }
 
         $chosen = null;
@@ -235,20 +237,19 @@ class ShopController
         // that ignored it — and "one shirt" with no size is an order the shop
         // cannot pack. Picking the first for them is worse than asking again.
         if ($product['variations'] !== [] && ($variationId <= 0 || ($named && $chosen === null))) {
-            return $no($named ? 'Choose an option for ' . $title . ' before adding it to your basket.'
-                : 'Choose an option before adding this to your basket.');
+            return $no($named ? Words::of('basket_choose_option_for', ['title' => $title]) : Words::of('basket_choose_option'));
         }
         // A SOLD-OUT OPTION, by its name, where a line of several must say why.
         if ($named && $chosen !== null && !\Cms\Commerce\Variation::isPurchasable($chosen)) {
-            return $no($title . ' — ' . (string) $chosen['label'] . ' is out of stock.');
+            return $no(Words::of('out_of_stock_named', ['title' => $title . ' — ' . (string) $chosen['label']]));
         }
 
         if (!Cart::add($postId, $quantity, $variationId)) {
-            return $no($named ? $title . ' could not be added.' : 'That product could not be added.');
+            return $no($named ? Words::of('basket_not_added_named', ['title' => $title]) : Words::of('basket_not_added'));
         }
         $name = $title . ($chosen !== null ? ' — ' . (string) $chosen['label'] : '');
 
-        return ['added' => $name, 'text' => $name . ' was added to your basket.', 'tone' => 'success', 'gone' => false];
+        return ['added' => $name, 'text' => Words::of('basket_added', ['title' => $name]), 'tone' => 'success', 'gone' => false];
     }
 
     /**
@@ -276,7 +277,7 @@ class ShopController
             || \Cms\Models\Post::isScheduled($row) || \Cms\Models\Post::hasEnded($row)
             // FOR MEMBERS, booked by those it is open to (`Members\Access::mayRead()`).
             || !\Cms\Members\Access::mayRead($row)) {
-            $this->notice('That can no longer be booked.', 'error');
+            $this->notice(Words::of('book_gone'), 'error');
             $this->redirect(BASE_URL . '/');
         }
         $page  = \Cms\Helpers\Url::entry($row) . (\Cms\Bookings\Schedule::isDay($day) ? '?day=' . $day : '') . '#book';
@@ -287,7 +288,21 @@ class ShopController
         };
 
         if (!\Cms\Bookings\Booking::tryFrom(\Cms\Security\ClientIp::key())) {
-            $refuse(['error' => 'You have tried to book several times just now. Please wait a few minutes and try again.'] + $kept);
+            $refuse(['error' => Words::of('book_too_many')] + $kept);
+        }
+
+        // BOOKED BY REQUEST (`Bookings\Request`): the day and the part of it asked
+        // for give the time it is a booking of, then it is booked as any time is.
+        $offering = \Cms\Bookings\Offering::find($postId);
+        if ($offering !== null && $offering['requests']) {
+            $part         = (string) ($_POST['request_part'] ?? '');
+            $kept['part'] = $part;
+            $why          = \Cms\Bookings\Request::refused($offering, $day, $part, max(1, $party));
+            if ($why !== null) {
+                $refuse(['error' => $why] + $kept);
+            }
+            $timeId          = (int) \Cms\Bookings\Request::timeFor($offering, $day, $part);
+            $kept['time_id'] = $timeId;
         }
 
         $time  = \Cms\Bookings\Book::time($timeId);
@@ -302,35 +317,35 @@ class ShopController
         $key    = Cart::key($postId, 0, $timeId);
 
         if ($time === null || $time['offering_id'] !== $postId) {
-            $kept['error'] = 'Choose a time.';
+            $kept['error'] = Words::of('book_choose_time');
         } elseif ($left === 0) {
-            $kept['error'] = 'That time can no longer be booked: choose another.';
+            $kept['error'] = Words::of('book_time_gone');
         } elseif (Cart::bookingDetails($key) !== null) {
-            $kept['error'] = $product['title'] . ' at ' . \Cms\Bookings\Book::when($time) . ' is in your basket already: change its people there.';
+            $kept['error'] = Words::of('book_in_basket', ['title' => (string) $product['title'], 'time' => \Cms\Bookings\Book::when($time)]);
         } elseif ((string) ($_POST['terms_version'] ?? '') !== $terms['version'] || (string) ($_POST['waiver_version'] ?? '') !== (string) ($waiver['version'] ?? '')) {
             // AGREED TO AS SHOWN: the wording changed while the page was open.
-            $kept['error'] = 'The terms changed while this page was open: read them again below.';
+            $kept['error'] = Words::of('book_terms_changed');
         }
         if ($party < 1) {
-            $kept['errors']['party'] = 'Give how many people.';
+            $kept['errors']['party'] = Words::of('book_party_missing');
         } elseif ($time !== null && $left > 0 && $party > $left) {
-            $kept['errors']['party'] = 'That time has places for ' . $left . ($left === 1 ? ' person.' : ' people.');
+            $kept['errors']['party'] = Words::many('book_party_most', $left);
         }
         if ($terms['wording'] !== '' && ($_POST['agree_terms'] ?? '') !== '1') {
-            $kept['errors']['terms'] = 'Agree to the cancellation terms to book.';
+            $kept['errors']['terms'] = Words::of('book_agree_terms');
         }
         if ($waiver !== null && ($_POST['agree_waiver'] ?? '') !== '1') {
-            $kept['errors']['waiver'] = 'Agree to the waiver to book.';
+            $kept['errors']['waiver'] = Words::of('book_agree_waiver');
         }
         if ($kept['error'] !== '' || $kept['errors'] !== []) {
             if ($kept['error'] === '') {
-                $kept['error'] = 'Something below needs fixing before this can be booked.';
+                $kept['error'] = Words::of('book_fix');
             }
             $refuse($kept);
         }
 
         if ($time === null || !Cart::add($postId, $party, 0, $timeId)) {
-            $refuse(['error' => 'That time can no longer be booked: choose another.'] + $kept);
+            $refuse(['error' => Words::of('book_time_gone')] + $kept);
         }
         Cart::setBookingDetails($key, [
             'answers'   => $read['answers'],
@@ -338,7 +353,7 @@ class ShopController
             'waiver'    => (string) ($waiver['version'] ?? ''),
             'agreed_at' => gmdate('Y-m-d H:i:s'),
         ]);
-        $this->notice($product['title'] . ', ' . \Cms\Bookings\Book::when($time) . ', for ' . $party . ($party === 1 ? ' person' : ' people') . ' was added to your basket.', 'success');
+        $this->notice(Words::many('book_added', $party, ['title' => (string) $product['title'], 'time' => \Cms\Bookings\Book::when($time)]), 'success');
         $this->redirect(BASE_URL . '/cart');
     }
 
@@ -353,7 +368,7 @@ class ShopController
         $product     = Product::find((int) ($_POST['product_id'] ?? 0));
         $variationId = (int) ($_POST['waitlist_option'] ?? 0);
         if ($product === null) {
-            $this->notice('That product is no longer available.', 'error');
+            $this->notice(Words::of('basket_gone'), 'error');
             $this->back(BASE_URL . '/');
             return;
         }
@@ -364,23 +379,23 @@ class ShopController
             }
         }
         if ($product['variations'] !== [] && $option === null) {
-            $this->notice('Choose which one you are waiting for.', 'error');
+            $this->notice(Words::of('waitlist_choose'), 'error');
             $this->back(BASE_URL . '/');
             return;
         }
-        $name = $product['title'] . ($option !== null ? ' in ' . (string) $option['label'] : '');
+        $name = $option !== null ? Words::of('product_in_option', ['title' => (string) $product['title'], 'option' => (string) $option['label']]) : (string) $product['title'];
 
         // BACK ALREADY, while the page was open: said so, rather than kept for
         // an email that would wait for it to sell out and come back again.
         if ($option !== null ? \Cms\Commerce\Variation::isPurchasable($option) : $product['purchasable']) {
-            $this->notice($name . ' is in stock again, and can be ordered now.', 'success', false);
+            $this->notice(Words::of('waitlist_back', ['title' => $name]), 'success', false);
             $this->back(BASE_URL . '/');
             return;
         }
 
         $error = \Cms\Commerce\StockAlert::waitFor((int) $product['id'], $option !== null ? (int) $option['id'] : null,
             (string) ($_POST['email'] ?? ''));
-        $this->notice($error ?? 'We will email you when ' . $name . ' is back.', $error !== null ? 'error' : 'success', false);
+        $this->notice($error ?? Words::of('waitlist_kept', ['title' => $name]), $error !== null ? 'error' : 'success', false);
         $this->back(BASE_URL . '/');
     }
 
@@ -405,9 +420,9 @@ class ShopController
         $remove = trim((string) ($_POST['remove'] ?? ''));
         if ($remove !== '') {
             Cart::remove($remove);
-            $this->notice('Item removed.', 'success');
+            $this->notice(Words::of('basket_removed'), 'success');
         } else {
-            $this->notice('Basket updated.', 'success');
+            $this->notice(Words::of('basket_updated'), 'success');
         }
 
         $this->redirect(BASE_URL . '/cart');
@@ -431,7 +446,7 @@ class ShopController
         // code off should not be told anything is wrong.
         if (!empty($_POST['remove_coupon'])) {
             Cart::clearCoupon();
-            $this->notice('Discount code removed.', 'success');
+            $this->notice(Words::of('coupon_removed'), 'success');
             $this->redirect(BASE_URL . '/cart');
 
             return;
@@ -439,7 +454,7 @@ class ShopController
 
         $typed  = Coupon::normalise((string) ($_POST['coupon_code'] ?? ''));
         if ($typed === '') {
-            $this->notice('Type a code first.', 'error');
+            $this->notice(Words::of('coupon_type_first'), 'error');
             $this->redirect(BASE_URL . '/cart');
 
             return;
@@ -471,7 +486,7 @@ class ShopController
 
         Cart::setCoupon($typed);
         $this->notice(
-            $typed . ' applied — ' . $this->couponSays($coupon) . '.',
+            Words::of('coupon_takes_off', ['code' => $typed, 'what' => $this->couponSays($coupon)]),
             'success'
         );
         $this->redirect(BASE_URL . '/cart');
@@ -538,17 +553,15 @@ class ShopController
             $errors = $reason !== ''
                 ? ['cart' => $reason]
                 : (Checkout::validate($form) ?: [
-                    'cart' => 'Your basket changed while you were checking out. Please review it.',
+                    'cart' => Words::of('checkout_basket_changed'),
                   ]);
             $this->renderCheckout($form, $errors);
             return;
         }
 
-        // ITS RENTALS' DOCUMENTS SIGNED AND KEPT AS PDFS, and a reservation
-        // request told to the renter and to staff (`Rentals\Checkout::afterOrder()`).
-        if ($rentalMethod !== null) {
-            \Cms\Rentals\Checkout::afterOrder($order, \Cms\Security\ClientIp::get());
-        }
+        // ITS RENTALS' AND BOOKINGS' DOCUMENTS SIGNED AND KEPT AS PDFS, and a
+        // reservation request told to the renter and to staff (`Rentals\Checkout::afterOrder()`).
+        \Cms\Rentals\Checkout::afterOrder($order, \Cms\Security\ClientIp::get());
 
         // ── A CARD IS PAID ON STRIPE'S PAGE (`Commerce\Stripe`) ─────────────
         // The order is placed, unpaid, and the customer is sent to pay it;
@@ -597,14 +610,19 @@ class ShopController
     private function renderCheckout(array $form, array $errors): void
     {
         $items     = Cart::items();
-        // THE BASKET'S RENTALS: the documents to sign, the delivery, the deposits
-        // and what happens next (`Rentals\Basket::summary()`), or null.
+        // THE BASKET'S RENTALS: the delivery, the deposits and what happens next
+        // (`Rentals\Basket::summary()`), or null; and the documents its rentals
+        // and bookings are signed with (`Rentals\Checkout::shown()`).
         $rentals   = \Cms\Rentals\Basket::summary($items);
+        $documents = \Cms\Rentals\Checkout::shown($items);
+        // WITHOUT RENTALS, A BOOKING ASKED FOR ON A DAY (`Bookings\Request`):
+        // sent as a request, with nothing to choose and nothing paid online.
+        $bookingRequest = $rentals === null && \Cms\Bookings\Request::inBasket($items);
         $subtotal  = Cart::subtotal();
         // FOR THE ADDRESS ON THE FORM AND HOW IT IS GOT — delivered there, or
         // collected — or estimated for the shop's own place until the address
-        // names a province (`Checkout::deliveryPlace()`).
-        $totals    = Totals::forCart(Checkout::deliveryPlace($form), Checkout::method($form));
+        // names a province (`Checkout::taxPlace()`).
+        $totals    = Totals::forCheckout($form);
         $methods   = PaymentMethods::enabled(Cart::hasDeliverable());
         $countries = Countries::ALL;
         // A COURSE IN THE BASKET AND NO MEMBER SIGNED IN: the page asks them
@@ -617,11 +635,11 @@ class ShopController
         $joinAt    = \Cms\Members\Member::open() ? \Cms\Helpers\Url::page('account/join') . '?next=' . rawurlencode('/checkout') : null;
 
         Head::set([
-            'title'  => 'Checkout — ' . $this->siteName(),
+            'title'  => Words::of('checkout') . ' — ' . $this->siteName(),
             'robots' => 'noindex, nofollow',
         ]);
 
-        $pageTitle = 'Checkout';
+        $pageTitle = Words::of('checkout');
 
         ob_start();
         require Template::locate('shop/checkout.php');
@@ -645,8 +663,9 @@ class ShopController
         $form   = Checkout::readForm(array_intersect_key($_GET, array_flip([
             'billing_country', 'billing_region', 'billing_region_text',
             'shipping_country', 'shipping_region', 'shipping_region_text', 'ship_elsewhere', 'delivery_method',
+            'rental_delivery', 'rental_delivery_country', 'rental_delivery_region', 'rental_delivery_region_text',
         ])));
-        $totals = Totals::forCart(Checkout::deliveryPlace($form), Checkout::method($form));
+        $totals = Totals::forCheckout($form);
 
         header('Content-Type: text/html; charset=UTF-8');
         Cache::noStore();
@@ -678,6 +697,11 @@ class ShopController
             \Cms\Commerce\Stripe::returned($order, $session);
             $order = Order::find((int) $order['id']) ?? $order;
         }
+        // BACK FROM STRIPE'S PAGE WITHOUT PAYING: that page closed at Stripe,
+        // so a tab left open on it cannot pay the order later.
+        if (!empty($_GET['cancelled'])) {
+            \Cms\Commerce\Stripe::cancelled($order);
+        }
 
         $items       = Order::items((int) $order['id']);
         $instructions = PaymentMethods::describe((string) $order['payment_method'], Order::delivers($order))['instructions'];
@@ -685,11 +709,11 @@ class ShopController
         $rentals     = \Cms\Rentals\Checkout::confirmation($order);
 
         Head::set([
-            'title'  => 'Order ' . Order::number($order) . ' — ' . $this->siteName(),
+            'title'  => Words::of('order_title', ['number' => Order::number($order)]) . ' — ' . $this->siteName(),
             'robots' => 'noindex, nofollow',
         ]);
 
-        $pageTitle = 'Thank you';
+        $pageTitle = Words::of('order_thanks');
 
         ob_start();
         require Template::locate('shop/order-received.php');
@@ -706,12 +730,14 @@ class ShopController
     private function couponSays(array $coupon): string
     {
         $off  = Coupon::discountOn($coupon, Cart::subtotal(), null, Coupon::cartLines());
-        $says = array_filter([
-            $off > 0 ? Money::format($off) . ' off' : '',
-            !empty($coupon['free_shipping']) ? 'free delivery' : '',
-        ]);
+        $off  = $off > 0 ? Words::of('coupon_what_off', ['amount' => Money::format($off)]) : '';
+        $free = !empty($coupon['free_shipping']) ? Words::of('coupon_what_delivery') : '';
 
-        return $says !== [] ? implode(' and ', $says) : 'nothing off this basket yet';
+        return match (true) {
+            $off !== '' && $free !== '' => Words::of('coupon_what_both', ['off' => $off, 'delivery' => $free]),
+            $off !== '' || $free !== '' => $off . $free,
+            default                     => Words::of('coupon_what_nothing'),
+        };
     }
 
     private function siteName(): string
@@ -760,7 +786,8 @@ class ShopController
      * `quantity`; or, with neither day, for the basket's own span, so an
      * attachment goes in beside its machine in one tap. Refused, back where
      * it came from with what was sent and why, for the item's form to draw
-     * again (`Basket::keep()`); added, back with a notice naming the span.
+     * again (`Basket::keep()`), and the first days it is free when it was
+     * booked; added, back with a notice naming the span.
      */
     public function rent(array $vars = []): void
     {
@@ -774,14 +801,13 @@ class ShopController
         }
         $item = \Cms\Rentals\Item::find($itemId);
         $home = $item !== null ? $this->itemUrl($item) : \Cms\Helpers\Url::page('cart');
-        $why  = \Cms\Rentals\Basket::add($itemId, $pickup, $return, $quantity);
+        $why  = \Cms\Rentals\Basket::add($itemId, $pickup, $return, $quantity, $next);
         if ($why !== null) {
-            \Cms\Rentals\Basket::keep($itemId, ['pickup' => $pickup, 'return' => $return, 'quantity' => $quantity, 'error' => $why]);
-            $this->notice($why, 'error', false);
+            \Cms\Rentals\Basket::keep($itemId, ['pickup' => $pickup, 'return' => $return, 'quantity' => $quantity, 'error' => $why, 'next' => $next]);
+            $this->notice($why . ($next !== null ? ' ' . $next['words'] : ''), 'error', false);
             $this->back($home . '#rent');
         }
-        $this->notice(($item['title'] ?? 'It') . ' was added to your ' . \Cms\Commerce\Words::basketInline() . ' for '
-            . \Cms\Rentals\Basket::spanWords($pickup, $return) . '.');
+        $this->notice(Words::of('rental_added', ['title' => (string) ($item['title'] ?? ''), 'dates' => \Cms\Rentals\Basket::spanWords($pickup, $return)]));
         $this->back($home);
     }
 
@@ -795,7 +821,7 @@ class ShopController
         $this->requireCsrf();
         $missed = \Cms\Rentals\Basket::changeDates(trim((string) ($_POST['pickup'] ?? '')), trim((string) ($_POST['return'] ?? '')));
         if ($missed === []) {
-            $this->notice('Your dates were changed.');
+            $this->notice(Words::of('rental_dates_changed'));
         } else {
             $this->notice(implode(' ', $missed), 'error');
         }

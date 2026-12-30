@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Cms\Forms;
 
+use Cms\Site\Words;
+
 /**
  * A FORM'S ANSWERS, READ AND CHECKED: what each field posted, which fields
  * conditional logic showed, and what is wrong with what was sent.
@@ -94,13 +96,13 @@ final class Answers
             }
 
             $value = $raw[$name];
-            $label = ($field['label'] ?? '') !== '' ? (string) $field['label'] : $name;
+            $asked = ($field['label'] ?? '') !== '' ? (string) $field['label'] : $name;
+            $label = self::named($asked);
             $blank = is_array($value) ? $value === [] : trim((string) $value) === '';
 
             // AN UPLOAD THAT WAS REFUSED SAYS WHY, instead of "required".
             if (isset($this->uploadErrors[$name])) {
-                $errors[$name] = htmlspecialchars($label) . ': '
-                               . htmlspecialchars($this->uploadErrors[$name]);
+                $errors[$name] = htmlspecialchars(self::before($asked) . $this->uploadErrors[$name]);
                 continue;
             }
 
@@ -109,7 +111,7 @@ final class Answers
                 $custom = trim((string) ($field['msg_required'] ?? ''));
                 $errors[$name] = $custom !== ''
                     ? htmlspecialchars($custom)
-                    : htmlspecialchars($label) . ' is required.';
+                    : Words::say('form_required', ['label' => $label]);
             }
 
             // ONE MESSAGE A FIELD, its first fault: what goes under it.
@@ -125,7 +127,7 @@ final class Answers
             } elseif ($type === 'likert' && is_array($value)) {
                 $lines = [];
                 foreach ($value as $rowText => $answer) {
-                    $lines[] = $rowText . ': ' . $answer;
+                    $lines[] = self::before((string) $rowText) . $answer;
                 }
                 $data[$name] = implode("\n", $lines);
             } else {
@@ -191,7 +193,7 @@ final class Answers
                 static fn(string $o): bool => $o !== ''
             ));
             if ($cols === []) {
-                $cols = ['Item'];
+                $cols = [Words::of('form_item')];
             }
 
             $out = [];
@@ -203,7 +205,7 @@ final class Answers
                 foreach ($cols as $col) {
                     $one = $row[$col] ?? '';
                     if (is_string($one) && trim($one) !== '') {
-                        $cells[] = $col . ': ' . trim($one);
+                        $cells[] = self::before($col) . trim($one);
                     }
                 }
                 if ($cells !== []) {
@@ -265,8 +267,43 @@ final class Answers
             return $out;
         }
 
+        // A LINE BREAK IS ONE CHARACTER. A browser counts it as one in the box
+        // and posts two (CR LF), so it is read as one before it is counted
+        // against a limit or kept.
         $value = $this->post[$name] ?? '';
-        return is_string($value) ? trim($value) : '';
+        return is_string($value) ? trim(str_replace(["\r\n", "\r"], "\n", $value)) : '';
+    }
+
+    /**
+     * WHAT A MESSAGE CALLS A QUESTION: its label, less a colon at its end,
+     * and "This answer" for a label that ends as a sentence does, since "Are
+     * you coming? is required." reads as a mistake.
+     */
+    public static function named(string $label): string
+    {
+        $label = (string) preg_replace('/[\s:：]+$/u', '', $label);
+
+        return $label === '' || self::ends($label) ? Words::of('form_this') : $label;
+    }
+
+    /** A label with its answer to follow it: "Name: ", and "Are you coming? " with no colon after its own mark. */
+    public static function before(string $label): string
+    {
+        $label = trim($label);
+
+        return $label . (self::ends($label) || preg_match('/[:：;,]$/u', $label) === 1 ? ' ' : ': ');
+    }
+
+    /** Whether a label ends as a sentence does. */
+    private static function ends(string $label): bool
+    {
+        return preg_match('/[?!.…？！。]$/u', $label) === 1;
+    }
+
+    /** The answers a grid of statements offers when its form names none: the page's own words for them. @return list<string> */
+    public static function agreement(): array
+    {
+        return array_map(static fn (int $n): string => Words::of('form_agree_' . $n), [1, 2, 3, 4, 5]);
     }
 
     /**
@@ -288,19 +325,19 @@ final class Answers
             => $fmt !== '' ? htmlspecialchars($fmt) : $fallback;
 
         if ($type === 'email' && !filter_var((string) $value, FILTER_VALIDATE_EMAIL)) {
-            $errors[] = $say($label . ' must be a valid email address.');
+            $errors[] = $say(Words::html('form_must_email', ['label' => $label]));
         }
         if ($type === 'url' && !filter_var((string) $value, FILTER_VALIDATE_URL)) {
-            $errors[] = $say($label . ' must be a valid web address.');
+            $errors[] = $say(Words::html('form_must_url', ['label' => $label]));
         }
         if ($type === 'number' && !is_numeric((string) $value)) {
-            $errors[] = $say($label . ' must be a number.');
+            $errors[] = $say(Words::html('form_must_number', ['label' => $label]));
         }
         // `H:i` is what `<input type="time">` posts; 25:00 is refused.
         if ($type === 'time') {
             $parsed = \DateTimeImmutable::createFromFormat('H:i', (string) $value);
             if ($parsed === false || $parsed->format('H:i') !== (string) $value) {
-                $errors[] = $say($label . ' must be a valid time.');
+                $errors[] = $say(Words::html('form_must_time', ['label' => $label]));
             }
         }
         // A SLIDER CANNOT BE MISTYPED, BUT IT CAN BE FORGED.
@@ -309,7 +346,7 @@ final class Answers
             $max = (float) ($field['max'] ?? 100);
             if (!is_numeric((string) $value)
                 || (float) $value < $min || (float) $value > $max) {
-                $errors[] = $say($label . ' must be between ' . $min . ' and ' . $max . '.');
+                $errors[] = $say(Words::html('form_must_between', ['label' => $label, 'least' => (string) $min, 'most' => (string) $max]));
             }
         }
         // A SCALE OR A RATING, within the bounds it was drawn with.
@@ -320,7 +357,7 @@ final class Answers
             if ($hi - $lo > 20) { $hi = $lo + 20; }
             $n = (string) $value;
             if ($n !== (string) (int) $n || (int) $n < $lo || (int) $n > $hi) {
-                $errors[] = $say($label . ' must be between ' . $lo . ' and ' . $hi . '.');
+                $errors[] = $say(Words::html('form_must_between', ['label' => $label, 'least' => $lo, 'most' => $hi]));
             }
         }
         // EVERY LIKERT ANSWER HAS TO BE ONE OF ITS COLUMNS.
@@ -330,12 +367,11 @@ final class Answers
                 static fn(string $o): bool => $o !== ''
             ));
             if ($cols === []) {
-                $cols = ['Strongly disagree', 'Disagree', 'Neutral',
-                         'Agree', 'Strongly agree'];
+                $cols = self::agreement();
             }
             foreach ($value as $answer) {
                 if (!in_array($answer, $cols, true)) {
-                    $errors[] = $say($label . ' has an answer that is not one of its options.');
+                    $errors[] = $say(Words::html('form_must_answer', ['label' => $label]));
                     break;
                 }
             }
@@ -344,7 +380,7 @@ final class Answers
         if ($type === 'date') {
             $parsed = \DateTimeImmutable::createFromFormat('Y-m-d', (string) $value);
             if ($parsed === false || $parsed->format('Y-m-d') !== (string) $value) {
-                $errors[] = $say($label . ' must be a valid date.');
+                $errors[] = $say(Words::html('form_must_date', ['label' => $label]));
             }
         }
 
@@ -354,7 +390,7 @@ final class Answers
             if ($allowed !== []) {
                 foreach ((array) $value as $one) {
                     if (!in_array((string) $one, $allowed, true)) {
-                        $errors[] = $label . ' has an invalid selection.';
+                        $errors[] = Words::html('form_must_option', ['label' => $label]);
                         break;
                     }
                 }
@@ -375,7 +411,7 @@ final class Answers
             if ($options !== []) {
                 foreach ((array) $value as $one) {
                     if (!in_array((string) $one, $options, true)) {
-                        $errors[] = $label . ' has an invalid selection.';
+                        $errors[] = Words::html('form_must_option', ['label' => $label]);
                         break;
                     }
                 }
@@ -387,7 +423,7 @@ final class Answers
         $max = (int) ($field['maxlength'] ?? 0);
         if ($max > 0 && !is_array($value) && mb_strlen($value) > $max) {
             $long     = trim((string) ($field['msg_long'] ?? ''));
-            $errors[] = $long !== '' ? htmlspecialchars($long) : $label . ' must be ' . $max . ' characters or fewer.';
+            $errors[] = $long !== '' ? htmlspecialchars($long) : Words::html('form_must_length', ['label' => $label, 'n' => $max]);
         }
 
         return $errors;

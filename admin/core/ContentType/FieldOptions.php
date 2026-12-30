@@ -33,7 +33,7 @@ final class FieldOptions
 {
     /** Every field type, by the word a definition gives it. A type that is not one is drawn as a text box. */
     public const TYPES = [
-        'text', 'textarea', 'rich_text', 'number', 'phone', 'email', 'date', 'datetime', 'select', 'checkbox',
+        'text', 'textarea', 'rich_text', 'number', 'phone', 'email', 'link', 'date', 'datetime', 'select', 'checkbox',
         'image', 'file', 'gallery', 'repeater', 'relationship', 'taxonomy',
     ];
 
@@ -54,6 +54,7 @@ final class FieldOptions
         'width'        => '*',
         'logic'        => '*',
         // A type's own.
+        'default'      => 'text, number, date, select, checkbox',
         'placeholder'  => 'text, textarea, phone, email',
         'rows'         => 'textarea, rich_text',
         'min'          => 'number',
@@ -103,13 +104,14 @@ final class FieldOptions
 
     /**
      * Check a definition's fields and say in the log what is not one, in one
-     * line for the definition ("the type \"event\"").
+     * line for the definition ("the type \"event\""). `$starts` is false for
+     * a settings page, which is never new, so its fields start with nothing.
      *
      * @param array<mixed> $fields
      */
-    public static function note(string $owner, array $fields): void
+    public static function note(string $owner, array $fields, bool $starts = true): void
     {
-        $problems = self::problems($fields);
+        $problems = self::problems($fields, '', $starts);
         if ($problems === []) {
             return;
         }
@@ -125,7 +127,7 @@ final class FieldOptions
      * @param array<mixed> $fields
      * @return list<string>
      */
-    public static function problems(array $fields, string $in = ''): array
+    public static function problems(array $fields, string $in = '', bool $starts = true): array
     {
         $out = [];
         foreach ($fields as $field) {
@@ -164,6 +166,25 @@ final class FieldOptions
                 }
             }
 
+            // A STARTING VALUE THAT IS NEVER FILLED IN (`FieldRenderer::starting()`).
+            if (is_string($type) && ($field['default'] ?? null) !== null && !in_array($field['default'], ['', false, 0, '0'], true)) {
+                if (!$starts) {
+                    $out[] = $name . ' has a default, which only a field of an entry or a term starts with';
+                } elseif (!in_array($type, FieldRenderer::STARTS, true)) {
+                    $out[] = $name . ' has a default, which only ' . implode(', ', array_slice(FieldRenderer::STARTS, 0, -1))
+                           . ' and ' . FieldRenderer::STARTS[count(FieldRenderer::STARTS) - 1] . ' fields take';
+                } elseif (FieldRenderer::starting($field) === null) {
+                    $out[] = $name . '\'s default "' . (is_scalar($field['default']) ? (string) $field['default'] : gettype($field['default'])) . '" is not '
+                           . match ($type) {
+                               'number'   => 'a number',
+                               'date'     => 'a day such as 2026-11-27',
+                               'select'   => 'one of its options',
+                               'checkbox' => 'true or false',
+                               default    => 'words',
+                           } . ', so it starts empty';
+                }
+            }
+
             if (array_key_exists('logic', $field)) {
                 foreach (self::logicProblems($field['logic']) as $problem) {
                     $out[] = 'the logic of ' . $name . ' ' . $problem;
@@ -171,7 +192,7 @@ final class FieldOptions
             }
 
             if ($type === 'repeater' && is_array($field['sub_fields'] ?? null)) {
-                array_push($out, ...self::problems($field['sub_fields'], ' in ' . ($key !== '' ? '"' . $key . '"' : 'a repeater') . $in));
+                array_push($out, ...self::problems($field['sub_fields'], ' in ' . ($key !== '' ? '"' . $key . '"' : 'a repeater') . $in, false));
             }
         }
 

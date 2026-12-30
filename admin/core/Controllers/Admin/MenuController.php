@@ -426,8 +426,12 @@ class MenuController
      * Same rule the term panel follows: no public address, no link that resolves.
      * Offering one would add an item pointing at `#`.
      *
+     * AN UNLISTED ENTRY IS NOT OFFERED (`Post::UNLISTED`): it is listed
+     * nowhere. It is still in the rows, `offered` false, so one the menu holds
+     * already is named there.
+     *
      * @return list<array{key: string, label: string, archive_url: string,
-     *                    entries: list<array{id: int, title: string}>,
+     *                    entries: list<array{id: int, title: string, offered: bool}>,
      *                    total: int, shown: int}>
      */
     private static function entryGroups(): array
@@ -441,7 +445,8 @@ class MenuController
 
             $archetypes = is_array($type['archetypes'] ?? null) ? $type['archetypes'] : [];
             $entries    = Post::all((string) $key, null, $archetypes);
-            $total      = count($entries);
+            $offered    = static fn (array $entry): bool => (string) $entry['status'] !== Post::UNLISTED;
+            $total      = count(array_filter($entries, $offered));
 
             $rows = [];
             foreach (array_slice($entries, 0, self::ADD_PANEL_LIMIT) as $entry) {
@@ -449,6 +454,7 @@ class MenuController
                     'id'    => (int) $entry['id'],
                     'title' => (string) ($entry['title'] ?? 'Untitled'),
                     'lang'  => (string) ($entry['lang'] ?? ''),
+                    'offered' => $offered($entry),
                 ];
             }
 
@@ -463,7 +469,7 @@ class MenuController
                 'translates'  => \Cms\Content\Translation::translates((string) $key),
                 'entries'     => $rows,
                 'total'       => $total,
-                'shown'       => count($rows),
+                'shown'       => count(array_filter(array_column($rows, 'offered'))),
             ];
         }
 

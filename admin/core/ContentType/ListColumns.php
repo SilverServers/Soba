@@ -34,6 +34,10 @@ final class ListColumns
     /** The field types a cell prints on one line and the list sorts by. */
     public const FIELD_TYPES = ['text', 'number', 'date', 'datetime', 'select', 'checkbox'];
 
+    /** A capital of a heading's type with its spacing, and the sort arrows beside a field's, in rem. */
+    private const LETTER = 0.62;
+    private const ARROWS = 1.0;
+
     /** The event archetype's start, its list's column when none is named. */
     private const EVENT_START = 'event_start_date';
 
@@ -176,22 +180,41 @@ final class ListColumns
     }
 
     /**
-     * A column's width, the same on every row, since each row is a grid of
-     * its own and a track sized to its content would differ from one row to
-     * the next: room for a date and time, a short count, or a few words.
+     * The columns as the list's row reads them (admin.css, `.entry-list--fit`):
+     * their tracks, the room they take with the gap before each, and how many
+     * there are.
+     *
+     * @param list<array{spec: string, kind: string, key: string, heading: string, field: array<string, mixed>|null}> $columns
      */
-    public static function track(array $column): string
+    public static function style(array $columns): string
     {
-        if ($column['kind'] === 'children') {
-            return '4.5rem';
-        }
+        $widths = array_map([self::class, 'width'], $columns);
 
-        return match ((string) ($column['field']['type'] ?? '')) {
-            'datetime'           => '10rem',
-            'date'               => '7rem',
-            'number', 'checkbox' => '4.5rem',
-            default              => '8rem',
+        return '--entry-cols: ' . implode(' ', array_map(static fn (float $rem): string => $rem . 'rem', $widths))
+            . '; --entry-cols-w: calc(' . array_sum($widths) . 'rem + ' . count($widths) . ' * var(--sp-3))'
+            . '; --entry-cols-n: ' . count($widths);
+    }
+
+    /**
+     * A column's width in rem, the same on every row, since each row is a grid
+     * of its own and a track sized to its content would differ from one row to
+     * the next: room for a date and time, a short count or a few words, and
+     * never less than the longest word of its heading, which would break inside
+     * itself. A word past 14rem is let break.
+     */
+    public static function width(array $column): float
+    {
+        $type  = $column['kind'] === 'children' ? 'number' : (string) ($column['field']['type'] ?? '');
+        $cell  = match ($type) {
+            'datetime'           => 10.0,
+            'date'               => 7.0,
+            'number', 'checkbox' => 4.5,
+            default              => 8.0,
         };
+        $words = array_map('mb_strlen', preg_split('/[\s-]+/u', $column['heading']) ?: ['']);
+        $head  = max($words) * self::LETTER + ($column['kind'] === 'field' ? self::ARROWS : 0.0);
+
+        return max($cell, min(14.0, round($head, 2)));
     }
 
     /** Forget what was resolved this request: after a test declares a type. */

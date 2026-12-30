@@ -7,6 +7,7 @@ namespace Cms\Bookings;
 use Cms\Database\Database;
 use Cms\Helpers\Dates;
 use Cms\Models\Option;
+use Cms\Site\Words;
 use PDO;
 
 /**
@@ -739,7 +740,7 @@ final class Schedule
                     (SELECT COUNT(*) FROM bookings b WHERE b.time_id = t.id) AS ever_booked,
                     (SELECT COUNT(*) FROM bookings b WHERE b.time_id = t.id AND ' . self::LIVE . ') AS live
                FROM booking_times t
-              WHERE t.day BETWEEN ? AND ?
+              WHERE t.day BETWEEN ? AND ? AND t.status <> \'' . Request::STATUS . '\'
                 FOR UPDATE'
         );
         $stmt->execute([$from, $to]);
@@ -756,7 +757,8 @@ final class Schedule
         $set       = $db->prepare('UPDATE booking_times SET minutes = ?, status = ?, note = ? WHERE id = ?');
         $closedNow = [];
 
-        foreach (self::wanted($from, $to, $offerings) as $key => $want) {
+        // AN OFFERING BOOKED BY REQUEST has no times of the schedule's (`Request`).
+        foreach (self::wanted($from, $to, array_values(array_filter($offerings, static fn (array $o): bool => empty($o['requests'])))) as $key => $want) {
             if (!isset($have[$key])) {
                 $insert->execute([$want['offering_id'], $want['day'], $want['starts_at'], $want['minutes'], $want['at_once'], $want['status'], $want['note']]);
                 $result['added']++;
@@ -1053,7 +1055,9 @@ final class Schedule
     /** A day as the site writes dates. */
     public static function dayName(string $day): string
     {
-        return (new \DateTimeImmutable($day))->format(Dates::dateFormat());
+        $at = new \DateTimeImmutable($day);
+
+        return $at->format(Words::plain() ? Dates::dateFormat() : Words::dateFormat(Dates::dateFormat(), $at));
     }
 
     /** A span of days in words: one day, or from one to another. */
@@ -1100,9 +1104,30 @@ final class Schedule
         return implode(', ', $parts);
     }
 
+    /**
+     * A booking's span as the site writes it, "9:00 am to 10:30 am"; a
+     * request's stand-in time (`Request`) its part of the day alone, "morning".
+     */
+    public static function hoursName(string $startsAt, int $minutes): string
+    {
+        if (Request::partOf($startsAt) !== null) {
+            return self::timeName($startsAt);
+        }
+        $start = new \DateTimeImmutable('2000-01-01 ' . $startsAt);
+
+        return Words::label('span_time', ['from' => self::timeName($start->format('H:i:s')),
+            'to' => self::timeName($start->modify('+' . max(1, $minutes) . ' minutes')->format('H:i:s'))]);
+    }
+
     /** A time of day as the site writes times. */
     public static function timeName(string $time): string
     {
+        // A REQUEST'S STAND-IN START (`Request`): its part of the day, never a clock time.
+        $part = Request::partOf($time);
+        if ($part !== null) {
+            return Request::partName($part);
+        }
+
         return (new \DateTimeImmutable('2000-01-01 ' . $time))->format(Dates::timeFormat());
     }
 

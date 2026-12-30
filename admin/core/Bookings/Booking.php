@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Bookings;
 
 use Cms\Database\Database;
+use Cms\Site\Words;
 use PDO;
 
 /**
@@ -236,9 +237,9 @@ final class Booking
                 $lock->fetchAll();
             }
             $insert = $db->prepare(
-                'INSERT INTO bookings (time_id, offering_id, member_id, party, name, email, phone, answers, status, held_until,
+                "INSERT INTO bookings (time_id, offering_id, member_id, party, name, email, phone, answers, status, held_until,
                                        terms_version, terms_agreed_at, waiver_version, waiver_agreed_at, token, created_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ' . ($card ? 'DATE_ADD(UTC_TIMESTAMP(), INTERVAL ' . (int) $hold . ' MINUTE)' : 'NULL') . ", ?, ?, ?, ?, ?, '')"
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL " . (int) $hold . " MINUTE), NULL), ?, ?, ?, ?, ?, '')"
             );
             $ids = [];
             foreach ($lines as $line) {
@@ -250,10 +251,13 @@ final class Booking
                     return ['ok' => false, 'ids' => [], 'short' => (string) $line['product']['title'] . ' at ' . Book::when($line['time'])];
                 }
                 $d = (array) ($line['details'] ?? []);
+                // A REQUEST FOR A DAY (`Request`) WAITS ON STAFF however it is paid.
+                $pays = $card && $time['status'] !== Request::STATUS;
                 $insert->execute([
                     $time['id'], $time['offering_id'], $who['member_id'], (int) $line['quantity'],
                     mb_substr($who['name'], 0, 120), mb_substr($who['email'], 0, 190), mb_substr($who['phone'], 0, 40),
-                    json_encode((array) ($d['answers'] ?? []), JSON_UNESCAPED_UNICODE), $card ? 'pending' : 'requested',
+                    json_encode((array) ($d['answers'] ?? []), JSON_UNESCAPED_UNICODE), $pays ? 'pending' : 'requested',
+                    $pays ? 1 : 0,
                     (string) ($d['terms'] ?? ''), ($d['terms'] ?? '') !== '' ? ($d['agreed_at'] ?? null) : null,
                     (string) ($d['waiver'] ?? ''), ($d['waiver'] ?? '') !== '' ? ($d['agreed_at'] ?? null) : null,
                     self::token(),
@@ -269,6 +273,12 @@ final class Booking
         }
 
         return ['ok' => true, 'ids' => $ids, 'short' => ''];
+    }
+
+    /** What a booking's status is called, in the language of the page a visitor reads. */
+    public static function statusLabel(string $status): string
+    {
+        return isset(self::STATUSES[$status]) ? Words::label('booking_' . $status) : $status;
     }
 
     /**

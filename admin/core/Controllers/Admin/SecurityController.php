@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Controllers\Admin;
 
 use Cms\Auth\Auth;
+use Cms\Forms\Access as FormAccess;
 use Cms\Helpers\Paging;
 use Cms\Helpers\Slug;
 use Cms\Helpers\Url;
@@ -22,6 +23,7 @@ use Cms\Security\FileCheck;
 use Cms\Security\Hsts;
 use Cms\Security\LoginRedirection;
 use Cms\Security\LoginUrl;
+use Cms\Security\Passkeys;
 use Cms\Security\Passwordless;
 use Cms\Security\PasswordPolicy;
 use Cms\Security\SecurityLog;
@@ -30,79 +32,46 @@ use Cms\Security\TemporaryAccess;
 use Cms\Security\Throttle;
 use Cms\Security\TwoStep;
 use Cms\Security\Usernames;
+use Cms\Ui\SecurityScreens;
 
 /**
- * SECURITY — the screens and their tabs, among them:
+ * SECURITY: five screens, each named for what a person is there to do.
  *
- *   /admin/security                    Overview
- *   /admin/security/login-protection   Login protection
- *        ?tab=address                    Sign-in address
- *        ?tab=attempts                   Attempt limit
- *        ?tab=usernames                  Common usernames
- *        ?tab=passwords                  Password strength
- *                                        (+ "ask everyone for a new password")
- *   /admin/security/activity           Activity log
- *        ?tab=lockouts                   Lockouts
- *        ?tab=failed                     Failed sign-ins
- *        ?tab=sign-ins                   Sign-ins
+ *   /admin/security                         Overview: every protection, on or off
+ *   /admin/security/signing-in              Signing in
+ *   /admin/security/protection              Protection
+ *   /admin/security/access                  People and access
+ *   /admin/security/activity                Activity and alerts: the log's tabs,
+ *                                           and who is told (?tab=alerts)
+ *
+ * The middle three are one page each, their sections in view and opened where
+ * they stand (`SecurityScreens::SECTIONS`, `security/screen.php`). A section's
+ * own address, /admin/security/protection/captcha, opens it, and is where its
+ * form posts: `show()` and `save()` serve them all, `data()` gives each its
+ * form, and a refused save comes back as typed, nothing written.
  *
  * "Overview" and not "Dashboard": the admin's first row is already called
  * Dashboard, and two rows with one name is a column that cannot say where you
  * are. Administrators only, like every screen that changes how the site is
- * reached.
+ * reached, and every one with a setting on it asks for the password again
+ * when it was not given in the last ten minutes.
  */
 final class SecurityController
 {
     /** @var array<string, string> tab => label, in the order shown */
-    public const LOGIN_TABS = [
-        'address'   => 'Sign-in address',
-        // Where an account goes after it signs in or out (`LoginRedirection`).
-        'redirection' => 'Redirection',
-        'attempts'  => 'Attempt limit',
-        'usernames' => 'Common usernames',
-        'passwords' => 'Password strength',
-        // Accounts suspended when unused (`Accounts`).
-        'inactive'  => 'Inactive accounts',
-    ];
-
-    /** @var array<string, string> tab => label — two-step sign-in's tabs, in the order shown */
-    public const TWO_STEP_TABS = [
-        'methods'  => 'Authentication methods',
-        'policies' => 'Policies',
-        'advanced' => 'Advanced settings',
-    ];
-
-    /** @var array<string, string> tab => label — signing in without a password, in the order shown */
-    public const PASSWORDLESS_TABS = [
-        'code' => 'Code by email',
-        'link' => 'Sign-in link',
-    ];
-
-    /**
-     * @var array<string, string> tab => label, in the order shown. Named
-     * "Blocking": the whole group is Security, and two rows with one name is a
-     * column that cannot say where you are (the same reason the Overview is
-     * not called Dashboard).
-     */
-    public const BLOCKING_TABS = [
-        'captcha'     => 'CAPTCHA',
-        'addresses'   => 'Addresses',
-        'enumeration' => 'User enumeration',
-    ];
-
-    /** @var array<string, string> tab => label, in the order shown */
     public const LOG_TABS = [
-        'lockouts'      => 'Lockouts',
-        'failed'        => 'Failed sign-ins',
-        'sign-ins'      => 'Sign-ins',
-        'enumeration'   => 'Enumeration',
+        'lockouts'    => 'Lockouts',
+        'failed'      => 'Failed sign-ins',
+        'sign-ins'    => 'Sign-ins',
+        // Someone looking for usernames (`Enumeration`).
+        'enumeration' => 'Username lookups',
         // Who changed what (`Audit`).
-        'changes'       => 'Changes',
+        'changes'     => 'Changes',
         // Who is told about the door's events, and how (`Alerts`).
-        'notifications' => 'Notifications',
+        'alerts'      => 'Alerts',
     ];
 
-    /** @var array<string, string> period => label — the Overview's filter */
+    /** @var array<string, string> period => label, the Overview's filter */
     public const PERIODS = [
         'today'      => 'Today',
         '7'          => 'Last 7 days',
@@ -158,329 +127,386 @@ final class SecurityController
             8
         )['items'];
 
-        $limit     = Throttle::settings();
-        $moved     = LoginUrl::enabled();
-        $signInUrl = LoginUrl::url();
-        $usernames = Usernames::settings();
-        $pending   = User::pendingPasswordChanges();
-        $rule      = PasswordPolicy::summary();
-        $twoStep   = ['policy' => TwoStep::policySummary(), 'adoption' => TwoStep::adoption(), 'ready' => TwoStep::ready()];
-        $blocking  = ['captcha' => Challenge::mode(), 'addresses' => AddressRules::settings()];
-        $account   = AccountLock::settings();
-        $inactive       = Accounts::settings();
-        $suspendedCount = count(Accounts::suspended());
-        $passwordless = Passwordless::settings();
-        // Temporary access still running — swept above, with the
-        // inactivity rule.
-        $temporaryRunning = count(array_filter(TemporaryAccess::all(),
-            static fn (array $a): bool => in_array(TemporaryAccess::state($a, time()), ['active', 'used'], true)));
-        // The CMS's files, compared now — about 60 ms.
-        $files = FileCheck::compare();
-        FileCheck::note($files);
-
-        $this->render('security/overview.php', 'Security', compact(
-            'user', 'period', 'counts', 'recent', 'limit', 'account', 'moved', 'signInUrl', 'usernames', 'pending', 'rule',
-            'twoStep', 'blocking', 'inactive', 'suspendedCount', 'files', 'passwordless', 'temporaryRunning'
-        ) + ['emailSends' => Alerts::emailSends()]);
+        $this->render('security/overview.php', 'Security', compact('user', 'period', 'counts', 'recent'));
     }
 
-    // ── Passwordless ────────────────────────────────────────────────────────
+    // ── The three screens of settings ───────────────────────────────────────
 
-    public function passwordless(array $vars = []): void
+    /** GET /admin/security/{screen}[/{section}]: one screen, `{section}` open. */
+    public function show(array $vars = []): void
     {
         Auth::requireRole('admin');
-        $tab = (string) ($_GET['tab'] ?? 'code');
-        $tab = isset(self::PASSWORDLESS_TABS[$tab]) ? $tab : 'code';
-        TwoStep::requireConfirmed('/admin/security/passwordless?tab=' . $tab);
+        [$screen, $open] = $this->where($vars);
+        // Back to the same place after the password: a rule or an account
+        // being edited is named in the address.
+        $query = http_build_query(array_filter(['rule' => (int) ($_GET['rule'] ?? 0), 'renew' => (int) ($_GET['renew'] ?? 0)]));
+        TwoStep::requireConfirmed('/admin/security/' . $screen . ($open !== '' ? '/' . $open : '') . ($query !== '' ? '?' . $query : ''));
 
-        $this->renderPasswordlessSettings($tab, [], false);
+        $this->screen($screen, $open);
     }
 
-    /**
-     * One way at a time — each tab is its own form. On failure nothing is
-     * written, and the form comes back as typed.
-     */
-    public function savePasswordless(array $vars = []): void
+    /** POST /admin/security/{screen}/{section}: one section's form. */
+    public function save(array $vars = []): void
     {
         Auth::requireRole('admin');
-        $tab = (string) ($_POST['_tab'] ?? '');
-        $tab = isset(self::PASSWORDLESS_TABS[$tab]) ? $tab : 'code';
-        TwoStep::requireConfirmed('/admin/security/passwordless?tab=' . $tab);
+        [$screen, $section] = $this->where($vars);
+        TwoStep::requireConfirmed('/admin/security/' . $screen . ($section !== '' ? '/' . $section : ''));
 
-        $on     = ($_POST['enabled'] ?? '') === '1';
-        $raw    = trim((string) ($_POST['minutes'] ?? ''));
-        $roles  = Passwordless::parseRoles(implode(',', array_map('strval', (array) ($_POST['roles'] ?? []))));
-        $posted = ['enabled' => $on, 'minutes' => $raw, 'roles' => $roles];
-        $errors = [];
-
-        [$min, $max] = Passwordless::LIMITS[$tab];
-        if (!ctype_digit($raw) || (int) $raw < $min || (int) $raw > $max) {
-            $errors[] = sprintf('Minutes must be a whole number from %d to %d.', $min, $max);
+        if ($section === 'temporary') {
+            $this->screen($screen, $section, $this->saveTemporary());
+            return;
         }
-        if ($on && $roles === []) {
-            $errors[] = 'Choose who may sign in this way, or switch it off.';
+        [$errors, $typed] = match ($section) {
+            'two-step'  => $this->saveTwoStep(),
+            'by-email'  => $this->saveByEmail(),
+            'passwords' => $this->savePasswords(),
+            'address'   => $this->saveAddress(),
+            'redirects' => $this->saveRedirects(),
+            'attempts'  => $this->saveAttempts(),
+            'captcha'   => $this->saveCaptcha(),
+            'addresses' => $this->saveAddresses(),
+            'usernames' => $this->saveUsernames(),
+            'https'     => $this->saveHttps(),
+            'inactive'  => $this->saveInactive(),
+            'forms'     => $this->saveForms(),
+            // Passkeys post to `PasskeyController`, and Core files has nothing to save.
+            default     => [null, []],
+        };
+        if ($errors === null) {
+            header('Location: ' . Url::admin('security/' . $screen . ($section !== '' ? '/' . $section : '')), true, 303);
+            exit;
         }
-        if ($errors === []) {
-            Option::setMany($tab === 'code'
-                ? [Passwordless::CODE_KEY => $on ? '1' : '0', Passwordless::CODE_MINUTES_KEY => (string) (int) $raw, Passwordless::CODE_ROLES_KEY => implode(',', $roles)]
-                : [Passwordless::LINK_KEY => $on ? '1' : '0', Passwordless::LINK_MINUTES_KEY => (string) (int) $raw, Passwordless::LINK_ROLES_KEY => implode(',', $roles)]);
-        }
 
-        $this->renderPasswordlessSettings($tab, $errors, $errors === [], $errors === [] ? [] : $posted);
-    }
-
-    /** @param array<string, mixed> $posted  what was typed, after a refused save */
-    private function renderPasswordlessSettings(string $tab, array $errors, bool $saved, array $posted = []): void
-    {
-        $s    = Passwordless::settings();
-        $form = $posted !== []
-            ? $posted
-            : ['enabled' => $s[$tab], 'minutes' => (string) $s[$tab . '_minutes'], 'roles' => $s[$tab . '_roles']];
-
-        $this->render('security/passwordless.php', 'Passwordless', [
-            'user'       => Auth::user(),
-            'tab'        => $tab,
-            'errors'     => $errors,
-            'saved'      => $saved,
-            'form'       => $form,
-            'settings'   => $s,
-            'smtpHost'   => trim((string) Option::get('smtp_host', '')),
-            'emailSends' => Alerts::emailSends(),
+        // WHERE THE SIGN-IN PAGE IS NOW is the one thing not to leave this
+        // screen without, so moving it says the address, as a link to keep.
+        $moved = $section === 'address' && $errors === [] && LoginUrl::enabled();
+        $this->screen($screen, $section, [
+            'errors' => $errors,
+            'typed'  => $typed,
+            'notice' => $errors !== [] ? null : ($moved ? 'Saved. The sign-in page is now at' : 'Settings saved.'),
+            'at'     => $moved ? LoginUrl::url() : null,
         ]);
     }
 
-    // ── Temporary access ────────────────────────────────────────────────────
-
     /**
-     * Security → Temporary access: the accounts given it, and the form that
-     * gives it. `?renew=ID` turns the form into that account's renewal.
+     * GET: an address a setting had before Security was five screens, to the
+     * section it is now, with whatever else the address asked for.
      */
-    public function temporaryAccess(array $vars = []): void
+    public function moved(array $vars = []): void
     {
         Auth::requireRole('admin');
-        TwoStep::requireConfirmed('/admin/security/temporary-access');
-        // Whatever has run out is ended before it is listed (`TemporaryAccess::sweep()`).
-        Accounts::sweep();
+        $was  = trim((string) preg_replace('~^/admin/security/~', '', \Cms\Ui\AdminMenu::here()), '/');
+        $tab  = is_string($_GET['tab'] ?? null) ? $_GET['tab'] : '';
+        $rest = array_filter(array_diff_key($_GET, ['tab' => 1]), 'is_string');
 
-        $renew = (int) ($_GET['renew'] ?? 0);
-        $this->renderTemporaryAccess([], null, null, $renew > 0 && TemporaryAccess::of($renew) !== null ? $renew : null, []);
+        header('Location: ' . SecurityScreens::href(SecurityScreens::movedTo($was, $tab) ?? 'address', http_build_query($rest)), true, 302);
+        exit;
     }
 
     /**
-     * Give, renew, a new link, or revoke — `_do` says which. A link is shown
-     * on the page this returns, and never again: only its hash is kept.
+     * The screen and the section an address names: the router's pattern has the
+     * screens, and a section the screen does not have opens none.
+     *
+     * @return array{0: string, 1: string}
      */
-    public function saveTemporaryAccess(array $vars = []): void
+    private function where(array $vars): array
     {
-        Auth::requireRole('admin');
-        TwoStep::requireConfirmed('/admin/security/temporary-access');
-        Accounts::sweep();
+        $screen  = (string) ($vars['screen'] ?? '');
+        $section = (string) ($vars['section'] ?? '');
 
-        $do     = (string) ($_POST['_do'] ?? 'give');
-        $id     = (int) ($_POST['user_id'] ?? 0);
-        $by     = (int) (Auth::user()['id'] ?? 0);
-        $access = $id > 0 ? TemporaryAccess::of($id) : null;
+        return [$screen, isset(SecurityScreens::SECTIONS[$screen][$section]) ? $section : ''];
+    }
 
-        if ($do === 'revoke' && $access !== null) {
-            $ended = TemporaryAccess::end($id, $by);
-            $this->renderTemporaryAccess($ended ? [] : ['That access had already ended.'], $ended ? 'Revoked. Its browsers are signed out, and its link no longer works.' : null, null, null, []);
-            return;
+    /**
+     * One screen drawn: every section with its state and its form, the one
+     * named open. `$did` is what a save made of that one: its errors and what
+     * was typed, a line to say, and temporary access's own (a link just made,
+     * an account being renewed).
+     *
+     * @param array{errors?: list<string>, typed?: array<string, mixed>, notice?: string|null, at?: string|null, made?: array<string, mixed>|null, renew?: int|null} $did
+     */
+    private function screen(string $screen, string $open, array $did = []): void
+    {
+        // Whatever has run out, or gone unused too long, is ended before any
+        // account is counted or listed (`Accounts`, `TemporaryAccess::sweep()`).
+        if ($screen === 'access') {
+            Accounts::sweep();
         }
-        if ($do === 'link' && $access !== null) {
-            $token = TemporaryAccess::newLink($id);
-            $this->renderTemporaryAccess($token === null ? ['That access is used up or has ended. Renew it to make a new link.'] : [], null,
-                $token === null ? null : ['user_id' => $id, 'link' => TemporaryAccess::link($token), 'how' => 'replaced'], null, []);
-            return;
+        $notice = $did['notice'] ?? ($did === [] ? $this->said($open) : null);
+        $parts  = [];
+        foreach (SecurityScreens::SECTIONS[$screen] as $section => [$title, $mark]) {
+            $here            = $section === $open;
+            $parts[$section] = [
+                'title'  => $title,
+                'mark'   => $mark,
+                'open'   => $here,
+                'state'  => SecurityScreens::state($section),
+                'notice' => $here ? $notice : null,
+                'at'     => $here ? ($did['at'] ?? null) : null,
+                'errors' => $here ? ($did['errors'] ?? []) : [],
+                'typed'  => $here && ($did['errors'] ?? []) !== [],
+                'data'   => $this->data($section, $here ? ($did['typed'] ?? []) : [], $here ? $did : []),
+            ];
         }
 
-        // Give, or renew: the same terms. Renewing keeps the account's own
-        // address, name and role.
-        $renew  = $do === 'renew' && $access !== null ? $id : null;
-        $posted = [
-            'email' => trim((string) ($_POST['email'] ?? '')),
-            'name'  => trim((string) ($_POST['name'] ?? '')),
-            'role'  => (string) ($_POST['role'] ?? ''),
-            'count' => trim((string) ($_POST['count'] ?? '')),
-            'unit'  => (string) ($_POST['unit'] ?? ''),
-            'uses'  => trim((string) ($_POST['uses'] ?? '')),
-        ];
+        $this->render('security/screen.php', SecurityScreens::SCREENS[$screen], [
+            'user' => Auth::user(), 'screen' => $screen, 'parts' => $parts,
+        ]);
+    }
+
+    /** What a section says when something else sent the person here: a link, a restore, a passkey. */
+    private function said(string $section): ?string
+    {
+        $asked = $_GET['asked'] ?? null;
+
+        return match (true) {
+            $section === 'passwords' && is_string($asked) && ctype_digit($asked)
+                => ((int) $asked === 1 ? '1 account' : (int) $asked . ' accounts') . ' signed out and asked for a new password.',
+            $section === 'inactive' && isset($_GET['restored']) => 'Restored. It can sign in again.',
+            $section === 'passkeys'                             => Passkeys::DONE[(string) ($_GET['done'] ?? '')] ?? null,
+            default                                             => null,
+        };
+    }
+
+    /**
+     * What a section's form is drawn from: what is stored, or what was typed
+     * when a save was refused.
+     *
+     * @param array<string, mixed> $typed
+     * @param array<string, mixed> $did
+     * @return array<string, mixed>
+     */
+    private function data(string $section, array $typed, array $did): array
+    {
+        switch ($section) {
+            case 'passkeys':
+                return ['targetId' => (int) (Auth::user()['id'] ?? 0)];
+
+            case 'two-step':
+                return ['settings' => $typed !== [] ? array_merge(TwoStep::settings(), $typed) : TwoStep::settings(), 'adoption' => TwoStep::adoption(),
+                        'ready' => TwoStep::ready(), 'enforced' => Auth::enforcesPasswordChanges()];
+
+            case 'by-email':
+                return ['form' => $typed !== [] ? $typed : Passwordless::settings(), 'emailSends' => Alerts::emailSends()];
+
+            case 'passwords':
+                return ['passwords' => $typed !== [] ? array_merge(PasswordPolicy::settings(), $typed) : PasswordPolicy::settings(),
+                        'pending' => User::pendingPasswordChanges(), 'enforced' => Auth::enforcesPasswordChanges()];
+
+            case 'address':
+                return [
+                    // THE ADDRESS IN FORCE, or what a refused save typed. One
+                    // stored while the page was not moved (an earlier release's
+                    // switch left off, `security.php login-url off`) is not
+                    // shown: an address in the box says the page is there.
+                    'address'   => ['slug' => $typed['slug'] ?? (LoginUrl::enabled() ? LoginUrl::slug() : ''), 'redirect' => $typed['redirect'] ?? LoginUrl::redirect()],
+                    'moved'     => LoginUrl::enabled(),
+                    'signInUrl' => LoginUrl::url(),
+                    'siteUrl'   => rtrim(Url::public(), '/') . '/',
+                ];
+
+            // The rules, the pages and accounts a rule may name, and the rule
+            // being edited: as typed after a refused save, or `?rule=ID`.
+            case 'redirects':
+                $redirection = LoginRedirection::settings();
+                if (($typed['part'] ?? '') === 'settings') {
+                    $redirection = ['on' => $typed['on'], 'fallback' => $typed['fallback'], 'fallback_url' => $typed['fallback_url']] + $redirection;
+                }
+                $editing = ($typed['part'] ?? '') === 'rule' ? $typed['rule'] : null;
+                $wanted  = (int) ($_GET['rule'] ?? 0);
+                foreach ($editing === null && $wanted > 0 ? $redirection['rules'] : [] as $r) {
+                    $editing = (int) ($r['id'] ?? 0) === $wanted ? $r : $editing;
+                }
+
+                return ['redirection' => $redirection, 'editing' => $editing, 'redirectUsers' => User::all(),
+                        'redirectPages' => array_values(array_filter(Page::all(), static fn (array $p): bool => \Cms\Models\Post::reachable($p)))];
+
+            case 'attempts':
+                $s = Throttle::settings();
+                $a = AccountLock::settings();
+
+                return ['limit' => $typed !== [] ? $typed : [
+                    'enabled'          => $s['enabled'] ? '1' : '0',
+                    'attempts'         => (string) $s['attempts'],
+                    'minutes'          => (string) $s['minutes'],
+                    'escalate_after'   => (string) $s['escalate_after'],
+                    'escalate_hours'   => (string) $s['escalate_hours'],
+                    'account_enabled'  => $a['enabled'] ? '1' : '0',
+                    'account_attempts' => (string) $a['attempts'],
+                    'account_minutes'  => (string) $a['minutes'],
+                    'message'          => $s['message'],
+                ], 'active' => Throttle::activeCount()];
+
+            case 'captcha':
+                return ['captcha' => (string) ($typed['mode'] ?? Challenge::mode())];
+
+            case 'addresses':
+                return ['addresses' => $typed !== [] ? $typed : AddressRules::settings(), 'mine' => ClientIp::display(ClientIp::get())];
+
+            case 'usernames':
+                return ['usernames' => Usernames::settings(), 'logging' => Enumeration::logging()];
+
+            case 'https':
+                return ['form' => $typed !== [] ? $typed : Hsts::settings(), 'https' => str_starts_with(strtolower((string) BASE_URL), 'https://'),
+                        'header' => Hsts::value(Hsts::settings(), (string) BASE_URL)];
+
+            case 'files':
+                return ['result' => SecurityScreens::files(), 'last' => FileCheck::last()];
+
+            case 'temporary':
+                return $this->temporary($typed, $did);
+
+            case 'inactive':
+                $stored = Accounts::settings();
+
+                return ['inactive' => $typed !== [] ? ['enabled' => $typed['enabled'] === '1', 'days' => $typed['days'], 'roles' => $typed['roles'], 'since' => $stored['since']] : $stored,
+                        'suspended' => Accounts::suspended()];
+
+            case 'forms':
+                return ['roles' => $typed !== [] ? $typed : FormAccess::settings()];
+        }
+
+        return [];
+    }
+
+    // ── Signing in ──────────────────────────────────────────────────────────
+
+    /**
+     * Two-step sign-in, all of it in one form. The refusal that matters: roles
+     * that must use it and no method to use, which would stop every account
+     * the policy covers at a setup screen offering nothing.
+     *
+     * @return array{0: list<string>, 1: array<string, mixed>}
+     */
+    private function saveTwoStep(): array
+    {
+        $flag    = static fn (string $name): bool => ($_POST[$name] ?? '') === '1';
+        $roles   = array_values(array_intersect(array_keys(TwoStep::ROLE_NAMES), array_map('strval', (array) ($_POST['roles'] ?? []))));
+        $grace   = trim((string) ($_POST['grace_days'] ?? ''));
+        $days    = (string) ($_POST['remember_days'] ?? '');
+        $minutes = trim((string) ($_POST['code_minutes'] ?? ''));
+        $typed   = ['app' => $flag('app'), 'email' => $flag('email'), 'remember' => $flag('remember'), 'roles' => $roles,
+                    'grace_days' => $grace, 'remember_days' => (int) $days, 'code_minutes' => $minutes];
         $errors  = [];
-        $seconds = TemporaryAccess::lifespan($posted['count'], $posted['unit']);
-        $uses    = TemporaryAccess::uses($posted['uses']);
-        if ($renew === null) {
-            if (!filter_var($posted['email'], FILTER_VALIDATE_EMAIL)) {
-                $errors[] = 'Enter the email address of the person it is for.';
-            } elseif (User::emailExists($posted['email'])) {
-                $errors[] = 'An account already has that email address.';
-            }
-            if (mb_strlen($posted['name']) > 100) {
-                $errors[] = 'The name can be at most 100 characters.';
-            }
-            if (!isset(TemporaryAccess::ROLES[$posted['role']])) {
-                $errors[] = 'Choose Editor or Author.';
-            }
+
+        if ($roles !== [] && !$typed['app'] && !$typed['email']) {
+            $errors[] = 'Keep the authenticator app or codes by email on while anyone must use two-step sign-in: with neither, nobody could set it up.';
         }
-        if ($seconds === null) {
-            $errors[] = 'It lasts from an hour to 365 days.';
+        [$lo, $hi] = TwoStep::GRACE_RANGE;
+        if (!ctype_digit($grace) || (int) $grace < $lo || (int) $grace > $hi) {
+            $errors[] = sprintf('The grace period must be a whole number of days from %d to %d.', $lo, $hi);
         }
-        if ($uses === null) {
-            $errors[] = sprintf('Uses must be a whole number from %d to %d.', TemporaryAccess::USES[0], TemporaryAccess::USES[1]);
+        if (!in_array((int) $days, TwoStep::REMEMBER_CHOICES, true)) {
+            $errors[] = 'Choose how long a browser is remembered.';
+        }
+        [$lo, $hi] = TwoStep::CODE_MINUTES_RANGE;
+        if (!ctype_digit($minutes) || (int) $minutes < $lo || (int) $minutes > $hi) {
+            $errors[] = sprintf('An emailed code must work for a whole number of minutes from %d to %d.', $lo, $hi);
         }
         if ($errors !== []) {
-            $this->renderTemporaryAccess($errors, null, null, $renew, $posted);
-            return;
+            return [$errors, $typed];
         }
 
-        if ($renew !== null) {
-            $made = ['user_id' => $renew, 'link' => TemporaryAccess::link((string) TemporaryAccess::renew($renew, (int) $seconds, (int) $uses, $by)), 'how' => 'renewed'];
-        } else {
-            $new  = TemporaryAccess::create($posted['email'], $posted['name'], $posted['role'], (int) $seconds, (int) $uses, $by);
-            $made = ['user_id' => $new['user_id'], 'link' => TemporaryAccess::link($new['token']), 'how' => 'given'];
-        }
-        $this->renderTemporaryAccess([], null, $made, null, []);
+        Option::setMany([
+            TwoStep::APP_KEY           => $typed['app'] ? '1' : '0',
+            TwoStep::EMAIL_KEY         => $typed['email'] ? '1' : '0',
+            TwoStep::REMEMBER_KEY      => $typed['remember'] ? '1' : '0',
+            TwoStep::ROLES_KEY         => implode(',', $roles),
+            TwoStep::GRACE_KEY         => (string) (int) $grace,
+            TwoStep::REMEMBER_DAYS_KEY => (string) (int) $days,
+            TwoStep::CODE_MINUTES_KEY  => (string) (int) $minutes,
+        ]);
+        TwoStep::forget();
+
+        return [[], []];
     }
 
     /**
-     * @param list<string>              $errors
-     * @param array<string, mixed>|null $made    a link just made — shown this once
-     * @param array<string, string>     $posted  what was typed, after a refused save
+     * A code or a link by email, both ways in one form.
+     *
+     * @return array{0: list<string>, 1: array<string, mixed>}
      */
-    private function renderTemporaryAccess(array $errors, ?string $notice, ?array $made, ?int $renew, array $posted): void
+    private function saveByEmail(): array
     {
-        if ($made !== null) {
-            $made += ['access' => TemporaryAccess::of((int) $made['user_id']), 'account' => User::find((int) $made['user_id'])];
-        }
-        $renewing = $renew !== null ? ['access' => TemporaryAccess::of($renew), 'account' => User::find($renew)] : null;
-        $form     = $posted !== [] ? $posted : [
-            'email' => '', 'name' => '', 'role' => 'editor',
-            'count' => (string) TemporaryAccess::DEFAULT_DAYS, 'unit' => 'days', 'uses' => (string) TemporaryAccess::DEFAULT_USES,
-        ];
-
-        $this->render('security/temporary-access.php', 'Temporary access', [
-            'user'     => Auth::user(),
-            'errors'   => $errors,
-            'notice'   => $notice,
-            'made'     => $made,
-            'renewing' => $renewing,
-            'form'     => $form,
-            'accesses' => TemporaryAccess::all(),
-            'now'      => time(),
-        ]);
-    }
-
-    // ── HTTPS ───────────────────────────────────────────────────────────────
-
-    /** Security → HTTPS: HTTP Strict Transport Security, an owner's decision. */
-    public function https(array $vars = []): void
-    {
-        Auth::requireRole('admin');
-        TwoStep::requireConfirmed('/admin/security/https');
-
-        $this->renderHttps([], false, null);
-    }
-
-    public function saveHttps(array $vars = []): void
-    {
-        Auth::requireRole('admin');
-        TwoStep::requireConfirmed('/admin/security/https');
-
-        $posted = [
-            'on'         => ($_POST['enabled'] ?? '') === '1',
-            'max_age'    => (int) ($_POST['max_age'] ?? 0),
-            'subdomains' => ($_POST['subdomains'] ?? '') === '1',
-            'preload'    => ($_POST['preload'] ?? '') === '1',
-        ];
+        $typed  = [];
         $errors = [];
-        if (!isset(Hsts::AGES[$posted['max_age']])) {
-            $errors[] = 'Choose how long browsers remember it.';
+        foreach (['code' => 'A code', 'link' => 'A link'] as $way => $label) {
+            $typed[$way]              = ($_POST[$way . '_on'] ?? '') === '1';
+            $typed[$way . '_minutes'] = trim((string) ($_POST[$way . '_minutes'] ?? ''));
+            $typed[$way . '_roles']   = Passwordless::parseRoles(implode(',', array_map('strval', (array) ($_POST[$way . '_roles'] ?? []))));
+            [$min, $max] = Passwordless::LIMITS[$way];
+            if (!ctype_digit($typed[$way . '_minutes']) || (int) $typed[$way . '_minutes'] < $min || (int) $typed[$way . '_minutes'] > $max) {
+                $errors[] = sprintf('%s: minutes must be a whole number from %d to %d.', $label, $min, $max);
+            }
+            if ($typed[$way] && $typed[$way . '_roles'] === []) {
+                $errors[] = $label . ': choose who may sign in this way, or switch it off.';
+            }
         }
-        if ($posted['on'] && !str_starts_with(strtolower((string) BASE_URL), 'https://')) {
-            $errors[] = 'This site\'s address is not HTTPS (config.php, base_url), so there is nothing to keep browsers on.';
-        }
-        if ($posted['preload'] && (!$posted['subdomains'] || $posted['max_age'] < Hsts::PRELOAD_MIN_AGE)) {
-            $errors[] = 'A preload list takes only a year or more, with every subdomain.';
-        }
-        if ($errors === []) {
-            Option::setMany([
-                Hsts::ON_KEY => $posted['on'] ? '1' : '0', Hsts::MAX_AGE_KEY => (string) $posted['max_age'],
-                Hsts::SUBDOMAINS_KEY => $posted['subdomains'] ? '1' : '0', Hsts::PRELOAD_KEY => $posted['preload'] ? '1' : '0',
-            ]);
+        if ($errors !== []) {
+            return [$errors, $typed];
         }
 
-        $this->renderHttps($errors, $errors === [], $errors === [] ? null : $posted);
-    }
-
-    /** @param array<string, mixed>|null $posted  what was chosen, after a refused save */
-    private function renderHttps(array $errors, bool $saved, ?array $posted): void
-    {
-        $form = $posted ?? Hsts::settings();
-
-        $this->render('security/https.php', 'HTTPS', [
-            'user'   => Auth::user(),
-            'errors' => $errors,
-            'saved'  => $saved,
-            'form'   => $form,
-            'https'  => str_starts_with(strtolower((string) BASE_URL), 'https://'),
-            'header' => Hsts::value(Hsts::settings(), (string) BASE_URL),
+        Option::setMany([
+            Passwordless::CODE_KEY         => $typed['code'] ? '1' : '0',
+            Passwordless::CODE_MINUTES_KEY => (string) (int) $typed['code_minutes'],
+            Passwordless::CODE_ROLES_KEY   => implode(',', $typed['code_roles']),
+            Passwordless::LINK_KEY         => $typed['link'] ? '1' : '0',
+            Passwordless::LINK_MINUTES_KEY => (string) (int) $typed['link_minutes'],
+            Passwordless::LINK_ROLES_KEY   => implode(',', $typed['link_roles']),
         ]);
+
+        return [[], []];
     }
 
-    // ── Files ───────────────────────────────────────────────────────────────
+    /** @return array{0: list<string>, 1: array<string, mixed>} */
+    private function savePasswords(): array
+    {
+        // The rules ticked, as `PasswordPolicy::settings()` names them, so a
+        // refused length brings them back as they were left.
+        $posted = ['min' => trim((string) ($_POST['min'] ?? ''))];
+        foreach (['mixed_case', 'digit', 'symbol', 'common', 'personal', 'existing'] as $rule) {
+            $posted[$rule] = ($_POST[$rule] ?? '') === '1';
+        }
+        [$lo, $hi] = PasswordPolicy::MIN_RANGE;
+        if (!ctype_digit($posted['min']) || (int) $posted['min'] < $lo || (int) $posted['min'] > $hi) {
+            return [[sprintf('The minimum length must be a whole number from %d to %d.', $lo, $hi)], $posted];
+        }
+
+        $flag = static fn (string $name): string => $posted[$name] ? '1' : '0';
+        Option::setMany([
+            PasswordPolicy::MIN_KEY      => (string) (int) $posted['min'],
+            PasswordPolicy::CASE_KEY     => $flag('mixed_case'),
+            PasswordPolicy::DIGIT_KEY    => $flag('digit'),
+            PasswordPolicy::SYMBOL_KEY   => $flag('symbol'),
+            PasswordPolicy::COMMON_KEY   => $flag('common'),
+            PasswordPolicy::PERSONAL_KEY => $flag('personal'),
+            PasswordPolicy::EXISTING_KEY => $flag('existing'),
+        ]);
+        PasswordPolicy::forget();
+
+        return [[], []];
+    }
 
     /**
-     * Security → Files: the CMS's files against what their release shipped,
-     * compared now (`FileCheck`) — and, like any check, a new set of
-     * differences is logged here.
+     * POST — every other account must choose a new password, and is signed out
+     * now. The one pressing it is exempt: they are here, signed in, and just
+     * proved it.
      */
-    public function files(array $vars = []): void
+    public function resetAllPasswords(array $vars = []): void
     {
         Auth::requireRole('admin');
-        TwoStep::requireConfirmed('/admin/security/files');
+        TwoStep::requireConfirmed('/admin/security/signing-in/passwords');
+        $me = (int) (Auth::user()['id'] ?? 0);
 
-        $result = FileCheck::compare();
-        FileCheck::note($result);
-        $last = FileCheck::last();
+        $n = User::flagEveryonePasswordChange($me);
+        // The version bump above already ends those sessions; their rows go
+        // too, or each account's "Where this account is signed in" would go on
+        // listing browsers that are no longer signed in.
+        Sessions::revokeEveryoneBut($me);
+        SecurityLog::record(SecurityLog::PASSWORDS_RESET, null, $me, $n . ' accounts asked for a new password');
 
-        $this->render('security/files.php', 'Files', compact('result', 'last'));
-    }
-
-    // ── Login protection ────────────────────────────────────────────────────
-
-    public function loginProtection(array $vars = []): void
-    {
-        Auth::requireRole('admin');
-        TwoStep::requireConfirmed('/admin/security/login-protection?tab=' . preg_replace('/[^a-z-]/', '', (string) ($_GET['tab'] ?? 'address')));
-
-        $tab = (string) ($_GET['tab'] ?? 'address');
-        $this->renderLoginProtection(isset(self::LOGIN_TABS[$tab]) ? $tab : 'address', [], false);
-    }
-
-    public function saveLoginProtection(array $vars = []): void
-    {
-        Auth::requireRole('admin');
-        TwoStep::requireConfirmed('/admin/security/login-protection?tab=' . preg_replace('/[^a-z-]/', '', (string) ($_POST['_tab'] ?? 'address')));
-
-        $tab    = (string) ($_POST['_tab'] ?? '');
-        $errors = [];
-        $posted = [];
-
-        if ($tab === 'address') {
-            [$errors, $posted] = $this->saveAddress();
-        } elseif ($tab === 'attempts') {
-            [$errors, $posted] = $this->saveAttempts();
-        } elseif ($tab === 'usernames') {
-            [$errors, $posted] = $this->saveUsernames();
-        } elseif ($tab === 'passwords') {
-            [$errors, $posted] = $this->savePasswords();
-        } elseif ($tab === 'inactive') {
-            [$errors, $posted] = $this->saveInactive();
-        } elseif ($tab === 'redirection') {
-            [$errors, $posted] = $this->saveRedirection();
-        } else {
-            $tab = 'address';
-        }
-
-        $this->renderLoginProtection($tab, $errors, $errors === [], $posted);
+        header('Location: ' . SecurityScreens::href('passwords', 'asked=' . $n), true, 303);
+        exit;
     }
 
     /**
@@ -548,6 +574,110 @@ final class SecurityController
         return [[], []];
     }
 
+    /**
+     * After signing in and out: the switch and the fallback, one rule, or a
+     * rule deleted — `_part` says which. On failure nothing is written, and
+     * the form comes back as typed.
+     *
+     * @return array{0: list<string>, 1: array<string, mixed>}
+     */
+    private function saveRedirects(): array
+    {
+        $s    = LoginRedirection::settings();
+        $part = (string) ($_POST['_part'] ?? '');
+
+        if ($part === 'settings') {
+            $on       = ($_POST['enabled'] ?? '') === '1';
+            $fallback = ($_POST['fallback'] ?? '') === 'url' ? 'url' : 'dashboard';
+            $url      = trim((string) ($_POST['fallback_url'] ?? ''));
+            $posted   = ['part' => 'settings', 'on' => $on, 'fallback' => $fallback, 'fallback_url' => $url];
+            if ($fallback === 'url' && LoginRedirection::sitePath($url) === null) {
+                return [['The fallback must be an address on this site, beginning with /.'], $posted];
+            }
+            Option::setMany([LoginRedirection::ON_KEY => $on ? '1' : '0', LoginRedirection::FALLBACK_KEY => $fallback,
+                             LoginRedirection::FALLBACK_URL_KEY => $fallback === 'url' ? $url : '']);
+            return [[], []];
+        }
+
+        if ($part === 'delete') {
+            $id    = (int) ($_POST['rule'] ?? 0);
+            $rules = array_values(array_filter($s['rules'], static fn (array $r): bool => (int) ($r['id'] ?? 0) !== $id));
+            Option::set(LoginRedirection::RULES_KEY, (string) json_encode($rules, JSON_UNESCAPED_SLASHES));
+            return [[], []];
+        }
+
+        // One rule, new or edited.
+        $id     = (int) ($_POST['rule'] ?? 0);
+        $who    = (string) ($_POST['who'] ?? '');
+        $roles  = array_values(array_intersect(array_keys(LoginRedirection::ROLES), array_map('strval', (array) ($_POST['roles'] ?? []))));
+        $known  = array_map(static fn (array $u): int => (int) $u['id'], User::all());
+        $users  = array_values(array_intersect($known, array_map('intval', (array) ($_POST['users'] ?? []))));
+        $target = static fn (string $event): array => [
+            'type'  => (string) ($_POST[$event . '_type'] ?? ''),
+            'value' => ($_POST[$event . '_type'] ?? '') === 'page' ? (string) (int) ($_POST[$event . '_page'] ?? 0) : trim((string) ($_POST[$event . '_url'] ?? '')),
+        ];
+        $rule   = ['id' => $id, 'who' => $who, 'roles' => $roles, 'users' => $users,
+                   'login' => $target('login'), 'logout' => $target('logout'), 'order' => trim((string) ($_POST['order'] ?? '0'))];
+        $posted = ['part' => 'rule', 'rule' => $rule];
+        $errors = [];
+
+        if (!isset(LoginRedirection::WHO[$who])) {
+            $errors[] = 'Choose who the rule is for.';
+        } elseif ($who === 'role' && $roles === []) {
+            $errors[] = 'Choose at least one role.';
+        } elseif ($who === 'user' && $users === []) {
+            $errors[] = 'Choose at least one account.';
+        }
+        foreach (['login' => 'signing in', 'logout' => 'signing out'] as $event => $words) {
+            $t = $rule[$event];
+            if ($event === 'logout' && ($t['type'] === '' || $t['type'] === 'none')) {
+                $rule['logout'] = ['type' => 'none', 'value' => ''];
+                continue;
+            }
+            if ($t['type'] === 'page') {
+                $page = Page::find((int) $t['value']);
+                if ($page === null || !\Cms\Models\Post::reachable($page)) {
+                    $errors[] = 'Choose a published or unlisted page for after ' . $words . '.';
+                }
+            } elseif ($t['type'] === 'url') {
+                // Placeholders are filled at sign-in; the rest must already be a path on this site.
+                if (LoginRedirection::sitePath(str_replace(LoginRedirection::PLACEHOLDERS, 'x', (string) $t['value'])) === null) {
+                    $errors[] = 'The address after ' . $words . ' must be on this site, beginning with /.';
+                }
+            } else {
+                $errors[] = 'Choose where to go after ' . $words . '.';
+            }
+        }
+        if (!ctype_digit((string) $rule['order']) || (int) $rule['order'] > 999) {
+            $errors[] = 'The order is a whole number from 0 to 999.';
+        }
+        $posted['rule'] = $rule;
+        if ($errors !== []) {
+            return [$errors, $posted];
+        }
+
+        $rule['order'] = (int) $rule['order'];
+        $rule['roles'] = $who === 'role' ? $roles : [];
+        $rule['users'] = $who === 'user' ? $users : [];
+        $rules = $s['rules'];
+        $found = false;
+        foreach ($rules as $i => $r) {
+            if ($id > 0 && (int) ($r['id'] ?? 0) === $id) {
+                $rules[$i] = $rule;
+                $found     = true;
+            }
+        }
+        if (!$found) {
+            $rule['id'] = max([0, ...array_map(static fn (array $r): int => (int) ($r['id'] ?? 0), $rules)]) + 1;
+            $rules[]    = $rule;
+        }
+        Option::set(LoginRedirection::RULES_KEY, (string) json_encode(array_values($rules), JSON_UNESCAPED_SLASHES));
+
+        return [[], []];
+    }
+
+    // ── Protection ──────────────────────────────────────────────────────────
+
     /** @return array{0: list<string>, 1: array<string, string>} */
     private function saveAttempts(): array
     {
@@ -613,15 +743,82 @@ final class SecurityController
     }
 
     /** @return array{0: list<string>, 1: array<string, string>} */
-    private function saveUsernames(): array
+    private function saveCaptcha(): array
     {
-        $enabled = ($_POST['enabled'] ?? '') === '1';
-        $list    = Usernames::parse((string) ($_POST['list'] ?? ''));
+        $mode = (string) ($_POST['mode'] ?? '');
+        if (!isset(Challenge::MODES[$mode])) {
+            return [['Choose when the question is asked.'], ['mode' => $mode]];
+        }
+        Option::set(Challenge::MODE_KEY, $mode);
+        Challenge::forget();
+
+        return [[], []];
+    }
+
+    /**
+     * Blocked addresses. The refusal that matters: a list that would turn away
+     * the very address saving it — the owner's door closed on the owner, from
+     * the screen (`AddressRules` has the way back from the server).
+     *
+     * @return array{0: list<string>, 1: array<string, mixed>}
+     */
+    private function saveAddresses(): array
+    {
+        $mode    = (string) ($_POST['mode'] ?? '');
+        $typed   = (string) ($_POST['list'] ?? '');
+        $message = trim((string) ($_POST['message'] ?? ''));
+        $errors  = [];
+        [$list, $bad] = AddressRules::parse($typed);
+
+        if (!isset(AddressRules::MODES[$mode])) {
+            $errors[] = 'Choose what the list means.';
+        }
+        if ($bad !== []) {
+            $errors[] = 'Not an address or a range: ' . implode(', ', array_slice($bad, 0, 5))
+                . (count($bad) > 5 ? ' and ' . (count($bad) - 5) . ' more' : '') . '.';
+        }
+        if (count($list) > AddressRules::MAX_ENTRIES) {
+            $errors[] = 'A list holds at most ' . AddressRules::MAX_ENTRIES . ' addresses and ranges.';
+        }
+        if (mb_strlen($message) > 255) {
+            $errors[] = 'The message can be at most 255 characters.';
+        }
+        if ($mode === 'allow' && $list === []) {
+            $errors[] = 'Letting in only the addresses on an empty list would turn everyone away. Add an address first.';
+        }
+        $mine = ClientIp::get();
+        if ($errors === [] && AddressRules::refuses($mine, ['mode' => $mode, 'list' => $list, 'message' => ''])) {
+            $errors[] = $mode === 'block'
+                ? 'Your own address, ' . ClientIp::display($mine) . ', is on the list. Saving would turn you away.'
+                : 'Your own address, ' . ClientIp::display($mine) . ', is not on the list. Saving would turn you away; add it first.';
+        }
+        if ($errors !== []) {
+            return [$errors, ['mode' => $mode, 'list' => preg_split('/\R/', trim($typed)) ?: [], 'message' => $message]];
+        }
 
         Option::setMany([
-            Usernames::ENABLED_KEY => $enabled ? '1' : '0',
-            Usernames::LIST_KEY    => implode("\n", $list),
+            AddressRules::MODE_KEY    => $mode,
+            AddressRules::LIST_KEY    => implode("\n", $list),
+            AddressRules::MESSAGE_KEY => $message,
+        ]);
+        AddressRules::forget();
+
+        return [[], []];
+    }
+
+    /**
+     * The names nobody may have, and whether someone looking for the ones in
+     * use is written down (`Usernames`, `Enumeration`).
+     *
+     * @return array{0: list<string>, 1: array<string, string>}
+     */
+    private function saveUsernames(): array
+    {
+        Option::setMany([
+            Usernames::ENABLED_KEY => ($_POST['enabled'] ?? '') === '1' ? '1' : '0',
+            Usernames::LIST_KEY    => implode("\n", Usernames::parse((string) ($_POST['list'] ?? ''))),
             Usernames::TRAP_KEY    => ($_POST['trap'] ?? '') === '1' ? '1' : '0',
+            Enumeration::LOG_KEY   => ($_POST['log'] ?? '') === '1' ? '1' : '0',
         ]);
         Usernames::forget();
 
@@ -629,113 +826,66 @@ final class SecurityController
     }
 
     /**
-     * Inactive accounts (`Accounts`). On failure nothing is
-     * written; the form comes back as typed.
+     * HTTPS only: HTTP Strict Transport Security, an owner's decision.
      *
      * @return array{0: list<string>, 1: array<string, mixed>}
      */
-    /**
-     * Redirection: the switch and the fallback, one rule, or a rule
-     * deleted — `_part` says which. On failure nothing is written, and the
-     * form comes back as typed.
-     *
-     * @return array{0: list<string>, 1: array<string, mixed>}
-     */
-    private function saveRedirection(): array
+    private function saveHttps(): array
     {
-        $s    = LoginRedirection::settings();
-        $part = (string) ($_POST['_part'] ?? '');
-
-        if ($part === 'settings') {
-            $on       = ($_POST['enabled'] ?? '') === '1';
-            $fallback = ($_POST['fallback'] ?? '') === 'url' ? 'url' : 'dashboard';
-            $url      = trim((string) ($_POST['fallback_url'] ?? ''));
-            $posted   = ['part' => 'settings', 'on' => $on, 'fallback' => $fallback, 'fallback_url' => $url];
-            if ($fallback === 'url' && LoginRedirection::sitePath($url) === null) {
-                return [['The fallback must be an address on this site, beginning with /.'], $posted];
-            }
-            Option::setMany([LoginRedirection::ON_KEY => $on ? '1' : '0', LoginRedirection::FALLBACK_KEY => $fallback,
-                             LoginRedirection::FALLBACK_URL_KEY => $fallback === 'url' ? $url : '']);
-            return [[], []];
-        }
-
-        if ($part === 'delete') {
-            $id    = (int) ($_POST['rule'] ?? 0);
-            $rules = array_values(array_filter($s['rules'], static fn (array $r): bool => (int) ($r['id'] ?? 0) !== $id));
-            Option::set(LoginRedirection::RULES_KEY, (string) json_encode($rules, JSON_UNESCAPED_SLASHES));
-            return [[], []];
-        }
-
-        // One rule, new or edited.
-        $id     = (int) ($_POST['rule'] ?? 0);
-        $who    = (string) ($_POST['who'] ?? '');
-        $roles  = array_values(array_intersect(array_keys(LoginRedirection::ROLES), array_map('strval', (array) ($_POST['roles'] ?? []))));
-        $known  = array_map(static fn (array $u): int => (int) $u['id'], User::all());
-        $users  = array_values(array_intersect($known, array_map('intval', (array) ($_POST['users'] ?? []))));
-        $target = static fn (string $event): array => [
-            'type'  => (string) ($_POST[$event . '_type'] ?? ''),
-            'value' => ($_POST[$event . '_type'] ?? '') === 'page' ? (string) (int) ($_POST[$event . '_page'] ?? 0) : trim((string) ($_POST[$event . '_url'] ?? '')),
+        $typed = [
+            'on'         => ($_POST['enabled'] ?? '') === '1',
+            'max_age'    => (int) ($_POST['max_age'] ?? 0),
+            'subdomains' => ($_POST['subdomains'] ?? '') === '1',
+            'preload'    => ($_POST['preload'] ?? '') === '1',
         ];
-        $rule   = ['id' => $id, 'who' => $who, 'roles' => $roles, 'users' => $users,
-                   'login' => $target('login'), 'logout' => $target('logout'), 'order' => trim((string) ($_POST['order'] ?? '0'))];
-        $posted = ['part' => 'rule', 'rule' => $rule];
         $errors = [];
-
-        if (!isset(LoginRedirection::WHO[$who])) {
-            $errors[] = 'Choose who the rule is for.';
-        } elseif ($who === 'role' && $roles === []) {
-            $errors[] = 'Choose at least one role.';
-        } elseif ($who === 'user' && $users === []) {
-            $errors[] = 'Choose at least one account.';
+        if (!isset(Hsts::AGES[$typed['max_age']])) {
+            $errors[] = 'Choose how long browsers remember it.';
         }
-        foreach (['login' => 'signing in', 'logout' => 'signing out'] as $event => $words) {
-            $t = $rule[$event];
-            if ($event === 'logout' && ($t['type'] === '' || $t['type'] === 'none')) {
-                $rule['logout'] = ['type' => 'none', 'value' => ''];
-                continue;
-            }
-            if ($t['type'] === 'page') {
-                $page = Page::find((int) $t['value']);
-                if ($page === null || ($page['status'] ?? '') !== 'published') {
-                    $errors[] = 'Choose a published page for after ' . $words . '.';
-                }
-            } elseif ($t['type'] === 'url') {
-                // Placeholders are filled at sign-in; the rest must already be a path on this site.
-                if (LoginRedirection::sitePath(str_replace(LoginRedirection::PLACEHOLDERS, 'x', (string) $t['value'])) === null) {
-                    $errors[] = 'The address after ' . $words . ' must be on this site, beginning with /.';
-                }
-            } else {
-                $errors[] = 'Choose where to go after ' . $words . '.';
-            }
+        if ($typed['on'] && !str_starts_with(strtolower((string) BASE_URL), 'https://')) {
+            $errors[] = 'This site\'s address is not HTTPS (config.php, base_url), so there is nothing to keep browsers on.';
         }
-        if (!ctype_digit((string) $rule['order']) || (int) $rule['order'] > 999) {
-            $errors[] = 'The order is a whole number from 0 to 999.';
+        if ($typed['preload'] && (!$typed['subdomains'] || $typed['max_age'] < Hsts::PRELOAD_MIN_AGE)) {
+            $errors[] = 'A preload list takes only a year or more, with every subdomain.';
         }
-        $posted['rule'] = $rule;
         if ($errors !== []) {
-            return [$errors, $posted];
+            return [$errors, $typed];
         }
 
-        $rule['order'] = (int) $rule['order'];
-        $rule['roles'] = $who === 'role' ? $roles : [];
-        $rule['users'] = $who === 'user' ? $users : [];
-        $rules = $s['rules'];
-        $found = false;
-        foreach ($rules as $i => $r) {
-            if ($id > 0 && (int) ($r['id'] ?? 0) === $id) {
-                $rules[$i] = $rule;
-                $found     = true;
-            }
-        }
-        if (!$found) {
-            $rule['id'] = max([0, ...array_map(static fn (array $r): int => (int) ($r['id'] ?? 0), $rules)]) + 1;
-            $rules[]    = $rule;
-        }
-        Option::set(LoginRedirection::RULES_KEY, (string) json_encode(array_values($rules), JSON_UNESCAPED_SLASHES));
+        Option::setMany([
+            Hsts::ON_KEY => $typed['on'] ? '1' : '0', Hsts::MAX_AGE_KEY => (string) $typed['max_age'],
+            Hsts::SUBDOMAINS_KEY => $typed['subdomains'] ? '1' : '0', Hsts::PRELOAD_KEY => $typed['preload'] ? '1' : '0',
+        ]);
 
         return [[], []];
     }
 
+    // ── People and access ───────────────────────────────────────────────────
+
+    /**
+     * Who reads submissions and who changes forms (`Forms\Access`), refused
+     * when the second is a lower role than the first.
+     *
+     * @return array{0: list<string>, 1: array<string, mixed>}
+     */
+    private function saveForms(): array
+    {
+        $posted  = ['read' => is_string($_POST['read'] ?? null) ? $_POST['read'] : '', 'change' => is_string($_POST['change'] ?? null) ? $_POST['change'] : ''];
+        $problem = FormAccess::problem($posted['read'], $posted['change']);
+        if ($problem !== null) {
+            return [[$problem], $posted];
+        }
+        Option::setMany([FormAccess::READ_KEY => $posted['read'], FormAccess::CHANGE_KEY => $posted['change']]);
+
+        return [[], []];
+    }
+
+    /**
+     * Inactive accounts (`Accounts`). On failure nothing is written; the form
+     * comes back as typed.
+     *
+     * @return array{0: list<string>, 1: array<string, mixed>}
+     */
     private function saveInactive(): array
     {
         $enabled = ($_POST['enabled'] ?? '') === '1';
@@ -766,347 +916,112 @@ final class SecurityController
         return [[], []];
     }
 
-    /** @return array{0: list<string>, 1: array<string, string>} */
-    private function savePasswords(): array
+    /**
+     * Give, renew, a new link, or revoke — `_do` says which. A link is shown
+     * on the page this returns, and never again: only its hash is kept.
+     *
+     * @return array{errors: list<string>, typed?: array<string, string>, notice?: string|null, made?: array<string, mixed>|null, renew?: int|null}
+     */
+    private function saveTemporary(): array
     {
-        $posted = ['min' => trim((string) ($_POST['min'] ?? ''))];
-        [$lo, $hi] = PasswordPolicy::MIN_RANGE;
-        if (!ctype_digit($posted['min']) || (int) $posted['min'] < $lo || (int) $posted['min'] > $hi) {
-            return [[sprintf('The minimum length must be a whole number from %d to %d.', $lo, $hi)], $posted];
+        Accounts::sweep();
+
+        $do     = (string) ($_POST['_do'] ?? 'give');
+        $id     = (int) ($_POST['user_id'] ?? 0);
+        $by     = (int) (Auth::user()['id'] ?? 0);
+        $access = $id > 0 ? TemporaryAccess::of($id) : null;
+
+        if ($do === 'revoke' && $access !== null) {
+            $ended = TemporaryAccess::end($id, $by);
+
+            return ['errors' => $ended ? [] : ['That access had already ended.'],
+                    'notice' => $ended ? 'Revoked. Its browsers are signed out, and its link no longer works.' : null];
+        }
+        if ($do === 'link' && $access !== null) {
+            $token = TemporaryAccess::newLink($id);
+
+            return ['errors' => $token === null ? ['That access is used up or has ended. Renew it to make a new link.'] : [],
+                    'made'   => $token === null ? null : ['user_id' => $id, 'link' => TemporaryAccess::link($token), 'how' => 'replaced']];
         }
 
-        $flag = static fn (string $name): string => ($_POST[$name] ?? '') === '1' ? '1' : '0';
-        Option::setMany([
-            PasswordPolicy::MIN_KEY      => (string) (int) $posted['min'],
-            PasswordPolicy::CASE_KEY     => $flag('mixed_case'),
-            PasswordPolicy::DIGIT_KEY    => $flag('digit'),
-            PasswordPolicy::SYMBOL_KEY   => $flag('symbol'),
-            PasswordPolicy::COMMON_KEY   => $flag('common'),
-            PasswordPolicy::PERSONAL_KEY => $flag('personal'),
-            PasswordPolicy::EXISTING_KEY => $flag('existing'),
-        ]);
-        PasswordPolicy::forget();
-
-        return [[], []];
-    }
-
-    /**
-     * POST — every other account must choose a new password, and is signed out
-     * now. The one pressing it is exempt: they are here, signed in, and just
-     * proved it.
-     */
-    public function resetAllPasswords(array $vars = []): void
-    {
-        Auth::requireRole('admin');
-        TwoStep::requireConfirmed('/admin/security/login-protection?tab=passwords');
-        $me = (int) (Auth::user()['id'] ?? 0);
-
-        $n = User::flagEveryonePasswordChange($me);
-        // The version bump above already ends those sessions; their rows go
-        // too, or each account's "Where this account is signed in" would go on
-        // listing browsers that are no longer signed in.
-        Sessions::revokeEveryoneBut($me);
-        SecurityLog::record(SecurityLog::PASSWORDS_RESET, null, $me, $n . ' accounts asked for a new password');
-
-        header('Location: ' . Url::admin('security/login-protection') . '?tab=passwords&asked=' . $n, true, 303);
-        exit;
-    }
-
-    // ── Blocking ────────────────────────────────────────────────────────────
-
-    /** GET /admin/security/blocking — CAPTCHA, addresses and user enumeration. */
-    public function blocking(array $vars = []): void
-    {
-        Auth::requireRole('admin');
-        $tab = (string) ($_GET['tab'] ?? 'captcha');
-        $tab = isset(self::BLOCKING_TABS[$tab]) ? $tab : 'captcha';
-        TwoStep::requireConfirmed('/admin/security/blocking?tab=' . $tab);
-
-        $this->renderBlocking($tab, [], false);
-    }
-
-    /**
-     * POST — one tab. Refused, nothing is written and the form comes back as
-     * typed. The refusal that matters: a list that would turn away the very
-     * address saving it — the owner's door closed on the owner, from the
-     * screen (`AddressRules` has the way back from the server).
-     */
-    public function saveBlocking(array $vars = []): void
-    {
-        Auth::requireRole('admin');
-        $tab = (string) ($_POST['_tab'] ?? 'captcha');
-        $tab = isset(self::BLOCKING_TABS[$tab]) ? $tab : 'captcha';
-        TwoStep::requireConfirmed('/admin/security/blocking?tab=' . $tab);
-
-        $errors = [];
-        if ($tab === 'captcha') {
-            $mode = (string) ($_POST['mode'] ?? '');
-            if (!isset(Challenge::MODES[$mode])) {
-                $errors[] = 'Choose when the question is asked.';
-            } else {
-                Option::set(Challenge::MODE_KEY, $mode);
-                Challenge::forget();
-            }
-        } elseif ($tab === 'enumeration') {
-            Option::set(Enumeration::LOG_KEY, ($_POST['log'] ?? '') === '1' ? '1' : '0');
-        } else {
-            $mode    = (string) ($_POST['mode'] ?? '');
-            $typed   = (string) ($_POST['list'] ?? '');
-            $message = trim((string) ($_POST['message'] ?? ''));
-            [$list, $bad] = AddressRules::parse($typed);
-
-            if (!isset(AddressRules::MODES[$mode])) {
-                $errors[] = 'Choose what the list means.';
-            }
-            if ($bad !== []) {
-                $errors[] = 'Not an address or a range: ' . implode(', ', array_slice($bad, 0, 5))
-                    . (count($bad) > 5 ? ' and ' . (count($bad) - 5) . ' more' : '') . '.';
-            }
-            if (count($list) > AddressRules::MAX_ENTRIES) {
-                $errors[] = 'A list holds at most ' . AddressRules::MAX_ENTRIES . ' addresses and ranges.';
-            }
-            if (mb_strlen($message) > 255) {
-                $errors[] = 'The message can be at most 255 characters.';
-            }
-            if ($mode === 'allow' && $list === []) {
-                $errors[] = 'Letting in only the addresses on an empty list would turn everyone away. Add an address first.';
-            }
-            $mine = ClientIp::get();
-            if ($errors === [] && AddressRules::refuses($mine, ['mode' => $mode, 'list' => $list, 'message' => ''])) {
-                $errors[] = $mode === 'block'
-                    ? 'Your own address, ' . ClientIp::display($mine) . ', is on the list. Saving would turn you away.'
-                    : 'Your own address, ' . ClientIp::display($mine) . ', is not on the list. Saving would turn you away; add it first.';
-            }
-
-            if ($errors === []) {
-                Option::setMany([
-                    AddressRules::MODE_KEY    => $mode,
-                    AddressRules::LIST_KEY    => implode("\n", $list),
-                    AddressRules::MESSAGE_KEY => $message,
-                ]);
-                AddressRules::forget();
-            }
-        }
-
-        $this->renderBlocking($tab, $errors, $errors === [], $errors === [] ? [] : $_POST);
-    }
-
-    /**
-     * @param list<string>         $errors
-     * @param array<string, mixed> $posted  what was sent, when a save was refused
-     */
-    private function renderBlocking(string $tab, array $errors, bool $saved, array $posted = []): void
-    {
-        $addresses = AddressRules::settings();
-        $captcha   = Challenge::mode();
-        if ($posted !== []) {
-            if ($tab === 'captcha') {
-                $captcha = (string) ($posted['mode'] ?? $captcha);
-            } else {
-                $addresses = [
-                    'mode'    => (string) ($posted['mode'] ?? $addresses['mode']),
-                    'list'    => preg_split('/\R/', trim((string) ($posted['list'] ?? ''))) ?: [],
-                    'message' => trim((string) ($posted['message'] ?? '')),
-                ];
-            }
-        }
-
-        $this->render('security/blocking.php', 'Blocking', [
-            'tab'       => $tab,
-            'errors'    => $errors,
-            'saved'     => $saved,
-            'captcha'   => $captcha,
-            'addresses' => $addresses,
-            'mine'      => ClientIp::display(ClientIp::get()),
-            'logging'   => Enumeration::logging(),
-        ]);
-    }
-
-    // ── Two-step sign-in ────────────────────────────────────────────────────
-
-    /** GET /admin/security/two-step — two-step sign-in's settings. */
-    public function twoStep(array $vars = []): void
-    {
-        Auth::requireRole('admin');
-        $tab = (string) ($_GET['tab'] ?? 'methods');
-        $tab = isset(self::TWO_STEP_TABS[$tab]) ? $tab : 'methods';
-        TwoStep::requireConfirmed('/admin/security/two-step?tab=' . $tab);
-
-        $this->renderTwoStep($tab, [], false);
-    }
-
-    /**
-     * POST — one tab's settings. Refused, nothing is written and the form comes
-     * back as typed. The two refusals that matter: no method left while the
-     * policy requires one, and a policy with no method to meet it — either
-     * would stop every account it covers at a setup screen offering nothing.
-     */
-    public function saveTwoStep(array $vars = []): void
-    {
-        Auth::requireRole('admin');
-        $tab = (string) ($_POST['_tab'] ?? 'methods');
-        $tab = isset(self::TWO_STEP_TABS[$tab]) ? $tab : 'methods';
-        TwoStep::requireConfirmed('/admin/security/two-step?tab=' . $tab);
-
-        $now    = TwoStep::settings();
-        $flag   = static fn (string $name): string => ($_POST[$name] ?? '') === '1' ? '1' : '0';
-        $errors = [];
-
-        if ($tab === 'methods') {
-            $set = [TwoStep::APP_KEY => $flag('app'), TwoStep::EMAIL_KEY => $flag('email'), TwoStep::REMEMBER_KEY => $flag('remember')];
-            if ($set[TwoStep::APP_KEY] === '0' && $set[TwoStep::EMAIL_KEY] === '0' && $now['roles'] !== []) {
-                $errors[] = 'Keep a method on while the policy requires two-step sign-in. Clear the roles under Policies first.';
-            }
-        } elseif ($tab === 'policies') {
-            $roles = array_values(array_intersect(array_keys(TwoStep::ROLE_NAMES), array_map('strval', (array) ($_POST['roles'] ?? []))));
-            $grace = trim((string) ($_POST['grace_days'] ?? ''));
-            [$lo, $hi] = TwoStep::GRACE_RANGE;
-            if (!ctype_digit($grace) || (int) $grace < $lo || (int) $grace > $hi) {
-                $errors[] = sprintf('The grace period must be a whole number of days from %d to %d.', $lo, $hi);
-            }
-            if ($roles !== [] && !$now['app'] && !$now['email']) {
-                $errors[] = 'Turn a method on first, under Authentication methods: with none, nobody could set it up.';
-            }
-            $set = [TwoStep::ROLES_KEY => implode(',', $roles), TwoStep::GRACE_KEY => (string) (int) $grace];
-        } else {
-            $days    = (string) ($_POST['remember_days'] ?? '');
-            $minutes = trim((string) ($_POST['code_minutes'] ?? ''));
-            [$lo, $hi] = TwoStep::CODE_MINUTES_RANGE;
-            if (!in_array((int) $days, TwoStep::REMEMBER_CHOICES, true)) {
-                $errors[] = 'Choose how long a browser is remembered.';
-            }
-            if (!ctype_digit($minutes) || (int) $minutes < $lo || (int) $minutes > $hi) {
-                $errors[] = sprintf('An emailed code must work for a whole number of minutes from %d to %d.', $lo, $hi);
-            }
-            $set = [TwoStep::REMEMBER_DAYS_KEY => (string) (int) $days, TwoStep::CODE_MINUTES_KEY => (string) (int) $minutes];
-        }
-
-        if ($errors === []) {
-            Option::setMany($set);
-            TwoStep::forget();
-        }
-
-        $this->renderTwoStep($tab, $errors, $errors === [], $errors === [] ? [] : $_POST);
-    }
-
-    /**
-     * @param list<string>         $errors
-     * @param array<string, mixed> $posted  what was sent, when a save was refused
-     */
-    private function renderTwoStep(string $tab, array $errors, bool $saved, array $posted = []): void
-    {
-        $settings = TwoStep::settings();
-        if ($posted !== []) {
-            // A refused save comes back as typed, not as stored.
-            $settings = array_merge($settings, match ($tab) {
-                'methods'  => ['app' => ($posted['app'] ?? '') === '1', 'email' => ($posted['email'] ?? '') === '1',
-                               'remember' => ($posted['remember'] ?? '') === '1'],
-                'policies' => ['roles' => array_values(array_map('strval', (array) ($posted['roles'] ?? []))),
-                               'grace_days' => (string) ($posted['grace_days'] ?? '')],
-                default    => ['remember_days' => (int) ($posted['remember_days'] ?? 0),
-                               'code_minutes' => (string) ($posted['code_minutes'] ?? '')],
-            });
-        }
-
-        $this->render('security/two-step.php', 'Two-step sign-in', [
-            'tab'      => $tab,
-            'errors'   => $errors,
-            'saved'    => $saved,
-            'settings' => $settings,
-            'adoption' => TwoStep::adoption(),
-            'ready'    => TwoStep::ready(),
-            'enforced' => Auth::enforcesPasswordChanges(),
-        ]);
-    }
-
-    /**
-     * @param list<string>          $errors
-     * @param array<string, string> $posted  what was typed, when a save was refused
-     */
-    private function renderLoginProtection(string $tab, array $errors, bool $saved, array $posted = []): void
-    {
-        $user = Auth::user();
-
-        $address = [
-            // THE ADDRESS IN FORCE, or what a refused save typed. One stored
-            // while the page was not moved (an earlier release's switch left
-            // off, `security.php login-url off`) is not shown: an address in
-            // the box says the sign-in page is there.
-            'slug'     => $posted['slug'] ?? (LoginUrl::enabled() ? LoginUrl::slug() : ''),
-            'redirect' => $posted['redirect'] ?? LoginUrl::redirect(),
+        // Give, or renew: the same terms. Renewing keeps the account's own
+        // address, name and role.
+        $renew  = $do === 'renew' && $access !== null ? $id : null;
+        $posted = [
+            'email' => trim((string) ($_POST['email'] ?? '')),
+            'name'  => trim((string) ($_POST['name'] ?? '')),
+            'role'  => (string) ($_POST['role'] ?? ''),
+            'count' => trim((string) ($_POST['count'] ?? '')),
+            'unit'  => (string) ($_POST['unit'] ?? ''),
+            'uses'  => trim((string) ($_POST['uses'] ?? '')),
         ];
-        $limit = $posted !== [] && $tab === 'attempts'
-            ? $posted
-            : (static function (): array {
-                $s = Throttle::settings();
-                $a = AccountLock::settings();
-                return [
-                    'enabled'          => $s['enabled'] ? '1' : '0',
-                    'attempts'         => (string) $s['attempts'],
-                    'minutes'          => (string) $s['minutes'],
-                    'escalate_after'   => (string) $s['escalate_after'],
-                    'escalate_hours'   => (string) $s['escalate_hours'],
-                    'account_enabled'  => $a['enabled'] ? '1' : '0',
-                    'account_attempts' => (string) $a['attempts'],
-                    'account_minutes'  => (string) $a['minutes'],
-                    'message'          => $s['message'],
-                ];
-            })();
-
-        $moved     = LoginUrl::enabled();
-        $signInUrl = LoginUrl::url();
-        $siteUrl   = rtrim(Url::public(), '/') . '/';
-
-        $usernames = Usernames::settings();
-        $passwords = PasswordPolicy::settings();
-        if ($posted !== [] && $tab === 'passwords') {
-            $passwords['min'] = $posted['min'];
-        }
-        $pending  = User::pendingPasswordChanges();
-        $asked    = isset($_GET['asked']) && ctype_digit((string) $_GET['asked']) ? (int) $_GET['asked'] : null;
-        $enforced = Auth::enforcesPasswordChanges();
-
-        // Inactive accounts: the rule as stored or as typed, and —
-        // swept first, so the list is true — every suspended account.
-        $inactive = Accounts::settings();
-        if ($posted !== [] && $tab === 'inactive') {
-            $inactive = ['enabled' => $posted['enabled'] === '1', 'days' => $posted['days'], 'roles' => $posted['roles'], 'since' => $inactive['since']];
-        }
-        $suspended = [];
-        if ($tab === 'inactive') {
-            Accounts::sweep();
-            $suspended = Accounts::suspended();
-        }
-        $restored = isset($_GET['restored']);
-
-        // Redirection: the rules, the pages and accounts a rule may
-        // name, and the rule being edited — as typed after a refused save, or
-        // `?rule=ID`.
-        $redirection = LoginRedirection::settings();
-        if ($posted !== [] && $tab === 'redirection' && ($posted['part'] ?? '') === 'settings') {
-            $redirection = ['on' => $posted['on'], 'fallback' => $posted['fallback'], 'fallback_url' => $posted['fallback_url']] + $redirection;
-        }
-        $editing = null;
-        if ($tab === 'redirection') {
-            $editing = ($posted['part'] ?? '') === 'rule' ? $posted['rule'] : null;
-            $wanted  = (int) ($_GET['rule'] ?? 0);
-            foreach ($editing === null && $wanted > 0 ? $redirection['rules'] : [] as $r) {
-                $editing = (int) ($r['id'] ?? 0) === $wanted ? $r : $editing;
+        $errors  = [];
+        $seconds = TemporaryAccess::lifespan($posted['count'], $posted['unit']);
+        $uses    = TemporaryAccess::uses($posted['uses']);
+        if ($renew === null) {
+            if (!filter_var($posted['email'], FILTER_VALIDATE_EMAIL)) {
+                $errors[] = 'Enter the email address of the person it is for.';
+            } elseif (User::emailExists($posted['email'])) {
+                $errors[] = 'An account already has that email address.';
+            }
+            if (mb_strlen($posted['name']) > 100) {
+                $errors[] = 'The name can be at most 100 characters.';
+            }
+            if (!isset(TemporaryAccess::ROLES[$posted['role']])) {
+                $errors[] = 'Choose Editor or Author.';
             }
         }
-        $redirectPages = $tab === 'redirection'
-            ? array_values(array_filter(Page::all(), static fn (array $p): bool => ($p['status'] ?? '') === 'published'))
-            : [];
-        $redirectUsers = $tab === 'redirection' ? User::all() : [];
+        if ($seconds === null) {
+            $errors[] = 'It lasts from an hour to 365 days.';
+        }
+        if ($uses === null) {
+            $errors[] = sprintf('Uses must be a whole number from %d to %d.', TemporaryAccess::USES[0], TemporaryAccess::USES[1]);
+        }
+        if ($errors !== []) {
+            return ['errors' => $errors, 'typed' => $posted, 'renew' => $renew];
+        }
 
-        $this->render('security/login-protection.php', 'Login protection', compact(
-            'user', 'tab', 'errors', 'saved', 'address', 'limit', 'moved', 'signInUrl', 'siteUrl',
-            'usernames', 'passwords', 'pending', 'asked', 'enforced', 'inactive', 'suspended', 'restored',
-            'redirection', 'editing', 'redirectPages', 'redirectUsers'
-        ));
+        if ($renew !== null) {
+            $made = ['user_id' => $renew, 'link' => TemporaryAccess::link((string) TemporaryAccess::renew($renew, (int) $seconds, (int) $uses, $by)), 'how' => 'renewed'];
+        } else {
+            $new  = TemporaryAccess::create($posted['email'], $posted['name'], $posted['role'], (int) $seconds, (int) $uses, $by);
+            $made = ['user_id' => $new['user_id'], 'link' => TemporaryAccess::link($new['token']), 'how' => 'given'];
+        }
+
+        return ['errors' => [], 'made' => $made];
     }
 
-    // ── Activity log ────────────────────────────────────────────────────────
+    /**
+     * What Temporary access is drawn from: the accounts given it, a link just
+     * made, shown this once, and the form, which `?renew=ID` or a refused
+     * renewal turns into that account's.
+     *
+     * @param array<string, mixed> $typed
+     * @param array<string, mixed> $did
+     * @return array<string, mixed>
+     */
+    private function temporary(array $typed, array $did): array
+    {
+        $made = $did['made'] ?? null;
+        if ($made !== null) {
+            $made += ['access' => TemporaryAccess::of((int) $made['user_id']), 'account' => User::find((int) $made['user_id'])];
+        }
+        $renew = $did === [] ? (int) ($_GET['renew'] ?? 0) : (int) ($did['renew'] ?? 0);
+        $of    = $renew > 0 ? TemporaryAccess::of($renew) : null;
+
+        return [
+            'made'     => $made,
+            'renewing' => $of !== null ? ['access' => $of, 'account' => User::find($renew)] : null,
+            'form'     => $typed !== [] ? $typed : [
+                'email' => '', 'name' => '', 'role' => 'editor',
+                'count' => (string) TemporaryAccess::DEFAULT_DAYS, 'unit' => 'days', 'uses' => (string) TemporaryAccess::DEFAULT_USES,
+            ],
+            'accesses' => TemporaryAccess::all(),
+            'now'      => time(),
+        ];
+    }
+
+    // ── Activity and alerts ─────────────────────────────────────────────────
 
     public function activity(array $vars = []): void
     {
@@ -1114,14 +1029,19 @@ final class SecurityController
         $user = Auth::user();
 
         $tab = (string) ($_GET['tab'] ?? 'lockouts');
+        // The Alerts tab's address before it was called Alerts.
+        if ($tab === 'notifications') {
+            header('Location: ' . Url::admin('security/activity') . '?tab=alerts', true, 302);
+            exit;
+        }
         if (!isset(self::LOG_TABS[$tab])) {
             $tab = 'lockouts';
         }
-        if ($tab === 'notifications') {
+        if ($tab === 'alerts') {
             // Settings, not a log: asked for again like every other
             // Security settings screen.
-            TwoStep::requireConfirmed('/admin/security/activity?tab=notifications');
-            $this->renderNotifications([], false);
+            TwoStep::requireConfirmed('/admin/security/activity?tab=alerts');
+            $this->renderAlerts([], false);
             return;
         }
 
@@ -1140,20 +1060,20 @@ final class SecurityController
         $totalPages = max(1, (int) ceil($total / $perPage));
         $lifted     = in_array($_GET['lifted'] ?? '', ['address', 'name'], true) ? (string) $_GET['lifted'] : '';
 
-        $this->render('security/activity.php', 'Activity log', compact(
+        $this->render('security/activity.php', SecurityScreens::SCREENS['activity'], compact(
             'user', 'tab', 'rows', 'total', 'page', 'totalPages', 'lifted'
         ));
     }
 
     /**
-     * POST — the Notifications tab. Refused, nothing is written and the form
+     * POST — the Alerts tab. Refused, nothing is written and the form
      * comes back as typed. A channel switched on starts reading the log at its
      * end: switching Slack on must not post a year of history.
      */
-    public function saveNotifications(array $vars = []): void
+    public function saveAlerts(array $vars = []): void
     {
         Auth::requireRole('admin');
-        TwoStep::requireConfirmed('/admin/security/activity?tab=notifications');
+        TwoStep::requireConfirmed('/admin/security/activity?tab=alerts');
 
         $before = Alerts::settings();
         $save   = [Alerts::NEW_DEVICE_KEY => ($_POST['new_device'] ?? '') === '1' ? '1' : '0'];
@@ -1204,21 +1124,21 @@ final class SecurityController
         if ($errors === []) {
             Option::setMany($save);
         }
-        $this->renderNotifications($errors, $errors === [], $errors === [] ? [] : $_POST);
+        $this->renderAlerts($errors, $errors === [], $errors === [] ? [] : $_POST);
     }
 
     /** POST — one test message on one channel, with what is saved. Post / redirect / get. */
-    public function testNotification(array $vars = []): void
+    public function testAlert(array $vars = []): void
     {
         Auth::requireRole('admin');
-        TwoStep::requireConfirmed('/admin/security/activity?tab=notifications');
+        TwoStep::requireConfirmed('/admin/security/activity?tab=alerts');
 
         $channel = (string) ($_POST['channel'] ?? '');
         if (isset(Alerts::CHANNELS[$channel])) {
             Alerts::sendTest($channel);
         }
 
-        header('Location: ' . Url::admin('security/activity') . '?tab=notifications&tested=' . rawurlencode($channel), true, 303);
+        header('Location: ' . Url::admin('security/activity') . '?tab=alerts&tested=' . rawurlencode($channel), true, 303);
         exit;
     }
 
@@ -1226,12 +1146,12 @@ final class SecurityController
      * @param list<string>         $errors
      * @param array<string, mixed> $posted  what was sent, when a save was refused
      */
-    private function renderNotifications(array $errors, bool $saved, array $posted = []): void
+    private function renderAlerts(array $errors, bool $saved, array $posted = []): void
     {
         $tested = (string) ($_GET['tested'] ?? '');
-        $this->render('security/activity.php', 'Activity log', [
+        $this->render('security/activity.php', SecurityScreens::SCREENS['activity'], [
             'user'       => Auth::user(),
-            'tab'        => 'notifications',
+            'tab'        => 'alerts',
             'rows'       => [],
             'total'      => 0,
             'page'       => 1,
@@ -1244,7 +1164,6 @@ final class SecurityController
             'posted'     => $posted,
             'tested'     => isset(Alerts::CHANNELS[$tested]) ? $tested : '',
             'admins'     => Alerts::recipients(''),
-            'smtpHost'   => trim((string) Option::get('smtp_host', '')),
             'emailSends' => Alerts::emailSends(),
         ]);
     }

@@ -22,11 +22,11 @@ use PDO;
  * template's own default, and one left empty in the second language reads the
  * site's own.
  *
- *     \Cms\Site\Settings::text('site-text', 'motto', 'Our motto')    plain text, to escape at output
- *     \Cms\Site\Settings::image('site-text', 'banner')               what Media::image() gives, or null
- *     \Cms\Site\Settings::rows('site-text', 'prices')                a repeater's rows
- *     \Cms\Site\Settings::gallery('site-text', 'photos')             a gallery's pictures (Media::gallery())
- *     \Cms\Site\Settings::get('site-text', 'intro', '')              the value as stored (rich text is clean HTML)
+ *     \Cms\Site\Settings::text('front-page', 'motto', 'Our motto')    plain text, to escape at output
+ *     \Cms\Site\Settings::image('front-page', 'banner')               what Media::image() gives, or null
+ *     \Cms\Site\Settings::rows('front-page', 'prices')                a repeater's rows
+ *     \Cms\Site\Settings::gallery('front-page', 'photos')             a gallery's pictures (Media::gallery())
+ *     \Cms\Site\Settings::get('front-page', 'intro', '')              the value as stored (rich text is clean HTML)
  *
  * Read at render, in the language the page is drawn in, so a static copy
  * needs nothing. Every value is read in one query a request.
@@ -91,7 +91,7 @@ final class Settings
     /**
      * A picture field's picture, as `Media::image()` gives it, or null.
      *
-     * @return array{url: string, width: ?int, height: ?int, alt: string, variants: array<int, string>}|null
+     * @return array{url: string, width: ?int, height: ?int, alt: string, variants: array<int, string>, focus: array{x: int, y: int}, position: string, focused: bool}|null
      */
     public static function image(string $page, string $key): ?array
     {

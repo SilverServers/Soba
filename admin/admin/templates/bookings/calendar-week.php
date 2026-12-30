@@ -60,9 +60,10 @@ ob_start();
                                         }
                                     }
                                     $open = array_filter($t['offerings'], static fn (array $o): bool => $o['status'] === 'open' && !$o['started'] && (int) $o['left'] > 0);
-                                    $what = $t['closed'] ? 'closed' : ($open !== [] ? ($who !== [] ? 'room for more' : 'open') : ($who !== [] ? 'full' : 'no room'));
+                                    // A PART OF THE DAY ASKED FOR (`Bookings\Request`) has its requests and no places to tell.
+                                    $what = $t['request'] ? [] : [$t['closed'] ? 'closed' : ($open !== [] ? ($who !== [] ? 'room for more' : 'open') : ($who !== [] ? 'full' : 'no room'))];
                                     ?>
-                                    <div class="list__row-sub" data-calendar-week-time="<?= h($t['starts_at']) ?>"><?= h($t['label']) ?>: <?= h(implode(', ', array_merge($who, [$what]))) ?></div>
+                                    <div class="list__row-sub" data-calendar-week-time="<?= h($t['starts_at']) ?>"><?= h($t['label']) ?>: <?= h(implode(', ', array_merge($who, $what))) ?></div>
                                 <?php endforeach; ?>
                             <?php endif; ?>
                         </div>

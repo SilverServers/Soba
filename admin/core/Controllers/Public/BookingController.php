@@ -44,6 +44,22 @@ final class BookingController
         require Template::locate('base.php');
     }
 
+    /** GET /booking/{token}/documents/{sid} — a signed copy of the booking's, as its PDF. */
+    public function document(array $vars = []): void
+    {
+        $booking   = Booking::findByToken((string) ($vars['token'] ?? ''));
+        $signature = $booking !== null ? \Cms\Documents\Signing::find((int) ($vars['sid'] ?? 0)) : null;
+        if ($signature === null || (int) $signature['booking_id'] !== (int) $booking['id'] || ($bytes = \Cms\Documents\Signing::pdfBytes($signature)) === null) {
+            Template::notFound();
+            return;
+        }
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: inline; filename="' . \Cms\Documents\Signing::fileName($signature) . '"');
+        header('X-Robots-Tag: noindex');
+        Cache::noStore(true);
+        echo $bytes;
+    }
+
     public function calendar(array $vars = []): void
     {
         $booking = Booking::findByToken((string) ($vars['token'] ?? ''));

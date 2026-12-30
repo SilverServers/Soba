@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Cms\Helpers\Template;
+use Cms\Site\Words;
 
 /**
  * ONE LESSON OF A COURSE (`Controllers\Public\LessonController`): its course
@@ -32,10 +33,10 @@ $current = (int) $lesson['id'];
         <a href="<?= htmlspecialchars($courseUrl) ?>" class="post-header__back" data-lesson-course>&larr; <?= htmlspecialchars((string) $course['title']) ?></a>
         <h1><?= htmlspecialchars((string) $lesson['title']) ?></h1>
         <?php if ($minutes > 0): ?>
-            <p class="post-header__meta"><?= $minutes === 1 ? '1 minute' : (int) $minutes . ' minutes' ?></p><?php /* audit-ok: a count and its noun */ ?>
+            <p class="post-header__meta"><?= htmlspecialchars(Words::many('minutes', (int) $minutes)) ?></p>
         <?php endif; ?>
         <?php if ($staffPreview): ?>
-            <p class="post-header__meta" data-lesson-staff>You are reading this signed in to the admin: nothing you do here is counted.</p><?php /* audit-ok: the system describing its own state */ ?>
+            <p class="post-header__meta" data-lesson-staff><?= Words::say('lesson_signed_in') ?></p>
         <?php endif; ?>
     </header>
 
@@ -47,7 +48,7 @@ $current = (int) $lesson['id'];
 
     <?php if ($files !== []): ?>
         <section class="lesson__files" data-lesson-files>
-            <h2>Files</h2><?php /* audit-ok: a section heading */ ?>
+            <h2><?= Words::say('course_files') ?></h2>
             <ul>
                 <?php foreach ($files as $file): ?>
                     <li><a href="<?= htmlspecialchars((string) $file['url']) ?>"><?= htmlspecialchars((string) $file['title']) ?></a> <span class="course-outline__minutes"><?= htmlspecialchars((string) $file['size_words']) ?></span></li>
@@ -59,21 +60,21 @@ $current = (int) $lesson['id'];
     <?php if (!empty($canMark)): ?>
         <?php // DONE, AND ON: the one click that marks it and goes to the next
               // lesson (`Members\Progress`); marked, it can be unmarked here. ?>
-        <form class="shop-add" method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('account/lessons/progress')) ?>" data-lesson-progress><?php /* audit-ok: a route on this site */ ?>
+        <form class="shop-add" method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('account/lessons/progress')) ?>" data-lesson-progress>
             <?= \Cms\Security\Csrf::field() ?>
             <input type="hidden" name="lesson_id" value="<?= (int) $lesson['id'] ?>">
             <?php if (empty($done)): ?>
                 <input type="hidden" name="done" value="1">
-                <button type="submit" class="shop-btn" name="then" value="next" data-lesson-complete><?= $next !== null ? 'Complete and continue' : 'Mark complete' ?></button><?php /* audit-ok: the button naming what it does */ ?>
+                <button type="submit" class="shop-btn" name="then" value="next" data-lesson-complete><?= Words::say($next !== null ? 'lesson_next' : 'lesson_complete') ?></button>
             <?php else: ?>
                 <input type="hidden" name="done" value="0">
-                <span class="u-text-muted" data-lesson-done>You have done this lesson.</span><?php /* audit-ok: the system describing the member's own progress */ ?>
-                <button type="submit" class="shop-btn shop-btn--quiet" data-lesson-undo>Mark not done</button><?php /* audit-ok: the button naming what it does */ ?>
+                <span class="u-text-muted" data-lesson-done><?= Words::say('lesson_done') ?></span>
+                <button type="submit" class="shop-btn shop-btn--quiet" data-lesson-undo><?= Words::say('lesson_undo') ?></button>
             <?php endif; ?>
         </form>
     <?php endif; ?>
 
-    <nav class="lesson__steps" aria-label="Lessons" data-lesson-steps><?php /* audit-ok: the links' name for screen readers */ ?>
+    <nav class="lesson__steps" aria-label="<?= Words::say('lesson_steps') ?>" data-lesson-steps>
         <?php if ($previous !== null): ?>
             <a class="lesson__previous" href="<?= htmlspecialchars((string) $previous['url']) ?>" rel="prev" data-lesson-previous>&larr; <?= htmlspecialchars((string) $previous['title']) ?></a>
         <?php endif; ?>

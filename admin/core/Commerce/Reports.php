@@ -26,8 +26,10 @@ use PDO;
  *
  * ── NET IS AFTER REFUNDS ────────────────────────────────────────────────────
  * Every figure has its refunds taken off where they belong: an order's total,
- * a product's units and sales by the quantities and amounts refunded on its
- * lines, a province's tax by the tax refunded with it.
+ * a product's units by the quantities refunded on its lines, a province's tax
+ * by the tax refunded with it. A product's sales are what was paid for it: its
+ * lines less what a code took off them, and less what of each refund was
+ * theirs (`LineMoney`).
  */
 final class Reports
 {
@@ -109,69 +111,65 @@ final class Reports
     }
 
     /**
-     * What sold: each product, or each option of one, with the units and the
-     * money its lines came to, less what was refunded on them; most sold first.
+     * What sold: each product, or each option of one, with its units and what
+     * was paid for them, less what was refunded; most sold first.
      *
      * @return list<array{name: string, units: int, sales: int}>
      */
     public static function byProduct(string $from, string $to, bool $options = false): array
     {
-        $ids = array_map(static fn (array $o): int => (int) $o['id'], self::orders($from, $to));
-        if ($ids === []) {
-            return [];
+        $rows = [];
+        foreach (self::lines($from, $to) as $l) {
+            $option = $options ? $l['variation_label'] : '';
+            $key    = mb_strtolower($l['post_id'] . '|' . $l['name'] . ($options ? '|' . $l['variation_id'] . '|' . $option : ''));
+            $rows[$key] ??= ['name' => $l['name'] . ($option !== '' ? ' — ' . $option : ''), 'option' => $option, 'units' => 0, 'sales' => 0];
+            $rows[$key]['units'] += $l['units'];
+            $rows[$key]['sales'] += $l['paid'] - $l['refunded'];
         }
-        $group = $options ? 'i.post_id, i.variation_id, i.name, i.variation_label' : 'i.post_id, i.name';
-        $stmt  = Database::getInstance()->prepare(
-            "SELECT i.name, " . ($options ? "i.variation_label" : "''") . " AS option_label,
-                    SUM(i.quantity - i.refunded_qty) AS units,
-                    SUM(i.line_total - COALESCE(r.refunded, 0)) AS sales
-               FROM order_items i
-          LEFT JOIN (SELECT order_item_id, SUM(amount) AS refunded FROM order_refund_items GROUP BY order_item_id) r
-                 ON r.order_item_id = i.id
-              WHERE i.order_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")
-           GROUP BY $group
-           ORDER BY units DESC, sales DESC, i.name ASC"
-        );
-        $stmt->execute($ids);
+        usort($rows, static fn (array $a, array $b): int => [$b['units'], $b['sales'], mb_strtolower($a['name'])]
+            <=> [$a['units'], $a['sales'], mb_strtolower($b['name'])]);
 
-        return array_map(static fn (array $r): array => [
-            'name'   => (string) $r['name'] . ((string) $r['option_label'] !== '' ? ' — ' . (string) $r['option_label'] : ''),
-            'option' => (string) $r['option_label'],
-            'units'  => (int) $r['units'],
-            'sales'  => (int) $r['sales'],
-        ], $stmt->fetchAll(PDO::FETCH_ASSOC));
+        return $rows;
     }
 
     /**
      * Each product's sales for a range of days, by its entry, counted as
-     * `byProduct()` counts them: the orders it was in, what its lines sold
-     * for, what was refunded on them, and the net, paid less refunded. For
-     * whoever is paid a share of a course's sales (`Commerce\CreditSales`).
+     * `byProduct()` counts them: the orders it was in, what was paid for it,
+     * what of that was refunded, and the net, paid less refunded. For whoever
+     * is paid a share of a course's sales (`Commerce\CreditSales`).
      *
      * @return array<int, array{orders: int, sold: int, refunded: int, net: int}> by entry id
      */
     public static function byPost(string $from, string $to): array
     {
-        $ids = array_map(static fn (array $o): int => (int) $o['id'], self::orders($from, $to));
-        if ($ids === []) {
-            return [];
-        }
-        $stmt = Database::getInstance()->prepare(
-            "SELECT i.post_id, COUNT(DISTINCT i.order_id) AS orders, SUM(i.line_total) AS sold, SUM(COALESCE(r.refunded, 0)) AS refunded
-               FROM order_items i
-          LEFT JOIN (SELECT order_item_id, SUM(amount) AS refunded FROM order_refund_items GROUP BY order_item_id) r
-                 ON r.order_item_id = i.id
-              WHERE i.order_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ") AND i.post_id IS NOT NULL
-           GROUP BY i.post_id"
-        );
-        $stmt->execute($ids);
-        $out = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            $out[(int) $r['post_id']] = ['orders' => (int) $r['orders'], 'sold' => (int) $r['sold'], 'refunded' => (int) $r['refunded'],
-                'net' => (int) $r['sold'] - (int) $r['refunded']];
+        $out  = [];
+        $seen = [];
+        foreach (self::lines($from, $to) as $l) {
+            if ($l['post_id'] === null) {
+                continue;
+            }
+            $out[$l['post_id']] ??= ['orders' => 0, 'sold' => 0, 'refunded' => 0, 'net' => 0];
+            $row = &$out[$l['post_id']];
+            $row['orders']   += isset($seen[$l['post_id']][$l['order_id']]) ? 0 : 1;
+            $row['sold']     += $l['paid'];
+            $row['refunded'] += $l['refunded'];
+            $row['net']      += $l['paid'] - $l['refunded'];
+            unset($row);
+            $seen[$l['post_id']][$l['order_id']] = true;
         }
 
         return $out;
+    }
+
+    /**
+     * Every line of the orders that count in the stretch, with what was paid
+     * for it and what of that went back.
+     *
+     * @return array<int, array{order_id: int, post_id: ?int, variation_id: ?int, name: string, variation_label: string, units: int, paid: int, refunded: int}>
+     */
+    private static function lines(string $from, string $to): array
+    {
+        return LineMoney::of(array_map(static fn (array $o): int => (int) $o['id'], self::orders($from, $to)));
     }
 
     /**

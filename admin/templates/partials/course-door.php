@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Cms\Helpers\Url;
 use Cms\Members\Member;
 use Cms\Security\Csrf;
+use Cms\Site\Words;
 
 /**
  * A COURSE'S DOOR, under its price (`Content\Courses`, `Members\Access`): for
@@ -25,7 +26,7 @@ use Cms\Security\Csrf;
 $first = $courseOutline['first'] ?? null;
 $here  = (string) (parse_url(Url::entry($post), PHP_URL_PATH) ?: '/');
 // WHAT ITS TYPE CALLS A COURSE, within a sentence: "the online workshop".
-$noun  = htmlspecialchars(\Cms\Content\Courses::noun((string) $post['post_type']));
+$noun  = \Cms\Content\Courses::noun((string) $post['post_type']);
 ?>
 <?php if ($courseState === 'open'): ?>
     <?php // WHERE THEY ARE (`Members\Progress`): the first lesson not done, in the
@@ -33,28 +34,28 @@ $noun  = htmlspecialchars(\Cms\Content\Courses::noun((string) $post['post_type']
     <?php $progress = \Cms\Members\Progress::summary((int) Member::currentId(), $post); ?>
     <p class="shop-add" data-course-door="open">
         <?php if ($progress['next'] !== null): ?>
-            <a class="shop-btn" href="<?= htmlspecialchars($progress['next']['url']) ?>" data-course-start><?= $progress['done'] > 0 ? 'Continue: ' . htmlspecialchars($progress['next']['title']) : 'Start the ' . $noun ?></a><?php /* audit-ok: the button naming where it goes */ ?>
+            <a class="shop-btn" href="<?= htmlspecialchars($progress['next']['url']) ?>" data-course-start><?= $progress['done'] > 0 ? Words::say('course_continue', ['title' => (string) $progress['next']['title']]) : Words::say('course_start', ['course' => $noun]) ?></a>
         <?php elseif ($first !== null): ?>
-            <a class="shop-btn shop-btn--quiet" href="<?= htmlspecialchars((string) $first['url']) ?>" data-course-start>Start it again</a><?php /* audit-ok: the button naming where it goes */ ?>
+            <a class="shop-btn shop-btn--quiet" href="<?= htmlspecialchars((string) $first['url']) ?>" data-course-start><?= Words::say('course_again') ?></a>
         <?php endif; ?>
-        <span class="u-text-muted" data-course-progress><?php if ($progress['total'] > 0 && $progress['done'] === $progress['total']): ?>You have done every lesson.<?php elseif ($progress['done'] > 0): ?><?= (int) $progress['done'] ?> of <?= (int) $progress['total'] ?> lessons done.<?php else: ?>This <?= $noun ?> is open to you.<?php endif; ?></span><?php /* audit-ok: the system describing the member's own progress */ ?>
+        <span class="u-text-muted" data-course-progress><?php if ($progress['total'] > 0 && $progress['done'] === $progress['total']): ?><?= Words::say('course_all_done') ?><?php elseif ($progress['done'] > 0): ?><?= Words::say('course_some_done', ['n' => (int) $progress['done'], 'total' => (int) $progress['total']]) ?><?php else: ?><?= Words::say('course_open', ['course' => $noun]) ?><?php endif; ?></span>
     </p>
 <?php elseif ($courseState === 'free' && Member::current() !== null): ?>
-    <form class="shop-add" method="post" action="<?= htmlspecialchars(Url::page('account/courses/start')) ?>" data-course-door="free"><?php /* audit-ok: a route on this site */ ?>
+    <form class="shop-add" method="post" action="<?= htmlspecialchars(Url::page('account/courses/start')) ?>" data-course-door="free">
         <?= Csrf::field() ?>
         <input type="hidden" name="course_id" value="<?= (int) $post['id'] ?>">
-        <button type="submit" class="shop-btn" data-course-take>Start the <?= $noun ?></button><?php /* audit-ok: the button naming what it does */ ?>
+        <button type="submit" class="shop-btn" data-course-take><?= Words::say('course_start', ['course' => $noun]) ?></button>
     </form>
 <?php elseif ($courseState === 'free'): ?>
     <p class="shop-add" data-course-door="sign-in">
-        <a class="shop-btn" href="<?= htmlspecialchars(Url::page('account/sign-in') . '?next=' . rawurlencode($here)) ?>" data-course-sign-in>Sign in to start</a><?php /* audit-ok: the button naming where it goes */ ?>
+        <a class="shop-btn" href="<?= htmlspecialchars(Url::page('account/sign-in') . '?next=' . rawurlencode($here)) ?>" data-course-sign-in><?= Words::say('course_sign_in') ?></a>
         <?php if (Member::open()): ?>
-            <a class="shop__link" href="<?= htmlspecialchars(Url::page('account/join') . '?next=' . rawurlencode($here)) ?>" data-course-join>Make an account</a><?php /* audit-ok: a link naming the page it opens */ ?>
+            <a class="shop__link" href="<?= htmlspecialchars(Url::page('account/join') . '?next=' . rawurlencode($here)) ?>" data-course-join><?= Words::say('make_account') ?></a>
         <?php endif; ?>
-        <span class="u-text-muted">This <?= $noun ?> is free with an account.</span><?php /* audit-ok: the system explaining its own rule */ ?>
+        <span class="u-text-muted"><?= Words::say('course_free_how', ['course' => $noun]) ?></span>
     </p>
 <?php elseif ($courseState === 'arranged' && !$hasProductBox): ?>
     <p class="shop-add__unavailable u-text-muted" data-course-arranged>
-        Access to this <?= $noun ?> is arranged with us, not sold here: please get in touch.<?php /* audit-ok: the system describing its own state: the course's own tick decided this */ ?>
+        <?= Words::say('course_arranged', ['course' => $noun]) ?>
     </p>
 <?php endif; ?>

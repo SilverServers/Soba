@@ -28,7 +28,7 @@ use Cms\Ui\AdminMenu;
  *         ['heading' => 'Website', 'rows' => [
  *             ['page' => 'about', 'label' => 'About us'],
  *             ['screen' => 'media', 'label' => 'Photos', 'icon' => 'image'],
- *             ['settings' => 'site-text'],
+ *             ['settings' => 'front-page'],
  *             ['tool' => 'live', 'role' => 'editor'],
  *             ['url' => '/admin/forms/3/submissions', 'label' => 'Applications', 'icon' => 'envelope'],
  *         ]],
@@ -149,12 +149,22 @@ final class Column
 
         $pages = self::pagesAt(array_map(static fn (array $r): mixed => is_array($r[1]) ? ($r[1]['page'] ?? null) : null, $raw));
         $lead  = [];
+        $moved = [];   // each heading's screens named by an address of before
         foreach ($raw as [$place, $row]) {
             $problem  = '';
             $resolved = self::resolve($row, $pages, $problem);
             if ($resolved === null) {
                 $problems[] = $problem;
                 continue;
+            }
+            // Two screens that became one are one row, unless the site gave
+            // each words of its own.
+            if ($resolved['kind'] === 'screen' && !isset($row['label']) && AdminMenu::screenNow($resolved['target']) !== $resolved['target']) {
+                $where = ($place ?? 'lead') . ' ' . $resolved['path'];
+                if (isset($moved[$where])) {
+                    continue;
+                }
+                $moved[$where] = true;
             }
             if ($place === null) {
                 $lead[] = $resolved;
@@ -346,6 +356,7 @@ final class Column
     /** @return array{label: string, icon: string, href: string, path: ?string, match: string, door: array<string, string>}|null */
     private static function screen(string $key): ?array
     {
+        $key    = AdminMenu::screenNow($key);
         $screen = AdminMenu::SCREENS[$key] ?? null;
         if ($screen === null) {
             return null;

@@ -407,8 +407,8 @@ final class ThemeFile
         $def['name']  = $name;
         $def['rules'] = str_replace('data-theme="' . $from . '"', 'data-theme="' . $key . '"', (string) $def['rules']);
         // A COPY IS MADE AS IT IS: its text is measured when it is first
-        // saved, so a theme the CMS ships, whose accent may be lighter than a
-        // site's own may be, can still be the start of one.
+        // saved, so one whose text would not read can still be the start of
+        // one whose text does.
         return self::save($key, $def, false);
     }
 
@@ -530,7 +530,7 @@ final class ThemeFile
             ['root', '--ink-2', '--surface', 'the second ink on a card'],
             ['root', '--ink-hero', '--surface-hero', "the hero's ink on its background"],
             ['root', '--ink-inset', '--surface-inset', "the inset's ink on its background"],
-            ['root', '--ink-on-strong', '--accent', "a primary button's text on the accent"],
+            ['root', '--ink-on-strong', '--accent-solid', "a primary button's text on the button"],
         ];
         foreach ($chrome as $where => $props) {
             if ($props !== null) {
@@ -539,26 +539,18 @@ final class ThemeFile
                 $pairs[] = [$where, '--ink', '--surface-2', "{$where}'s ink on a selected row"];
             }
         }
-        // A PAIR LEFT AS THE THEME SHIPS IT is the CMS's own choice, which
-        // every account may already wear: it is no bar to saving what the
-        // site changes beside it. A pair the site sets either colour of is
-        // measured.
-        $shippedChrome = ['the top bar' => $as['nav'] ?? null, 'the sidebar' => $as['rail'] ?? null];
-        $same = static fn (string $x, string $y): bool => $x !== '' && strcasecmp(trim($x), trim($y)) === 0;
+        // A BUTTON IS ITS THEME'S SOLID COLOUR where it has one, else its accent.
+        $colour = static fn (array $of, string $token): string => $token === '--accent-solid'
+            ? (Theme::solid($of)[$token] ?? (string) ($of['--accent'] ?? ''))
+            : (string) ($of[$token] ?? '');
         foreach ($measure ? $pairs : [] as [$scope, $fg, $bg, $what]) {
             // A primary button's text is white (`tokens-base.css`) unless the theme sets its own.
             $props = ($scope === 'root' ? $root : ($chrome[$scope] ?? []) + $root) + ['--ink-on-strong' => '#ffffff'];
-            $a = (string) ($props[$fg] ?? '');
-            $b = (string) ($props[$bg] ?? '');
-            if (($as['root'] ?? []) !== []) {
-                $was = ($scope === 'root' ? $as['root'] : ($shippedChrome[$scope] ?? []) + $as['root']) + ['--ink-on-strong' => '#ffffff'];
-                if ($same($a, (string) ($was[$fg] ?? '')) && $same($b, (string) ($was[$bg] ?? ''))) {
-                    continue;
-                }
-            }
+            $a = $colour($props, $fg);
+            $b = $colour($props, $bg);
             $ratio = Theme::contrast($a, $b);
             if ($ratio === null) {
-                $out[] = "To measure {$what}, {$fg} and {$bg} must be #hex colours.";
+                $out[] = "To measure {$what}, {$fg} and " . ($bg === '--accent-solid' ? '--accent' : $bg) . ' must be #hex colours.';
             } elseif ($ratio < 4.5) {
                 $out[] = sprintf('%s is %.1f:1; text needs 4.5:1.', ucfirst($what), $ratio);
             }
@@ -590,7 +582,7 @@ final class ThemeFile
         preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $found, PREG_SET_ORDER);
         $rules = [];
         foreach ($found as $rule) {
-            preg_match_all('/(--[a-z0-9-]+)\s*:\s*([^;]+);/i', $rule[2], $props, PREG_SET_ORDER);
+            preg_match_all('/(--[a-z0-9-]+)\s*:\s*([^;]+);/i', $rule[2] . ';', $props, PREG_SET_ORDER);
             $map = [];
             foreach ($props as $p) {
                 $map[strtolower($p[1])] = trim($p[2]);
@@ -629,6 +621,22 @@ final class ThemeFile
             'logo_place'   => self::placeKey($h['Logo placement'], 'logo-and-name'),
             'signin_place' => self::placeKey($h['Sign-in placement'], 'logo'),
         ];
+    }
+
+    /**
+     * What a definition paints a button with (`Theme::solid()`): the pair in
+     * its own page block, or, under the key of a theme the CMS ships, that
+     * theme's; null for one that is its accent's.
+     *
+     * @param array<string, mixed> $def
+     * @return array{'--accent-solid': ?string, '--accent-solid-hover': ?string}
+     */
+    public static function solid(string $key, array $def): array
+    {
+        [$own] = self::declarations((string) ($def['root_extra'] ?? ''), Theme::SOLID);
+        $under = in_array($key, Theme::SHIPPED, true) ? array_intersect_key(Theme::shippedTokens($key)['root'], array_flip(Theme::SOLID)) : [];
+
+        return Theme::solid($own + $under + (array) $def['root']);
     }
 
     /**

@@ -97,9 +97,12 @@ class Database
      * a command-line run and a page view take the same lock and cannot apply the
      * same file twice.
      */
-    /** The CMS's migrations, then the site's own when `$siteDir` is a directory (`Migrator`). */
+    /**
+     * The CMS's migrations, then the site's own when `$siteDir` is a directory,
+     * then each active add-on's (`Migrator`, `Addons\Addons`).
+     */
     public static function runMigrations(string $migrationDir, ?string $siteDir = null): void
     {
-        (new Migrator(self::getInstance(), $migrationDir, $siteDir !== null && is_dir($siteDir) ? $siteDir : null))->run();
+        (new Migrator(self::getInstance(), $migrationDir, $siteDir !== null && is_dir($siteDir) ? $siteDir : null, Migrator::activeAddons()))->run();
     }
 }

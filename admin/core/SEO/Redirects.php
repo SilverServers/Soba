@@ -183,6 +183,26 @@ class Redirects
     }
 
     /**
+     * A site path, or a full http(s) address. Nothing else: the rule for a
+     * redirect's destination (`Controllers\Admin\RedirectsController`) and for
+     * a link field's address (`ContentType\FieldRenderer`).
+     *
+     * THE `//` CASE IS THE WHOLE REASON THIS IS A METHOD. A check written as
+     * `str_starts_with($to, '/') || ^https?://` lets `//example.com/x` through
+     * on its first clause — a protocol-relative URL begins with a slash, so an
+     * off-site destination would walk through a guard meant to allow only
+     * on-site ones and be saved, with nothing on the screen looking wrong.
+     */
+    public static function isAllowedTarget(string $to): bool
+    {
+        if (preg_match('#^https?://#i', $to) === 1) {
+            return true;
+        }
+
+        return str_starts_with($to, '/') && !str_starts_with($to, '//');
+    }
+
+    /**
      * A destination on THIS site, as a path, query and fragment kept:
      * `/about/?x=1` as given, `https://this-site/about/` → `/about/`. Null for
      * anywhere else.

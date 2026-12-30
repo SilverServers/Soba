@@ -123,10 +123,23 @@ a.auth__brand { text-decoration: none; }
   .nav-top__brand > span:not(.nav-top__env-badge) {
     display: inline; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
-  /* THE HOUSE KEEPS ITS SIZE: at 320px the menu button, Find at its least and
-     the account left the brand 5px, so the empty spacer gives up its gap for
-     it. Find grows to the account, so nothing needs the spacer's push. */
-  .nav-top__brand:has(.nav-top__brand-home) ~ .nav-top__spacer { display: none; }
+  /* THE BRAND TAKES THE SPACER'S ROOM: at 320px the menu button, Find at its
+     least and the account left it 5px, too little for the house, so the empty
+     spacer gives up its gap. Find grows to the account, so nothing needs the
+     spacer's push. */
+  .nav-top__brand ~ .nav-top__spacer { display: none; }
+  .nav-top__brand-mark + .nav-top__brand-home { display: none; }
+}
+/* A LOGO TOO SMALL TO READ GIVES ITS PLACE TO THE HOUSE: one more than twice as
+   wide as it is tall below 375px, where it has 57px or fewer of its own, and any
+   logo below 340px, where it has 17. */
+@media (max-width: 374px) {
+  .nav-top__brand--wide .nav-top__brand-mark { display: none; }
+  .nav-top__brand--wide .nav-top__brand-mark + .nav-top__brand-home { display: block; }
+}
+@media (max-width: 339px) {
+  .nav-top__brand .nav-top__brand-mark { display: none; }
+  .nav-top__brand .nav-top__brand-mark + .nav-top__brand-home { display: block; }
 }
 
 /* THE NAME IS THE ONE THING IN THE BAR THAT SHRINKS. nav.css §1 holds every
@@ -169,7 +182,7 @@ a.auth__brand { text-decoration: none; }
   color: inherit;
   transition: border-color var(--t-fast), background var(--t-fast);
 }
-.stat:hover { border-color: var(--border-strong); background: var(--hover); }
+a.stat:hover { border-color: var(--border-strong); background: var(--hover); }
 /* WHAT A FIGURE IS MADE OF, under it: "3 orders" under this month's sales. */
 .stat__sub { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
 /* THE REPORT'S FOUR FIGURES stand off the tables under them, and its two
@@ -238,7 +251,7 @@ a.auth__brand { text-decoration: none; }
 .entry-list--arrange { --row-actions-w: 284px; }
 .entry-list--arrange .list__row-actions { grid-template-columns: 28px 28px 28px auto auto auto; }
 .entry-list--arrange > .list__row,
-.entry-list--arrange > .list__group-header { padding-left: 36px; }
+.entry-list--arrange > .list__group-header { padding-left: var(--pad); }
 .entry-list--arrange .list__row .entry-list__grip {
   position: absolute;
   left: var(--sp-2);
@@ -255,14 +268,6 @@ a.auth__brand { text-decoration: none; }
 }
 .entry-list--arrange .list__row .entry-list__grip:hover { color: var(--ink-2); }
 .entry-list--arrange .list__row .entry-list__grip:active { cursor: grabbing; }
-/* ON A PHONE ITS VERBS TAKE A LINE OF THEIR OWN, under the author and date:
-   in the card's last column, beside the status, two more would leave the
-   title a few letters wide. The heading keeps its own areas. */
-@container (max-width: 720px) {
-  .entry-list--select.entry-list--arrange .list__row:not(.entry-list__head) { grid-template-areas: "check main state" ". meta meta" ". acts acts"; }
-  .entry-list--select.entry-list--arrange.entry-list--no-bulk .list__row:not(.entry-list__head) { grid-template-areas: "main state" "meta meta" "acts acts"; }
-  .entry-list--select.entry-list--arrange .list__row > .list__row-actions { justify-self: start; }
-}
 /* THE GLYPH SLOT IS RESERVED WHETHER OR NOT THE ROW HAS ONE. "View on site"
    only exists on published rows, and as a flex child its absence pulled Edit
    and Trash 36px left on every draft — a rail whose verbs did not share a left
@@ -276,6 +281,12 @@ a.auth__brand { text-decoration: none; }
    end. Before the narrow rule below, which still stacks it. */
 .entry-list--read .list__row {
   grid-template-columns: minmax(0, 1fr) var(--status-w) var(--meta-w);
+}
+
+/* A DOCUMENT TO SIGN HAS NO STATUS (Rentals → Documents): no track is kept for
+   one, or its count and its verb each stand a column short of the row's end. */
+:where(#document-list).entry-list .list__row {
+  grid-template-columns: minmax(0, 1fr) var(--meta-w) var(--row-actions-w);
 }
 
 /* A grid item stretches to fill its track by default, so the chip inflated to
@@ -347,6 +358,14 @@ a.auth__brand { text-decoration: none; }
   overflow: visible;
   white-space: normal;
 }
+/* WHY AN ADD-ON CANNOT BE USED, and a note on its addon.php (Tools →
+   Add-ons), wrap rather than end in an ellipsis: the line is the whole of
+   what is wrong with it. Its mark stays beside the first line. */
+.addon-list__why {
+  overflow: visible;
+  white-space: normal;
+  align-items: flex-start;
+}
 /* ONE VERB, ONE TRACK, against the rail's end. In the entry rail's
    `28px auto auto` a lone Open or Revoke sat in the 28px glyph slot, its right
    edge 28px from the row's where every other list's last verb ends at 12, the
@@ -354,9 +373,17 @@ a.auth__brand { text-decoration: none; }
 .customer-list.entry-list .list__row-actions,
 .member-list.entry-list .list__row-actions,
 .api-list.entry-list .list__row-actions,
-.schedule-list.entry-list .list__row-actions {
+.schedule-list.entry-list .list__row-actions,
+:where(#rental-list, #booking-list, #document-list).entry-list .list__row-actions {
   grid-template-columns: auto;
   justify-content: end;
+}
+/* TWO VERBS, TWO TRACKS (Tools → Add-ons): Activate or Deactivate in the
+   first, Delete in the second, the Trash's 44px, so each verb is in the same
+   place on every row whichever of them it has. A row without one keeps its
+   track, empty. */
+.addon-list.entry-list .list__row-actions {
+  grid-template-columns: minmax(0, 1fr) 44px;
 }
 /* A REQUEST IS CODE AT ONE SIZE. A bare `code` takes the browser's own
    monospace size, 13px whatever its parent, so the requests and the note under
@@ -377,6 +404,11 @@ a.auth__brand { text-decoration: none; }
 .form-list.user-list.entry-list .list__row:not(:has(> .avatar)) { --row-actions-w: 64px; }
 .form-list.user-list.entry-list .list__row:not(:has(> .avatar)) .list__row-actions {
   grid-template-columns: 28px 28px;
+}
+/* AND NO RAIL FOR SOMEONE WHO ONLY READS what the forms bring in: with
+   nothing to copy or delete, the count ends the row. */
+.form-list.user-list.entry-list .list__row:not(:has(> .avatar)):not(:has(> .list__row-actions)) {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 /* The role glyph reads with its word rather than floating beside it. */
 .user-list .list__row-meta .icon { color: var(--ink-3); }
@@ -460,31 +492,36 @@ a.auth__brand { text-decoration: none; }
   .user-list .list__row:has(> .avatar) > .entry-list__main  { grid-area: main; }
   .user-list .list__row:has(> .avatar) > .list__row-meta    { grid-area: meta; }
   .user-list .list__row:has(> .avatar) > .list__row-actions { grid-area: acts; }
+  /* AND A ROW WITH NO FACE (forms, galleries, menus) at its own weight: the
+     wide rule names `:not(:has(> .avatar))` and so outweighed the two tracks
+     above, and on a phone a form's name had 97px beside its counts and glyphs.
+     The name and the verbs on the first line, the counts under the name. */
+  .user-list.entry-list .list__row:not(:has(> .avatar)) {
+    grid-template-columns: minmax(0, 1fr) var(--row-actions-w);
+    grid-template-areas: "main acts" "meta meta";
+  }
+  .user-list .list__row:not(:has(> .avatar)) > .entry-list__main  { grid-area: main; }
+  .user-list .list__row:not(:has(> .avatar)) > .list__row-meta    { grid-area: meta; }
+  .user-list .list__row:not(:has(> .avatar)) > .list__row-actions { grid-area: acts; }
 }
 
 /* ── THE CONTENT-TYPE LIST AT BLOG SCALE ──────────────────────────────────
    A tick box per row, a heading row with the select-all and two sortable
    columns, terms and authors that filter by link, and a bulk bar.
 
-   EVERY RULE HERE IS SCOPED TO `.entry-list--select`, which only the
-   content-type list and its trash carry. `.entry-list` is borrowed by fifteen
-   templates — users, galleries, forms, menus, submissions, orders, coupons,
-   pages — and a fifth track on its row would slide every one of their cells a
-   column to the right. */
+   A type's own list and the pages list fit their row to the room
+   (`.entry-list--fit`, further down). `.entry-list--select` is the fixed row
+   the other lists with tick boxes carry: a type's trash, submissions, tickets,
+   orders and add-ons. EVERY RULE HERE IS SCOPED TO IT: `.entry-list` is on
+   most of the admin's lists, and a fifth track on its row would slide every
+   one of their cells a column to the right. */
 .entry-list--select {
   /* The tick box and room to aim at it. */
   --check-w: 28px;
 }
-/* THE COLUMNS A TYPE ADDS (`ContentType\ListColumns`) take tracks of their own
-   between the title and the status, set on the list as `--entry-cols`; with
-   none it is empty, and the row is the four tracks it always was. */
 .entry-list--select .list__row {
-  grid-template-columns: var(--check-w) minmax(0, 1fr) var(--entry-cols,) var(--status-w) var(--meta-w) var(--row-actions-w);
+  grid-template-columns: var(--check-w) minmax(0, 1fr) var(--status-w) var(--meta-w) var(--row-actions-w);
 }
-.entry-list__col { min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
-/* Its heading is the heading row's; on a phone, where the row is a card, the
-   cell names itself (below). */
-.entry-list__col-label { display: none; }
 /* The trash has no status track (its own rule, further down) — so the pair is
    named at 0,3,0 to beat both single-modifier rules whatever their order. */
 .entry-list--select.entry-list--trash .list__row {
@@ -493,31 +530,8 @@ a.auth__brand { text-decoration: none; }
 /* A LIST THAT OFFERS ITS READER NO BULK ACTION (a type's `'list' => ['bulk'
    => …]`, `ContentType\StaffView`) draws no tick boxes, and so no track for
    them: the title takes the first. */
-.entry-list--select.entry-list--no-bulk { --check-w: 0px; }
-.entry-list--select.entry-list--no-bulk .list__row {
-  grid-template-columns: minmax(0, 1fr) var(--entry-cols,) var(--status-w) var(--meta-w) var(--row-actions-w);
-}
 .entry-list--select.entry-list--trash.entry-list--no-bulk .list__row {
   grid-template-columns: minmax(0, 1fr) var(--meta-w) var(--row-actions-w);
-}
-/* A LIST THAT SHOWS ITS READER NO AUTHOR OR DATE (a type's `'list' => ['meta'
-   => …]`, `ContentType\StaffView`) draws no track for them, and the status and
-   the verbs close up. On a phone the verbs keep the second line they share with
-   the author and date; a list arranged by drag, which gives them a line of their
-   own under the author and date, gives them that line straight under the title. */
-.entry-list--select.entry-list--no-meta .list__row {
-  grid-template-columns: var(--check-w) minmax(0, 1fr) var(--entry-cols,) var(--status-w) var(--row-actions-w);
-}
-.entry-list--select.entry-list--no-bulk.entry-list--no-meta .list__row {
-  grid-template-columns: minmax(0, 1fr) var(--entry-cols,) var(--status-w) var(--row-actions-w);
-}
-@container (max-width: 720px) {
-  /* The phone's columns, at these rules' own weight, or the tracks above would
-     outweigh the narrow rule further down and keep the desktop row. */
-  .entry-list--select.entry-list--no-meta .list__row { grid-template-columns: var(--check-w) minmax(0, 1fr) auto; }
-  .entry-list--select.entry-list--no-bulk.entry-list--no-meta .list__row { grid-template-columns: minmax(0, 1fr) auto; }
-  .entry-list--select.entry-list--arrange.entry-list--no-meta .list__row:not(.entry-list__head) { grid-template-areas: "check main state" ". acts acts"; }
-  .entry-list--select.entry-list--arrange.entry-list--no-bulk.entry-list--no-meta .list__row:not(.entry-list__head) { grid-template-areas: "main state" "acts acts"; }
 }
 
 /* THE TICK BOX'S TARGET IS ITS WHOLE CELL, the row's full height — not the
@@ -541,7 +555,7 @@ a.auth__brand { text-decoration: none; }
   margin-block: -6px;
   padding-block: 6px;
 }
-.entry-list__check input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+.entry-list__check input { margin: 0; accent-color: var(--accent-solid, var(--accent)); cursor: pointer; }
 
 /* THE HEADING ROW — `.rd-list__head`'s shape: a `.list__row` itself, so each
    label sits on the grid of the cells it names. `--ink-2`, not that list's
@@ -622,6 +636,11 @@ a.auth__brand { text-decoration: none; }
    the one cue a text link has. */
 .entry-list__terms a,
 a.entry-list__author { color: var(--ink-2); text-decoration: none; }
+/* A TARGET 24px HIGH. A text link in a row's meta was its line, 17px. Padding
+   on an inline link grows what the pointer hits and moves nothing on the line. */
+.entry-list__terms a,
+.list__row-meta a:not(.btn),
+.entry-list__sort { padding-block: 4px; }
 .entry-list__terms a:hover,
 a.entry-list__author:hover { color: var(--ink); text-decoration: underline; }
 
@@ -630,11 +649,6 @@ a.entry-list__author:hover { color: var(--ink); text-decoration: underline; }
    `width: 100%` by default and would push Apply off the bar; the menu editor's
    bars hold no select, so this reaches this bar alone. */
 .bulk-bar > .select { width: auto; }
-/* AND ONE HEIGHT TO THE PIXEL. `.select--sm`'s padding shorthand puts back the
-   4px top and bottom that core.css takes out of every control, so a small
-   select measured 27px beside the 24px Apply. Zeroed here, where the two share
-   a row; `--control-h-sm` is then the whole height, as it is for the button. */
-.bulk-bar > .select--sm { padding-top: 0; padding-bottom: 0; }
 
 /* BULK EDIT — an inline editor, as a card over the list. */
 .bulk-edit { margin-bottom: var(--sp-3); }
@@ -693,13 +707,42 @@ a.entry-list__author:hover { color: var(--ink); text-decoration: underline; }
 .form-main .field > .input[type="search"],
 .form-aside .field > .input[type="search"] { max-width: var(--cap-select, 20rem); }
 .input--short { max-width: 16rem; }
+/* A ONE-LINE BOX ON ITS OWN takes the reading width, the width of the hint under
+   it: a site's title, an email address or a reason 1118px wide read as a grey
+   bar with a word at one end. */
+.field:not(.field--narrow) > input.input:is([type="text"], [type="email"], [type="url"], [type="tel"], [type="password"], :not([type])):not(.input--short) { max-width: var(--cap-text, var(--measure)); }
+/* AND A BOX WITH WORDS OR A BUTTON BESIDE IT (`.prefixed`: the site's address
+   before a sign-in address, Randomize after it) takes the same width as a group. */
+.field:not(.field--narrow) > .prefixed { max-width: var(--cap-text, var(--measure)); }
+/* AND A PICKER OF CHIPS (a relationship, a taxonomy's terms): its chips, its box
+   and its menu take the same width as a group, where its box alone ran 1052px. */
+.field:not(.field--narrow) > .chip-picker { max-width: var(--cap-text, var(--measure)); }
 .form-grid,
 .form-aside { --cap-number: none; --cap-date: none; --cap-select: none; }
+/* A box in a track of two or three, or in the side column, fills its track. */
+.form-grid--2,
+.form-grid--3,
+.form-aside { --cap-text: none; }
+/* THE SIDE COLUMN HAS ONE TRACK. Two fields side by side in its 327px gave each
+   a 155px select and wrapped its hint to six lines. */
+@media (min-width: 1081px) {
+  .form-aside .form-grid--2,
+  .form-aside .form-grid--3 { grid-template-columns: minmax(0, 1fr); }
+  .form-aside .field--span-2,
+  .form-aside .field--span-3 { grid-column: auto; }
+}
 /* STACKED UNDER THE MAIN COLUMN (core.css §2, at 1080px) the side column is
    as wide as the page, and a date 702px wide for a dozen characters is the
    fault the caps are for: they come back there. */
 @media (max-width: 1080px) {
-  .form-aside { --cap-number: 9rem; --cap-date: 16rem; --cap-select: 20rem; }
+  .form-aside { --cap-number: 9rem; --cap-date: 16rem; --cap-select: 20rem; --cap-text: var(--measure); }
+}
+/* ON A PHONE A SELECT TAKES THE CARD'S WIDTH, as every box above and below it
+   does and as a narrow field's does (core.css): 320px of 332 was a ragged edge,
+   not a short box. */
+@media (max-width: 720px) {
+  .form-main,
+  .form-aside { --cap-select: none; }
 }
 /* AND A ROW OF ONLY SUCH CONTROLS SITS TOGETHER, each at its own width. Two
    numbers in a two-column grid put the second at the card's middle, 550px from
@@ -723,9 +766,11 @@ a.entry-list__author:hover { color: var(--ink); text-decoration: underline; }
    box between 24px buttons) — the bulk bar's fix, for the same padding. */
 .pager__jump { display: inline-flex; }
 .pager__status { display: inline-flex; align-items: center; gap: var(--sp-1); }
-.pager__jump .input--sm { padding-top: 0; padding-bottom: 0; }
 
-@container (max-width: 720px) {
+/* THESE LISTS BECOME CARDS UNDER 960px, not at a phone's 720: a type's trash,
+   what a form brought in, orders, tickets and add-ons. In 734px (a 1024px
+   window beside the side menu) the fixed tracks left a title 54px. */
+@container (max-width: 960px) {
   /* Named areas, the users list's answer: the box and the title on the first
      line, the status beside them, the author, date and verbs under the TITLE
      (not under the box). */
@@ -751,21 +796,103 @@ a.entry-list__author:hover { color: var(--ink); text-decoration: underline; }
      width: the list's "Status" label and the actions spacer. Not
      `:nth-child(3)` — in the trash's heading the third cell is "Trashed". */
   .entry-list--select .entry-list__head > div:not([class]) { display: none; }
-  /* A COLUMN'S CELLS go under the row, each on a line of its own under the
-     title, naming itself; their headings have nothing to head. */
-  .entry-list--select .list__row > .entry-list__col { grid-column: 2 / -1; }
-  .entry-list--select .entry-list__head > .entry-list__col { display: none; }
-  .entry-list__col-label { display: inline; color: var(--ink-3); margin-right: var(--sp-1); }
-  .entry-list__col-label::after { content: ":"; }
   /* With no tick boxes, the title takes the box's place on the first line. */
-  .entry-list--select.entry-list--no-bulk .list__row,
   .entry-list--select.entry-list--trash.entry-list--no-bulk .list__row {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "main state" "meta acts";
+    grid-template-areas: "main main" "meta acts";
   }
-  .entry-list--select.entry-list--trash.entry-list--no-bulk .list__row { grid-template-areas: "main main" "meta acts"; }
-  .entry-list--select.entry-list--no-bulk .list__row.entry-list__head { grid-template-areas: "main when"; }
-  .entry-list--select.entry-list--no-bulk .list__row > .entry-list__col { grid-column: 1 / -1; }
+  .entry-list--select.entry-list--trash.entry-list--no-bulk .list__row.entry-list__head { grid-template-areas: "main when"; }
+  /* What the phone's rules do for every list, from 720px to 960px for these. */
+  .entry-list--select .list__row-meta { justify-content: flex-start; }
+  .entry-list--select .list__row-actions { width: auto; }
+}
+
+/* ── A LIST THAT FITS ITS ROW TO THE ROOM ─────────────────────────────────
+   A TYPE'S LIST HOLDS WHAT ITS TYPE AND ITS READER CALL FOR: columns of its
+   own (`ContentType\ListColumns`), tick boxes, an author and a date
+   (`ContentType\StaffView`), two more buttons where it is arranged by drag.
+   Whatever they are, the name keeps `--name-least` beside them, so the widths
+   at which the row changes shape are added up from the tracks themselves (the
+   pages list, with no columns or tick boxes, takes the same shapes):
+
+     wider than --whole   one line
+     wider than --first   the author, the date and the verbs under the name;
+                          the columns stay columns, under their headings
+     narrower             each column a line of its own, naming itself
+
+   A container's condition reads no variable, but its `em` and its `lh` are the
+   container's own font size and line height. So the list carries the two
+   widths in those, a twentieth of each, and what is in it takes the page's
+   size back. */
+.entry-list--fit {
+  --name-least: 14rem;
+  --check-w: 28px;
+  --check-track: var(--check-w);
+  --name-col: 2;
+  --pad: var(--sp-3);
+  --lead: calc(var(--pad) + var(--check-w) + var(--sp-3));
+  --meta-track: var(--meta-w);
+  --tail: calc(var(--sp-3) + var(--meta-w) + var(--sp-3) + var(--row-actions-w));
+  --first: calc(var(--lead) + var(--name-least) + var(--entry-cols-w, 0px) + var(--sp-3) + var(--status-w) + var(--sp-3));
+  --whole: calc(var(--first) + var(--tail));
+  font-size: calc(var(--first) / 20);
+  line-height: calc(var(--whole) / 20);
+}
+:where(.entry-list--fit > *) { font-size: var(--fs); line-height: var(--lh); }
+/* NO BULK ACTION for its reader: no tick boxes, and no track for them. */
+.entry-list--fit.entry-list--no-bulk { --check-track: ; --name-col: 1; --lead: var(--pad); }
+/* NO AUTHOR OR DATE for its reader: the status and the verbs close up. */
+.entry-list--fit.entry-list--no-meta { --meta-track: ; --tail: calc(var(--sp-3) + var(--row-actions-w)); }
+.entry-list--fit.entry-list--arrange { --pad: 36px; }
+
+.entry-list--fit .list__row {
+  grid-template-columns: var(--check-track,) minmax(0, 1fr) var(--entry-cols,) var(--status-w) var(--meta-track,) var(--row-actions-w);
+}
+.entry-list__col { min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.entry-list__head > .entry-list__col { font-size: inherit; }
+/* Its heading is the heading row's; where each takes a line of its own, the
+   cell names itself (below). */
+.entry-list__col-label { display: none; }
+
+@container (max-width: 20lh) {
+  .entry-list--fit .list__row {
+    grid-template-columns: var(--check-track,) minmax(0, 1fr) var(--entry-cols,) var(--status-w);
+    row-gap: var(--sp-1);
+  }
+  .entry-list--fit .list__row > .entry-list__check { grid-area: 1 / 1; }
+  .entry-list--fit .list__row > .entry-list__main  { grid-area: 1 / var(--name-col); }
+  .entry-list--fit .list__row > .entry-list__col   { grid-row: 1; }
+  .entry-list--fit .list__row > .status            { grid-area: 1 / -2; }
+  .entry-list--fit .list__row > .list__row-meta,
+  .entry-list--fit .list__row > .list__row-actions { grid-area: 2 / var(--name-col) / auto / -1; }
+  /* THE TWO SHARE THE LINE, so the author's name gives way to the verbs. */
+  .entry-list--fit .list__row > .list__row-meta    { justify-self: start; justify-content: flex-start; max-width: calc(100% - 10.75rem); }
+  .entry-list--fit .list__row > .list__row-actions { justify-self: end; width: auto; }
+  .entry-list--fit.entry-list--arrange .list__row > .list__row-meta { max-width: calc(100% - 15.25rem); }
+  /* The heading's Date shares the name's cell, at its far end, so the name's
+     own heading is as wide as its words. */
+  .entry-list--fit .entry-list__head > .entry-list__main { justify-self: start; }
+  .entry-list--fit .entry-list__head > .entry-list__when { grid-area: 1 / var(--name-col); }
+  .entry-list--fit .entry-list__head > div:not([class]):last-child { display: none; }
+}
+@container (max-width: 20em) {
+  .entry-list--fit .list__row { grid-template-columns: var(--check-track,) minmax(0, 1fr) auto; }
+  .entry-list--fit .list__row > .entry-list__col { grid-area: auto / var(--name-col) / auto / -1; }
+  .entry-list--fit .list__row > .list__row-meta,
+  .entry-list--fit .list__row > .list__row-actions { grid-row: calc(var(--entry-cols-n, 0) + 2); }
+  .entry-list--fit .entry-list__head > .entry-list__when { grid-column-end: -1; }
+  .entry-list--fit .entry-list__head > .entry-list__col,
+  .entry-list--fit .entry-list__head > div:not([class]) { display: none; }
+  .entry-list--fit .entry-list__col-label { display: inline; color: var(--ink-3); margin-right: var(--sp-1); }
+  .entry-list--fit .entry-list__col-label::after { content: ":"; }
+}
+/* ON A PHONE AN ARRANGED LIST'S VERBS TAKE A LINE OF THEIR OWN, two more than
+   there is room for beside the author and date. */
+@container (max-width: 28rem) {
+  .entry-list--fit.entry-list--arrange .list__row > .list__row-meta { max-width: none; }
+  .entry-list--fit.entry-list--arrange .list__row > .list__row-actions { grid-row: calc(var(--entry-cols-n, 0) + 3); grid-column-start: 1; }
+}
+@container (max-width: 720px) {
   .bulk-edit__grid { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -890,7 +1017,8 @@ a.entry-list__author:hover { color: var(--ink); text-decoration: underline; }
 .repeater__fields { min-width: 0; }
 /* ── A REPEATER DRAWN AS A TABLE (`'layout' => 'table'`) ──────────────────
    One line a row, the boxes filling their cells: a number narrow and to the
-   right, as a column of figures reads; a row's name, when its rows are a
+   right, as a column of figures reads, and narrower, down to room for
+   12345.67, where the table would run past its box; a row's name, when its rows are a
    Choice's choices, in the first column. A table wider than its column scrolls
    inside its own wrap, so the field holding it may be narrower than it: a
    grid cell's minimum is otherwise its widest content, and on a phone the
@@ -906,13 +1034,13 @@ a.entry-list__author:hover { color: var(--ink); text-decoration: underline; }
 .repeater--table .table tbody th { font-weight: var(--fw-semi); white-space: nowrap; }
 .repeater--table .table .input,
 .repeater--table .table .select { width: 100%; min-width: 7rem; }
-.repeater--table .table .num .input { width: 7rem; min-width: 0; text-align: right; }
+.repeater--table .table .num .input { min-width: 5.5rem; max-width: 7rem; margin-left: auto; text-align: right; }
 .repeater--table .table .num .prefixed { justify-content: flex-end; }
 /* A cell keeps its prefix beside its box on a phone too: the table scrolls
    sideways in its wrap, so the prefix never needs to wrap above the box, as
    `.prefixed` does elsewhere at that width. */
 .repeater--table .table .prefixed { flex-wrap: nowrap; }
-.repeater--table .table .prefixed .input { flex: 0 0 7rem; }
+.repeater--table .table .prefixed .input { flex: 0 1 7rem; }
 .repeater--table .table tbody tr:hover { background: none; }
 .repeater--table .table td:last-child { width: 1%; }
 .repeater--table > .form-actions--bare { margin-top: var(--sp-2); }
@@ -957,7 +1085,7 @@ a.entry-list__author:hover { color: var(--ink); text-decoration: underline; }
   cursor: pointer;
 }
 /* ONE ACCENT SOURCE — the native control follows the user's theme. */
-.check-list__row input { accent-color: var(--accent); flex: none; }
+.check-list__row input { accent-color: var(--accent-solid, var(--accent)); flex: none; }
 /* IT ANSWERS THE POINTER, on every checkbox list in the admin — the entry
    form's supports, the field group's location targets, the term trees, the
    archetype panel. A pointer cursor is a promise that the thing under it is a
@@ -1659,8 +1787,11 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
    do: a section that holds a writing surface is the well, and its grey under
    the grey button left "Add a delivery rate" with no edge. Only that
    button: a well can hold panels of its own on --surface, whose buttons keep
-   the rule above (the menu editor's). 0,8,0 over 0,5,0. */
-.form-main .form-card__section:has(> .field > .textarea) .repeater > .form-actions .btn:not(.btn--primary) { background: var(--surface); }
+   the rule above (the menu editor's). 0,8,0 over 0,5,0. A ticket's Attach
+   files and its composer's second button are the same case: the well's own
+   buttons, under the writing surface. */
+.form-main .form-card__section:has(> .field > .textarea) .repeater > .form-actions .btn:not(.btn--primary),
+.form-main .form-card__section:has(> .field > .textarea) :is(.ticket-attach, .ticket-composer__actions) .btn:not(.btn--primary) { background: var(--surface); }
 
 /* Quieter than the document's own headings: a label on a panel of settings, not
    a section of the document. Caps here and nowhere else on the form — the field
@@ -1876,6 +2007,10 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .term-list .list__row {
   grid-template-columns: var(--check-w) minmax(0, 1fr) auto var(--row-actions-w);
 }
+/* FOR SOMEONE WHO MAY NOT DELETE THEM (`ContentType\StaffView::removesTerms()`)
+   the list has no tick boxes and one verb, and no tracks kept for the rest. */
+.term-list--no-bulk { --row-actions-w: 48px; }
+.term-list--no-bulk .list__row { grid-template-columns: minmax(0, 1fr) auto var(--row-actions-w); }
 /* THE COUNT IS A LINK to the entries it counts. It keeps the count's own ink;
    the pointer is answered with the one cue a text link has. */
 .term-list__count a { color: inherit; text-decoration: none; }
@@ -1929,6 +2064,11 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   .term-list .list__row > .term-list__count   { grid-area: count; }
   .term-list .list__row > .list__row-actions  { grid-area: acts; }
   .term-list .entry-list__head { grid-template-areas: "check main count"; }
+  .term-list--no-bulk .list__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "main count" "acts acts";
+  }
+  .term-list--no-bulk .entry-list__head { grid-template-areas: "main count"; }
   .term-list .entry-list__head > div:not([class]) { display: none; }
 }
 
@@ -2817,10 +2957,11 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
    (core.css draws it as a background image), so every filter-bar select lost
    its arrow and read as a text box. */
 .page > .empty .btn:not(.btn--primary),
-.list__row .btn,
+.panel__section > .empty .btn:not(.btn--primary),
+.list__row .btn:not(.btn--primary),
 .filterbar .input,
 .filterbar .select,
-.filterbar .btn { background-color: var(--bg); }
+.filterbar .btn:not(.btn--primary) { background-color: var(--bg); }
 
 /* The destructive link is a LINK AT THE BOTTOM, not a panel containing a link:
    with each aside section a panel of its own, this one would otherwise get a
@@ -2838,7 +2979,8 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
    state reads as a rendering failure rather than as a state.
    Scoped to a direct child of `.page` so the empty states INSIDE dialogs and
    panels (the media picker's, for one) are untouched. */
-.page > .empty {
+.page > .empty,
+.panel__section > .empty {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-surface);
@@ -3335,6 +3477,9 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 /* FIGURES IN A ROW: four fit one at a desktop width, and the seventh of the
    dashboard's does not sit alone under two rows of three. */
 .card-grid--stats { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+/* ONE HEIGHT FOR EVERY TILE. The first row took the height of the one tile with
+   a line under its figure and the second did not, so the two rows differed. */
+.card-grid--stats { grid-auto-rows: 1fr; }
 /* A SITE'S OWN DASHBOARD PANELS (`Site\DashboardPanels`): a row of twelve
    columns, each panel all of it, half or a third; one column from md down. A
    panel is a section, so the gap spaces them and the section-to-section margin
@@ -3484,7 +3629,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   max-width: 26rem;
   padding: var(--sp-1) var(--sp-2);
   font-size: var(--fs-lg);
-  font-weight: var(--fw-semibold);
+  font-weight: var(--fw-semi);
   color: var(--ink);
   background: transparent;
   border: 1px solid transparent;
@@ -3508,7 +3653,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   margin-left: auto;
 }
 
-.builder__flash { padding: var(--sp-3) var(--sp-4) 0; }
+.builder__flash { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); }
 
 /* ── The two-column body ──────────────────────────────────────────────────── */
 .builder__body {
@@ -3644,7 +3789,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 }
 .rail__head-title {
   font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
+  font-weight: var(--fw-semi);
   color: var(--ink);
 }
 /* THE ID IS SHOWN because conditional logic and the reply-to setting both refer
@@ -3700,6 +3845,104 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .fold[open] .fold__caret { transform: rotate(180deg); }
 .fold__body { padding: 0 var(--sp-3) var(--sp-3); }
 .fold .tag { background: var(--surface-2); }
+/* SETTINGS → SITE TEXT: where each phrase comes from is a heading over its
+   parts, a part is a fold, and its groups are headed inside it. A phrase is a
+   row: one box, or one for each of the site's two languages side by side. In
+   one language, two phrases share a line. A label of two lines keeps the boxes
+   beside one another level (the rows of a field are the grid's). */
+.site-text__source + .site-text__source,
+.filterbar + .site-text__source { margin-top: var(--sp-5); }
+.site-text__name {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
+  color: var(--ink);
+}
+.site-text__part { scroll-margin-top: calc(56px + var(--sp-4)); }
+.site-text__part > .fold__body {
+  display: grid;
+  gap: var(--sp-5);
+  padding-top: var(--sp-2);
+}
+.site-text__heading {
+  margin: 0 0 var(--sp-3);
+  padding-bottom: var(--sp-1);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
+  color: var(--ink);
+}
+.site-text__rows,
+.site-text__row {
+  display: grid;
+  gap: var(--sp-4);
+}
+.site-text__row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.site-text__rows--one { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.site-text__rows--one > .site-text__row { display: contents; }
+.site-text__row[hidden],
+.site-text__group[hidden],
+.site-text__source[hidden] { display: none; }
+.site-text__row > .field {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  margin: 0;
+  --cap-text: none;
+}
+.site-text__row > .field > .label { align-self: end; }
+.site-text__none { margin-top: var(--sp-5); color: var(--ink-2); }
+.site-text__save { margin-top: var(--sp-4); }
+@media (max-width: 720px) {
+  .site-text__row,
+  .site-text__rows--one { grid-template-columns: minmax(0, 1fr); }
+}
+/* A SCREEN'S SECTION, opened where it stands (Security's screens of settings):
+   its name, how it stands in a line, its chip and the caret. Closed, it is a
+   row to scan; open, its heading is the band every card's heading is, and its
+   forms are the card. The name keeps a column of its own, so the lines under
+   one another start together. */
+/* A link to a section stops with its heading under the bar, not behind it. */
+.fold--section { margin-bottom: 0; }
+.fold--section, .form-card__title[id] { scroll-margin-top: calc(56px + var(--sp-4)); }
+.fold--section + .fold--section { margin-top: var(--sp-3); }
+.fold--section > .fold__head {
+  display: grid;
+  grid-template-columns: minmax(0, 17rem) minmax(0, 1fr) auto auto;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--form-pad, var(--sp-4));
+  border-radius: var(--r-surface-in);
+}
+.fold--section > .fold__head:hover { background: var(--surface-2); }
+.fold--section > .fold__head > .form-card__title { margin: 0; }
+.fold__says { color: var(--ink-2); font-weight: var(--fw-regular); overflow-wrap: anywhere; }
+.fold--section > .fold__head > .fold__caret { margin-left: 0; }
+.fold--section[open] > .fold__head {
+  background: var(--surface-hero);
+  color: var(--ink-hero);
+  border-bottom: 1px solid var(--border);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.fold--section[open] > .fold__head > :is(.form-card__title, .fold__says, .fold__caret) { color: var(--ink-hero); }
+/* A chip's tint is mixed for a light surface: on the band it takes the card's own. */
+.fold--section[open] > .fold__head > .status { background: var(--surface); color: var(--ink); border-color: var(--surface); }
+/* INSIDE A SECTION a heading parts what is under its own: the quiet band, so
+   it never stacks a second dark one beneath the name of the section. */
+.fold--section .form-card__section > .form-card__title { background: var(--surface-2); color: var(--ink); }
+/* A choice and the box it opens, in one field: parted, or their edges touch. */
+.fold--section .field > .select + :is(.select, .input):not([hidden]) { margin-top: var(--sp-2); }
+/* A section is the card its controls stand on: a button and a danger zone
+   take the tone they have against a card, as on any other screen of settings. */
+.fold--section .btn:not(.btn--primary) { background: var(--surface-2); }
+.form-main .fold--section .form-card--danger-zone:not(.title-card) { background: var(--bg); }
+/* Two forms in one section are parted as two of its sections are. */
+.fold--section > :is(form, .form-card__section) + :is(form:not([hidden]), .form-card__section) { border-top: 1px solid var(--border); }
+@media (max-width: 900px) {
+  .fold--section > .fold__head { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .fold--section > .fold__head > .fold__says { grid-column: 1 / -1; grid-row: 2; }
+}
 
 /* ── Conditional logic ────────────────────────────────────────────────────── */
 .logic { margin-top: var(--sp-3); }
@@ -3738,6 +3981,13 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   padding: 4px 8px;
   font-size: var(--fs-xs);
 }
+/* ONE HEIGHT WITH `.btn--sm`, TO THE PIXEL. The padding above put back 4px top
+   and bottom, so a small box or select measured 27px beside a 24px button: the
+   bulk bar, the page box and a folder's Rename each had a fix of their own. A
+   one-line control takes the height itself; a small writing box keeps its
+   padding. */
+input.input--sm,
+select.select--sm { height: var(--control-h-sm); padding-top: 0; padding-bottom: 0; }
 /* A SMALL SELECT KEEPS ROOM FOR ITS CHEVRON. The shorthand above set all four
    paddings to 8px/4px and so took back the 30px `.select` reserves on the right
    for its arrow; any small select sized to its content then drew its text over
@@ -3854,7 +4104,9 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .cfield__chrome {
   position: absolute;
   top: 4px;
-  right: 4px;
+  /* Clear of the resize seam's 10px target at the field's right edge, which
+     took the last pixels of Delete. */
+  right: 14px;
   display: flex;
   align-items: center;
   gap: var(--sp-1);
@@ -3870,8 +4122,8 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
   color: var(--ink-2);
   border-radius: var(--r-sm);
 }
@@ -4228,8 +4480,10 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   padding: 0 var(--sp-4);
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
-  color: var(--ink-hero);
-  background: var(--accent);
+  /* The text of `.btn--primary`, which this stands for: --ink-hero is a band's
+     text and on the green of three themes read fainter than the real button. */
+  color: var(--ink-on-strong);
+  background: var(--accent-solid, var(--accent));
   border-radius: var(--r);
 }
 
@@ -4314,7 +4568,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .fgrow__head {
   padding: 0 var(--sp-2) var(--sp-1);
   font-size: var(--fs-xs);
-  font-weight: var(--fw-semibold);
+  font-weight: var(--fw-semi);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   /* --ink-2, not --ink-3. A column header that names what the column IS is not
@@ -4709,7 +4963,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 /* Keyboard reaches the box, not the label, so the ring is drawn on the row the
    box is in or a tabbing user sees nothing move. */
 .arch:has(.arch__head input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
-.arch__head input { accent-color: var(--accent); flex: none; align-self: flex-start; margin-top: 2px; }
+.arch__head input { accent-color: var(--accent-solid, var(--accent)); flex: none; align-self: flex-start; margin-top: 2px; }
 
 /* NAME AND MEANING ON ONE LINE, one line shorter than stacking them. The em
    dash joins them; it is a fragment marker doing its actual job here, unlike
@@ -4764,7 +5018,7 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 /* A ZERO IS A DIFFERENT FACT FROM A COUNT. It answers "does deleting this cost
    anything" with "no", so it steps back rather than sitting at the same weight
    as a real number. */
-.card__count--none { color: var(--ink-disabled); }
+.card__count--none { color: var(--ink-3); }
 /* THE FIGURE IS DATA; THE NOUN IS THE LABEL. `.card__count` is `--ink-3`, which
    is right for a word that only says what the number counts and wrong for the
    number itself — a count you have to lean in to read is the grey-on-grey rule
@@ -4783,6 +5037,12 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 .entry-list .list__row-meta a { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .entry-list .list__row-meta .icon { color: var(--ink-3); }
 .entry-list .list__row-meta .icon.is-unread { color: var(--ink); }
+/* A second fact beside the count is on its line, not under it: a sub line's
+   2px of air set "1 unread" a pixel lower than "2 submissions". */
+.entry-list .list__row-meta > .list__row-sub { margin-top: 0; }
+/* A FILE'S NAME STANDS OFF ITS PAPERCLIP the same way, among a submission's
+   answers: a glyph against the first letter reads as part of the word. */
+.kv-list__val > a:has(> .icon) { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
 /* THE PANEL'S DOMAIN MARK SITS WITH ITS HEADING — ON EVERY HEADING, WHEREVER
    IT IS. Scoped to `.form-aside` and `.form-main`, the rule would miss every
@@ -4959,7 +5219,6 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
   justify-content: flex-end;
   gap: var(--sp-2);
 }
-.rd-missing { margin-bottom: var(--sp-5); }
 
 /* TOOLS → BROKEN LINKS: each address a link reaches that finds nothing, what
    it is and where it is linked from, and Add redirect at the row's end. The
@@ -5002,6 +5261,16 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
    .list--bleed`): `.panel-head` takes the heading's place and its margin, and
    without this the margin is a blank band that reads as an empty first row. */
 .form-card__section > .panel-head + .list--bleed { margin-top: calc(var(--form-pad, var(--sp-5)) * -1); }
+/* AND UNDER A HINT it keeps the gap any line under one has: with none, the
+   list's first rule ran along the bottom of the words. */
+.form-card__section > .form-help + .list--bleed { margin-top: var(--sp-3); }
+/* ITS ROWS START WHERE THE CARD'S WORDS DO: such a list is the card's own
+   content (core.css), so a row's padding is the card's. With the 12px a list
+   has anywhere else, each title sat 4px outside the words above it. */
+.form-card__section > .list--bleed .list__row { padding-inline: var(--form-pad, var(--sp-5)); }
+/* A BUTTON UNDER THE LIST, in the same section, stands clear of it: the list
+   ends with its rule, and not at the card's foot. */
+.form-card__section > .list--bleed:has(+ .form-actions--bare) { margin-bottom: 0; border-bottom: 1px solid var(--border); }
 .rd-missing__more { margin-top: var(--sp-3); }
 
 /* THE ROW THE FORM IS HOLDING. One form does both add and edit on this screen,
@@ -5086,6 +5355,10 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
    Only the SINGLE order needs anything, because a line-item row and a totals
    block have no equivalent anywhere else in the admin. */
 
+/* A DATE AT THE START OF A ROW stays on one line: on a phone the table scrolls
+   inside its own box, and the date took four lines before it did. */
+.table .when { white-space: nowrap; }
+
 /* ── The line items ────────────────────────────────────────────────────────
    Three tracks: what it was, what it cost each, what the line came to. The
    name takes the slack; the two money columns are fixed so the figures sit
@@ -5095,6 +5368,12 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
 }
 .order-items__num { text-align: right; color: var(--ink-2); }
 .order-items__num strong { color: var(--ink); }
+/* THE OPTION, ITS CODE AND WHAT WAS REFUNDED wrap: whoever packs the parcel
+   needs all of it. */
+.order-items__row .list__row-sub {
+  overflow: visible;
+  white-space: normal;
+}
 
 /* ── Totals ────────────────────────────────────────────────────────────────
    Inside the section's padding rather than bled to the card's edge: this is a
@@ -5365,11 +5644,16 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
    edge — the figure that matters stays where the eye is already looking. */
 @media (max-width: 720px) {
   .order-items__row {
-    grid-template-columns: minmax(0, 1fr) 96px;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
-  .order-items__row .order-items__num:first-of-type {
+  .order-items__row > .order-items__num:nth-child(2) {
     grid-column: 1;
+    grid-row: 2;
     text-align: left;
+  }
+  .order-items__row > .order-items__num:last-child {
+    grid-column: 2;
+    grid-row: 1;
   }
   .order-addresses { grid-template-columns: minmax(0, 1fr); }
 }
@@ -5403,8 +5687,12 @@ a.permalink__url:hover .permalink__slug { color: var(--accent); text-decoration-
    line. That is an acceptable drift for a decorative indent and would not be
    for anything load-bearing — noted so the next person does not go hunting for
    a token that does not exist. It was written 22px first, from arithmetic done
-   in the head rather than in the browser. */
-.pay-method > .form-help { margin: 0 0 var(--sp-3) 21px; }
+   in the head rather than in the browser.
+
+   Card's facts from Stripe (`Commerce\StripeStatus`: the account, the last
+   event) sit on the same line, under the tick with its explanation. */
+.pay-method > .form-help,
+.pay-method > .kv-list { margin: 0 0 var(--sp-3) 21px; }
 
 
 /* ═══ THE RICH-TEXT EDITOR ════════════════════════════════════════════════════
@@ -6033,7 +6321,7 @@ body.is-resizing { user-select: none; cursor: nwse-resize; }
   border-bottom-right-radius: 0;
 }
 .menu-item__pick { display: flex; align-items: center; flex: none; }
-.menu-item__pick input { accent-color: var(--accent); }
+.menu-item__pick input { accent-color: var(--accent-solid, var(--accent)); }
 .menu-item__title {
   flex: 1;
   min-width: 0;
@@ -6075,7 +6363,7 @@ body.is-resizing { user-select: none; cursor: nwse-resize; }
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   color: var(--ink-on-strong);
-  background: var(--accent);
+  background: var(--accent-solid, var(--accent));
   border-radius: var(--r-full);
 }
 .menu-item__remove { flex: none; }
@@ -7114,6 +7402,25 @@ span.rental-bar--service:hover { border-color: var(--border-strong); }
 .rental-bar--swatch.rental-bar--late:hover { border-color: var(--accent); }
 .rental-bar--swatch.rental-bar--service:hover { border-color: var(--border-strong); }
 
+/* A BAR DRAGGED to other days or another unit (rental-move.js): it stays,
+   faint, where it is, and a copy of it goes with the pointer from day to day,
+   lifted as anything carried over the page is. */
+.rental-bar[data-move-url] { cursor: grab; }
+.rental-calendar.is-moving,
+.rental-calendar.is-moving * { cursor: grabbing; user-select: none; }
+.rental-bar.is-moved { opacity: 0.4; }
+.rental-bar--carried { border-color: var(--accent); box-shadow: var(--shadow); pointer-events: none; }
+
+/* WHAT A MOVE WOULD DO (`rentals/move-box.php`), in the calendar's dialog and
+   under Change days or unit's fields. */
+.rental-move,
+.rental-move form { display: flex; flex-direction: column; gap: var(--sp-3); }
+/* Under the fields it answers, past a rule. */
+.rental-move__under > .rental-move:has(> *) { margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--border); }
+.rental-move .kv-list__row { grid-template-columns: 6rem minmax(0, 1fr); }
+.rental-move .field,
+.rental-move .alert { margin: 0; }
+
 /* A RENTAL'S PANEL, opened from any of its bars beside the bar where the
    browser can place it there, in the middle of the window where it cannot. */
 .rental-panel {
@@ -7237,8 +7544,10 @@ span.rental-bar--service:hover { border-color: var(--border-strong); }
 .sign__wording:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* A MARK FOR INITIALS in the wording, where it stands (`documents/wording.php`):
    apart from the clauses around it, its box as wide as initials need. A
-   wording with marks is shown whole: the signer types in it. */
-.sign__wording:has(.sign__mark) { max-height: none; overflow: visible; }
+   wording with marks is shown whole: the signer types in it. So is one on a
+   document's screen for an account that only reads it. */
+.sign__wording:has(.sign__mark),
+[data-document-read] .sign__wording { max-height: none; overflow: visible; }
 /* The full name under the wording is spaced from it as two fields are. */
 .sign__wording + .field { margin-top: var(--sp-4); }
 .sign__wording .sign__mark { margin: var(--sp-3) 0; }
@@ -7429,3 +7738,157 @@ span.rental-bar--service:hover { border-color: var(--border-strong); }
 .theme-preview__ink-2 { color: var(--ink-2); }
 .theme-preview__ink-3 { color: var(--ink-3); }
 .theme-preview__a { color: var(--accent); text-decoration: underline; }
+
+/* ── Support tickets (Tickets\, templates/tickets/) ──────────────────────────
+   A ticket is a form's submission with a conversation. Every colour is a
+   token, so it follows the theme. The conversation reads as voices by surface
+   and by label: the customer's on the card's surface, a reply on the second
+   surface with its Reply chip, an internal note dashed in the border's own
+   colour with its chip, never sent. A failure says so in words beside a
+   glyph, never in red. */
+/* THE STATE AND META TRACKS. A ticket's state is "Waiting on customer" and
+   the assignee's initials (about 191px), its meta "Unread" and the widest
+   date (about 189px): the entry list's 104px and 168px print one over the
+   other. */
+.entry-list.ticket-list { --status-w: 192px; --meta-w: 192px; }
+.ticket-list__state { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ticket-list__state > .status { flex: none; }
+/* Those tracks are 112px wider than the entry list's, so the list stacks at
+   832px where the entry list stacks at 720px, and its title keeps its room. */
+@container (max-width: 832px) {
+  .ticket-list .list__row-actions { width: auto; }
+  .ticket-list .list__row-meta { justify-content: flex-start; }
+  .entry-list--select.ticket-list .list__row {
+    grid-template-columns: var(--check-w) minmax(0, 1fr) auto;
+    grid-template-areas: "check main state" ". meta acts";
+  }
+  .ticket-list .list__row > .entry-list__check  { grid-area: check; }
+  .ticket-list .list__row > .entry-list__main   { grid-area: main; }
+  .ticket-list .list__row > .ticket-list__state { grid-area: state; }
+  .ticket-list .list__row > .list__row-meta     { grid-area: meta; }
+  .ticket-list .list__row > .list__row-actions  { grid-area: acts; }
+  .entry-list--select.ticket-list .list__row.entry-list__head { grid-template-areas: "check main when"; }
+  .ticket-list .entry-list__head > .entry-list__when { grid-area: when; }
+  .ticket-list .entry-list__head > div:not([class]) { display: none; }
+}
+/* The narrowest phones: "Unread" over the date, not into Open. */
+@container (max-width: 351px) {
+  .ticket-list .list__row-meta { flex-wrap: wrap; row-gap: var(--sp-1); }
+}
+.ticket-list__who {
+  display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-full);
+  background: var(--surface-2); color: var(--ink); font-size: var(--fs-xs); font-weight: var(--fw-semi);
+}
+
+.ticket-thread { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.ticket-msg {
+  padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-surface);
+  background: var(--surface); scroll-margin-top: 6rem;
+}
+.ticket-msg--reply { margin-left: var(--sp-5); background: var(--surface-2); }
+.ticket-msg--note  { margin-left: var(--sp-5); border-style: dashed; border-color: var(--border-strong); background: transparent; }
+/* ON THE ADMIN'S WHITE CARD A MESSAGE IS A WELL, as every box on that card is,
+   one tone away from it; a reply is told from the customer's words by its
+   place and its chip. A note stays an outline, never a surface, because it is
+   never sent, so a file in it takes the well's tone. The customers' pages lay
+   the thread on their grey ground, where white is the tone away. */
+.form-card .ticket-msg:not(.ticket-msg--note) { background: var(--surface-2); }
+.form-card .ticket-msg--note .ticket-file:not(:hover) { background-color: var(--surface-2); }
+.ticket-msg__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
+.ticket-msg__when { margin-left: auto; color: var(--ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.ticket-msg__body { line-height: var(--lh); overflow-wrap: anywhere; }
+.ticket-msg__body p { margin: 0 0 var(--sp-2); }
+.ticket-msg__body p:last-child { margin-bottom: 0; }
+.ticket-msg__body a { color: var(--accent-strong); text-decoration: underline; }
+.ticket-msg__warn { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0 0 var(--sp-2); color: var(--ink); font-size: var(--fs-sm); }
+.ticket-msg__warn > .icon { flex: none; margin-top: 2px; }
+.ticket-event { text-align: center; font-size: var(--fs-xs); color: var(--ink-2); }
+
+.ticket-files { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.ticket-file {
+  display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 100%; padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); color: var(--ink);
+  text-decoration: none; font-size: var(--fs-sm);
+}
+.ticket-file:hover { border-color: var(--border-strong); background: var(--hover); }
+.ticket-file__name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ticket-file__size { color: var(--ink-2); font-size: var(--fs-xs); white-space: nowrap; }
+.ticket-file--picture { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 200px; padding: var(--sp-1); }
+.ticket-file--picture img { grid-column: 1 / -1; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r); }
+
+.ticket-composer { display: grid; gap: var(--sp-3); }
+.ticket-composer .textarea { min-height: 10rem; }
+.ticket-composer__actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2); }
+.ticket-composer__then { display: grid; gap: var(--sp-1); margin-right: auto; }
+.ticket-attach { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.ticket-attach > .form-help { margin: 0; }
+.ticket-attach__input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.ticket-attach__pick:has(+ .ticket-attach__input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ticket-attach.is-over .ticket-attach__pick { border-color: var(--border-strong); background: var(--hover); }
+.ticket-attach__list { list-style: none; flex-basis: 100%; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.ticket-attach__list:empty { display: none; }
+.ticket-attach__error { flex-basis: 100%; }
+.ticket-up {
+  position: relative; display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 320px; padding: 2px 2px 2px var(--sp-2);
+  border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); font-size: var(--fs-sm); overflow: hidden;
+}
+.ticket-up__glyph { flex: none; color: var(--ink-2); }
+.ticket-up__glyph--failed,
+.ticket-up.is-failed .ticket-up__glyph { display: none; }
+.ticket-up.is-failed .ticket-up__glyph--failed { display: inline-block; color: var(--ink); }
+.ticket-up__name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ticket-up__size { color: var(--ink-2); font-size: var(--fs-xs); white-space: nowrap; }
+.ticket-up.is-failed { border-style: dashed; border-color: var(--border-strong); }
+.ticket-up.is-failed .ticket-up__size { color: var(--ink); white-space: normal; }
+.ticket-up__bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); transform-origin: left; transform: scaleX(var(--p, 0)); }
+.ticket-up.is-done .ticket-up__bar,
+.ticket-up.is-failed .ticket-up__bar { opacity: 0; }
+.ticket-update .field + .field { margin-top: var(--sp-3); }
+.ticket-update .form-actions { margin-top: var(--sp-3); }
+@media (max-width: 720px) {
+  .ticket-msg--reply, .ticket-msg--note { margin-left: var(--sp-3); }
+}
+
+/* THE CUSTOMERS' PAGES (Tickets\Portal, templates/tickets/portal/): a slim
+   bar, the page, a plain foot, in Tuxedo's light grey whatever the admin's
+   theme. */
+.portal { display: flex; flex-direction: column; min-height: 100vh; margin: 0; background: var(--bg); color: var(--ink); }
+.portal__bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-5); background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.portal__brand { display: inline-flex; align-items: center; gap: var(--sp-3); min-width: 0; color: var(--ink); text-decoration: none; }
+.portal__logo { display: block; max-height: 2rem; max-width: 12rem; width: auto; height: auto; }
+.portal__name { font-weight: var(--fw-semi); }
+.portal__tag { padding-left: var(--sp-3); border-left: 1px solid var(--border); color: var(--ink-2); }
+.portal__call { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--ink); text-decoration: none; font-size: var(--fs-sm); }
+.portal__call:hover { text-decoration: underline; }
+.portal__main { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: var(--sp-6) var(--sp-5); box-sizing: border-box; }
+.portal__page--narrow { max-width: 560px; margin: 0 auto; }
+.portal__title { margin: 0 0 var(--sp-4); font-size: var(--fs-2xl); line-height: var(--lh-tight); font-weight: var(--fw-semi); overflow-wrap: anywhere; }
+.portal__kicker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); color: var(--ink-2); font-size: var(--fs-sm); }
+.portal__actions { margin: 0 0 var(--sp-6); }
+.portal__foot { padding: var(--sp-5); text-align: center; color: var(--ink-2); font-size: var(--fs-xs); }
+.portal-find { display: grid; gap: var(--sp-2); }
+.portal-find__row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.portal-find__row > .input { flex: 1 1 14rem; min-width: 0; }
+.portal-error,
+.portal-sent { display: flex; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-2) 0 0; color: var(--ink); font-size: var(--fs-sm); }
+.portal-error > .icon,
+.portal-sent > .icon { flex: none; margin-top: 2px; }
+.portal-sent > .icon { color: var(--accent); }
+.portal-error[hidden],
+.portal-sent[hidden] { display: none; }
+.ticket-page__head { margin-bottom: var(--sp-5); }
+.ticket-page__layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--sp-6); align-items: start; }
+.ticket-page__aside,
+.portal-reply { padding: var(--sp-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-surface); }
+.portal-reply { margin-top: var(--sp-5); }
+/* A TICKET'S FACTS SIT IN A NARROW COLUMN, the admin's aside and the
+   customer's: the key's 13rem left each value a word or a letter a line, so
+   the key takes the rental panel's 6rem. */
+.ticket-facts .kv-list__row { grid-template-columns: 6rem minmax(0, 1fr); }
+@media (max-width: 720px) {
+  .ticket-page__layout { grid-template-columns: minmax(0, 1fr); }
+  .ticket-page__aside { order: -1; }
+}

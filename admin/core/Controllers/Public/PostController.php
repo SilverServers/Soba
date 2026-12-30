@@ -59,11 +59,19 @@ class PostController
             header('X-Robots-Tag: noindex, nofollow');
         }
 
+        // PUBLISHED ELSEWHERE (`Post::offsite()`): it has no page of its own,
+        // and its address answers 301 to the original, with no redirect written.
+        // After the checks above, so one a visitor may not see is still a 404.
+        $offsite = Post::offsite($post);
+        if ($offsite !== null) {
+            http_response_code(301);
+            header('Location: ' . $offsite['url']);
+            exit;
+        }
+
         // The page exists — so the other ending of its address 301s here now, and
         // not before: a 404 stays a 404 (`Url::settle()`).
         \Cms\Helpers\Url::settle();
-        // Edit this entry, for an account that may change it (`Site\EditBar`).
-        \Cms\Site\EditBar::forEntry($post);
 
         // Password protected: check session or POST
         if ($post['status'] === 'password') {

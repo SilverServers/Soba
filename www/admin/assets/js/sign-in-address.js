@@ -1,5 +1,5 @@
 /**
- * sign-in-address.js — Security → Login protection's Randomize button.
+ * sign-in-address.js — the Randomize button of Security → Signing in → Sign-in address.
  *
  * Randomize puts an address made at random IN the Address box. The owner keeps
  * it, edits it, or types their own over it; Save takes whatever the box holds.

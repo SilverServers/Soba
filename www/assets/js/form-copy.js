@@ -22,7 +22,7 @@
     // (`Export\Forms::offline()`), or to nothing when none were given.
     if (window.location.protocol === 'file:') {
         forms().forEach(function (form) {
-            var id = (form.getAttribute('action').match(/form=(\d+)$/) || [])[1];
+            var id = (form.getAttribute('action').match(/form=(\d+)(?:&|$)/) || [])[1];
             var words = id ? document.querySelector('.cms-form__offline[data-form-id="' + id + '"]') : null;
             (form.closest('.cms-form') || form).style.display = 'none';
             if (words) { words.hidden = false; }
@@ -79,7 +79,7 @@
         // `forms/send.php…` with no slash before it on a copy's front page
         // whose links are relative.
         return Array.prototype.filter.call(document.querySelectorAll('form[action]'), function (form) {
-            return /(^|\/)forms\/send\.php\?form=\d+$/.test(form.getAttribute('action') || '');
+            return /(^|\/)forms\/send\.php\?form=\d+(&lang=[a-z0-9-]+)?$/.test(form.getAttribute('action') || '');
         });
     }
 

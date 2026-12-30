@@ -42,6 +42,12 @@ final class Rename
     /** Why the file could not be renamed, or null when it was (or already had that name). */
     public static function to(int $id, string $name): ?string
     {
+        // Its widths may be being made still (`Sizes::afterAnswer()`).
+        return Sizes::alone($id, static fn (int $id): ?string => self::renameAlone($id, $name));
+    }
+
+    private static function renameAlone(int $id, string $name): ?string
+    {
         $row = Media::find($id);
         if ($row === null) {
             return 'That file is not in the library.';

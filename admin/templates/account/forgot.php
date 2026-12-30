@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Cms\Helpers\Template;
+use Cms\Site\Words;
 
 /**
  * /account/forgot — ASK FOR A LINK TO CHOOSE A NEW PASSWORD (`Members\Links`).
@@ -17,14 +18,14 @@ use Cms\Helpers\Template;
 require Template::locate('account/parts.php');
 ?>
 <div class="shop shop-account account-forgot" data-member-forgot>
-    <h1 class="shop__title">Choose a new password</h1><?php /* audit-ok: the name of the page, which the system draws */ ?>
-    <p class="shop__lede">Type your account's email address, and a link to choose a new password is sent to it.</p><?php /* audit-ok: the system saying how its own reset works */ ?>
+    <h1 class="shop__title"><?= Words::say('account_choose_password') ?></h1>
+    <p class="shop__lede"><?= Words::say('account_choose_how') ?></p>
 
     <form class="shop-panel account-form" method="post" action="<?= htmlspecialchars($links['forgot']) ?>" data-member-forgot-form>
         <?= $csrf ?>
-        <?php $accountField('email', 'Email address', 'email', $old, $errors, 'email'); /* audit-ok: a field's label */ ?>
-        <button type="submit" class="shop-btn">Email me a link</button><?php /* audit-ok: the button names what it does */ ?>
+        <?php $accountField('email', Words::of('field_email'), 'email', $old, $errors, 'email'); ?>
+        <button type="submit" class="shop-btn"><?= Words::say('orders_send_link') ?></button>
     </form>
 
-    <p class="shop-account__note"><a class="shop__link" href="<?= htmlspecialchars($links['sign_in']) ?>">Back to signing in</a></p><?php /* audit-ok: a link naming the page it opens */ ?>
+    <p class="shop-account__note"><a class="shop__link" href="<?= htmlspecialchars($links['sign_in']) ?>"><?= Words::say('account_back_sign_in') ?></a></p>
 </div>

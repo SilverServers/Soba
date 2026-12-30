@@ -17,7 +17,6 @@ declare(strict_types=1);
 ?>
 
 <div class="archive-header">
-    <?php // audit-ok: the name of a page that has no content to name it. ?>
     <h1><?= htmlspecialchars(\Cms\Site\Words::of('search')) ?></h1>
 </div>
 
@@ -25,19 +24,16 @@ declare(strict_types=1);
     <input class="<?= htmlspecialchars('cms-form__input') ?>" type="search" name="q"
            value="<?= htmlspecialchars($q) ?>"
            placeholder="<?= htmlspecialchars(\Cms\Site\Words::of('search_label')) ?>" aria-label="<?= htmlspecialchars(\Cms\Site\Words::of('search_label')) ?>">
-    <?php // audit-ok: the verb on the search form's own button. ?>
     <button class="<?= htmlspecialchars('cms-form__submit') ?>" type="submit"><?= htmlspecialchars(\Cms\Site\Words::of('search')) ?></button>
 </form>
 
 <?php if ($q !== ''): ?>
     <?php if ($results === []): ?>
 
-        <?php // audit-ok: what an EMPTY result says. There is no entry to carry it. ?>
         <p class="post-list-empty"><?= htmlspecialchars(\Cms\Site\Words::of('search_none', ['q' => $q])) ?></p>
 
     <?php else: ?>
 
-        <?php // audit-ok: the count of what was found and the words searched for — interface, not content. ?>
         <p class="search-summary"><?= htmlspecialchars(\Cms\Site\Words::of($capped ? 'search_first' : (count($results) === 1 ? 'search_one' : 'search_many'), ['n' => count($results), 'q' => $q])) ?></p>
 
         <ul class="post-list">

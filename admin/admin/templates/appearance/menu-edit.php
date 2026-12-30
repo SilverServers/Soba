@@ -392,7 +392,7 @@ ob_start();
                             </option>
                         <?php endforeach; ?>
                     </select>
-                    <button type="submit" class="btn btn--sm">Select</button>
+                    <button type="submit" class="btn">Select</button>
                     <?php // ONE PHRASE, ONE FLEX ITEM: as two, a narrow bar wraps
                           // between them and leaves "or" hanging at the line's end. ?>
                     <span class="menu-switch__or">or
@@ -424,6 +424,10 @@ ob_start();
                         // ── PAGES ───────────────────────────────────────────
                         $pageRows = [];
                         foreach ($pages as $p) {
+                            // An Unlisted page is listed nowhere, so not here (`Post::UNLISTED`).
+                            if ((string) $p['status'] === \Cms\Models\Post::UNLISTED) {
+                                continue;
+                            }
                             $pageRows[] = [
                                 'title' => (string) $p['title'],
                                 'kind'  => 'page',
@@ -457,6 +461,9 @@ ob_start();
                             }
 
                             foreach ($group['entries'] as $entry) {
+                                if (!$entry['offered']) {
+                                    continue;
+                                }
                                 $rows[] = [
                                     'title' => $entry['title'],
                                     'kind'  => 'entry',

@@ -8,11 +8,14 @@ use Cms\Forms\Answers;
 use Cms\Forms\Captcha;
 use Cms\Forms\FieldTypes;
 use Cms\Forms\Guard;
+use Cms\Forms\Messages;
 use Cms\Forms\Notify;
+use Cms\Forms\Quiz;
 use Cms\Forms\Upload;
 use Cms\Http\Cache;
 use Cms\Mail\Mailer;
 use Cms\Security\ClientIp;
+use Cms\Site\Words;
 
 /**
  * A STATIC COPY'S FORM HANDLER: what `/forms/{id}/submit` does on the site,
@@ -57,6 +60,15 @@ final class Handler
         return self::$config;
     }
 
+    /** Is the form on a page in the site's second language? */
+    private static bool $second = false;
+
+    /** The language a phrase is said in (`config/config.php`, `words`): `own` or `second`. */
+    public static function language(): string
+    {
+        return self::$second ? 'second' : 'own';
+    }
+
     /** @return array<int, array<string, mixed>> `config/forms.php`, by form id */
     public static function forms(): array
     {
@@ -71,6 +83,11 @@ final class Handler
         self::$config = is_array($config) ? $config : [];
         self::$forms  = is_array($forms) ? $forms : [];
         Store::open($dir . '/data');
+
+        // IN THE LANGUAGE OF THE PAGE THE FORM IS ON, which its address names
+        // when that is the site's second, as on the site.
+        $prefix       = (string) (self::$config['language']['prefix'] ?? '');
+        self::$second = $prefix !== '' && ($_GET['lang'] ?? '') === $prefix;
 
         Cache::noStore();
         header('X-Content-Type-Options: nosniff');
@@ -102,7 +119,7 @@ final class Handler
         header('Content-Type: application/json; charset=utf-8');
         if ($form === null) {
             http_response_code(404);
-            echo json_encode(['success' => false, 'message' => 'Form not found.']);
+            echo json_encode(['success' => false, 'message' => Words::of('form_gone')]);
             return;
         }
         $answer = ['token' => Guard::token()];
@@ -121,7 +138,7 @@ final class Handler
     {
         $source = self::sourcePage();
         if ($form === null) {
-            self::answer(false, 'Form not found.', 404, null, $source);
+            self::answer(false, Words::of('form_gone'), 404, null, $source);
             return;
         }
 
@@ -143,7 +160,7 @@ final class Handler
         // BEFORE ANY FIELD IS READ, as on the site: a bot learns nothing
         // about the fields from a failed question.
         if (self::asks($form) && !self::captchaPasses()) {
-            self::answer(false, 'That answer was not right. Please try again.', 422, $form, $source);
+            self::answer(false, Words::of('captcha_wrong'), 422, $form, $source);
             return;
         }
 
@@ -169,7 +186,7 @@ final class Handler
         $checked = $answers->check($fields);
         if ($checked['errors'] !== []) {
             self::discard($files);
-            self::answer(false, implode(' ', $checked['errors']), 422, $form, $source);
+            self::answer(false, implode(' ', $checked['errors']), 422, $form, $source, errors: $checked['errors']);
             return;
         }
 
@@ -186,8 +203,11 @@ final class Handler
         // replay — told "thank you" and discarded.
         // A TEST SENT FROM THE FORM'S TEST ADDRESS goes to its test inbox alone,
         // as on the site (`Notify::testInbox()`).
+        // A QUIZ'S MARK, as the site makes it (`Forms\Quiz`): in the
+        // notification and the confirmation, and in place of the thank-you.
+        $quiz = Quiz::mark($form, $fields, $checked['raw'], $checked['data']);
         Mailer::attach($files);
-        $sent = Notify::send($form, $checked['data'], $checked['raw'] !== [] ? $checked['raw'] : $checked['data'], $meta,
+        $sent = Notify::send($form, $checked['data'], $checked['raw'] !== [] ? $checked['raw'] : $checked['data'], $meta + Notify::quizMeta($quiz),
             Notify::testInbox($form, $checked['data']));
         self::discard($files);
         if (!$sent) {
@@ -198,16 +218,16 @@ final class Handler
                 'source_page' => $source,
                 'ip'          => $meta['ip'],
             ]);
-            self::answer(false, 'Your message could not be sent just now. Please try again later.', 500, $form, $source);
+            self::answer(false, Words::of('form_copy_unsent'), 500, $form, $source);
             return;
         }
         Store::received(Guard::postedTokenHash($_POST), $meta['ip']);
         // A CONFIRMATION TO THE SENDER, when the form has one, as the site
         // sends it: past the spam checks, and once the message has gone.
-        Notify::confirm($form, $checked['data'], Notify::testInbox($form, $checked['data']));
+        Notify::confirm($form, $checked['data'], Notify::testInbox($form, $checked['data']), $quiz['result'] ?? null);
 
-        self::answer(true, (string) ($settings['success_message'] ?? 'Thank you! Your submission has been received.'),
-            200, $form, $source, self::conversion($form));
+        self::answer(true, Messages::said($settings, 'success_message', 'form_thanks'),
+            200, $form, $source, self::conversion($form), $quiz['result'] ?? null);
     }
 
     /**
@@ -251,7 +271,7 @@ final class Handler
         }
 
         if (Guard::answersSent($turn, $settings)) {
-            self::answer(true, (string) ($settings['success_message'] ?? 'Thank you! Your submission has been received.'),
+            self::answer(true, Messages::said($settings, 'success_message', 'form_thanks'),
                 200, $form, $meta['source_page']);
             return;
         }
@@ -289,18 +309,17 @@ final class Handler
         }
         if ($code !== UPLOAD_ERR_OK) {
             $why = $code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE
-                ? 'That file is too large.'
-                : 'That file could not be uploaded.';
+                ? Words::of('form_file_large')
+                : Words::of('form_file_failed');
             return null;
         }
         $tmp = (string) ($file['tmp_name'] ?? '');
         if ($tmp === '' || !is_uploaded_file($tmp)) {
-            $why = 'That file could not be uploaded.';
+            $why = Words::of('form_file_failed');
             return null;
         }
-        $limit = Upload::limitFor($field);
-        if ((int) ($file['size'] ?? 0) > $limit) {
-            $why = 'That file is larger than ' . round($limit / 1024 / 1024, 1) . ' MB.';
+        if ((int) ($file['size'] ?? 0) > Upload::limitFor($field)) {
+            $why = Upload::tooLarge($field);
             return null;
         }
         $mime = self::mime($tmp);
@@ -310,13 +329,13 @@ final class Handler
         }
         $path = Store::tmpDir() . '/' . bin2hex(random_bytes(16)) . '.' . Upload::ALLOWED[$mime];
         if (!move_uploaded_file($tmp, $path)) {
-            $why = 'That file could not be stored.';
+            $why = Words::of('form_file_kept');
             return null;
         }
         // A photo loses its metadata before it is mailed, as on the site.
         if (!\Cms\Media\Optimizer::scrub($path, $mime)) {
             @unlink($path);
-            $why = 'That picture could not be read.';
+            $why = Words::of('form_picture_read');
             return null;
         }
         return [$path, self::fileName((string) ($file['name'] ?? ''), Upload::ALLOWED[$mime])];
@@ -332,22 +351,22 @@ final class Handler
     {
         $why = null;
         if (preg_match('~^data:image/png;base64,([A-Za-z0-9+/=]+)$~', trim($dataUrl), $m) !== 1) {
-            $why = 'That signature could not be read.';
+            $why = Words::of('form_signature_read');
             return null;
         }
         $bytes = base64_decode($m[1], true);
         if ($bytes === false || $bytes === '') {
-            $why = 'That signature could not be read.';
+            $why = Words::of('form_signature_read');
             return null;
         }
         $path = Store::tmpDir() . '/' . bin2hex(random_bytes(16)) . '.png';
         if (file_put_contents($path, $bytes) === false) {
-            $why = 'That signature could not be stored.';
+            $why = Words::of('form_signature_kept');
             return null;
         }
         if (self::mime($path) !== 'image/png' || strlen($bytes) > Upload::limitFor($field)) {
             @unlink($path);
-            $why = 'That signature could not be stored.';
+            $why = Words::of('form_signature_kept');
             return null;
         }
         return [$path, 'signature.png'];
@@ -387,11 +406,17 @@ final class Handler
     /**
      * The answer, in the shape the sender can read: {success, message} for
      * the form's script, which asks for JSON, with a real message's
-     * conversion; a short page for a browser that posted the form itself, or
-     * the form's own "after sending" address.
+     * conversion, or for a refusal each question's own message (`errors`, as
+     * text), which goes under it as on the site; a short page for a browser
+     * that posted the form itself, or the form's own "after sending" address.
+     *
+     * @param array<string, string> $errors name => message, escaped (`Forms\Answers`)
      */
-    private static function answer(bool $success, string $message, int $status, ?array $form, string $source, ?array $conversion = null): void
+    private static function answer(bool $success, string $message, int $status, ?array $form, string $source, ?array $conversion = null, ?array $result = null, array $errors = []): void
     {
+        // A QUIZ'S RESULT in place of the thank-you message, as on the site.
+        $result  = $success ? $result : null;
+        $message = $result !== null ? Quiz::text($result) : $message;
         $accept   = strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? ''));
         $ajax     = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest';
         $base     = rtrim((string) (self::$config['base_path'] ?? ''), '/');
@@ -401,7 +426,10 @@ final class Handler
         if ($ajax || str_contains($accept, 'application/json')) {
             http_response_code($status);
             header('Content-Type: application/json; charset=utf-8');
-            $answer = ['success' => $success, 'message' => $message];
+            $answer = ['success' => $success, 'message' => $message] + ($result !== null ? ['result' => Quiz::forScript($result)] : []);
+            if ($errors !== []) {
+                $answer['errors'] = array_map(static fn (string $m): string => html_entity_decode($m, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $errors);
+            }
             // THE FORM'S BOX SAYS A SEND BY SCRIPT GOES TO ITS AFTER-SENDING
             // PAGE TOO, as on the site. The site carries the conversion there
             // in a cookie its next page reads; a copy's pages read nothing, so
@@ -423,17 +451,17 @@ final class Handler
         header('Content-Type: text/html; charset=utf-8');
         $h    = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
         $back = self::onSite($source) ? $source : $base . '/';
-        // THE SITE'S LANGUAGE, as its pages say it (`Site\\Language`), carried in
-        // the copy's settings; English when it is not a language tag.
-        $lang = (string) \Cms\Models\Option::get('site_language', 'en');
+        // THE LANGUAGE OF THE FORM'S PAGE, as its pages say it (`Site\\Language`),
+        // carried in the copy's settings; English when it is not a language tag.
+        $lang = self::$second ? (string) (self::$config['language']['second'] ?? '') : (string) \Cms\Models\Option::get('site_language', 'en');
         $lang = preg_match('/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/', $lang) === 1 ? $lang : 'en';
         echo "<!doctype html>\n<html lang=\"" . $h($lang) . "\">\n<head>\n<meta charset=\"utf-8\">\n"
             . '<meta name="viewport" content="width=device-width, initial-scale=1">' . "\n"
             . '<meta name="robots" content="noindex, nofollow">' . "\n"
-            . '<title>' . ($success ? 'Sent' : 'Not sent') . ' | ' . $h((string) (self::$config['site_name'] ?? '')) . "</title>\n"
+            . '<title>' . $h(Words::of($success ? 'form_sent' : 'form_not_sent_title')) . ' | ' . $h((string) (self::$config['site_name'] ?? '')) . "</title>\n"
             . "</head>\n<body>\n"
-            . '<p>' . $h(html_entity_decode($message, ENT_QUOTES | ENT_HTML5, 'UTF-8')) . "</p>\n"
-            . '<p><a href="' . $h($back) . '">Back</a></p>' . "\n"
+            . ($result !== null ? Quiz::html($result) . "\n" : '<p>' . $h(html_entity_decode($message, ENT_QUOTES | ENT_HTML5, 'UTF-8')) . "</p>\n")
+            . '<p><a href="' . $h($back) . '">' . Words::say('form_back') . '</a></p>' . "\n"
             . "</body>\n</html>\n";
     }
 

@@ -6,6 +6,7 @@ use Cms\Commerce\Checkout;
 use Cms\Commerce\Money;
 use Cms\Commerce\Regions;
 use Cms\Security\Csrf;
+use Cms\Site\Words;
 
 /**
  * CHECKOUT — the address, how they will pay, and what they are buying.
@@ -33,6 +34,10 @@ use Cms\Security\Csrf;
  * @var string|null           $joinAt     the page to make an account, when anyone may
  * @var array<string, mixed>|null $rentals the basket's rentals (`Rentals\Basket::summary()`): the
  *                            documents to sign, pickup or delivery, the deposits, what happens next
+ * @var list<array<string, mixed>> $documents what its rentals and bookings are signed with
+ *                            (`Rentals\Checkout::shown()`): id, title, version, wording, parts, covers
+ * @var bool                  $bookingRequest without rentals, a booking in the basket is asked
+ *                            for on a day (`Bookings\Request`): sent as a request, paid in person
  */
 
 /** A field's error message, or ''. */
@@ -98,7 +103,7 @@ $regionField = static function (string $key, bool $required, array $form, array 
         <select class="shop-field__input" id="<?= htmlspecialchars($id) ?>" name="<?= htmlspecialchars($key) ?>"
                 data-region-select<?= $listed ? ($required ? ' required' : '') : ' hidden' ?>
                 <?= $message !== '' ? 'aria-invalid="true" aria-describedby="' . htmlspecialchars($id) . '-err"' : '' ?>>
-            <option value="">Choose…</option><?php /* audit-ok: the prompt a select opens on */ ?>
+            <option value=""><?= Words::say('choose') ?></option>
             <?php foreach (Regions::ALL as $listCountry => $list): ?>
                 <optgroup label="<?= htmlspecialchars(\Cms\Commerce\Countries::name($listCountry)) ?>" data-region-country="<?= htmlspecialchars($listCountry) ?>">
                     <?php foreach ($list as $code => $name): ?>
@@ -125,11 +130,11 @@ $countryField = static function (string $key, bool $required, array $form, array
     ?>
     <div class="shop-field<?= $message !== '' ? ' shop-field--error' : '' ?>">
         <label class="shop-field__label" for="<?= htmlspecialchars($id) ?>">
-            Country<?php if ($required): ?><span class="shop-field__req" aria-hidden="true">*</span><?php endif; ?><?php /* audit-ok: the field's own label */ ?>
+            <?= Words::say('field_country') ?><?php if ($required): ?><span class="shop-field__req" aria-hidden="true">*</span><?php endif; ?>
         </label>
         <select class="shop-field__input" id="<?= htmlspecialchars($id) ?>" name="<?= htmlspecialchars($key) ?>"
                 <?= $required ? 'required' : '' ?>>
-            <option value="">Choose a country…</option><?php /* audit-ok: the prompt a select opens on */ ?>
+            <option value=""><?= Words::say('choose_country') ?></option>
             <?php foreach ($countries as $code => $name): ?>
                 <option value="<?= htmlspecialchars($code) ?>"
                     <?= ($form[$key] ?? '') === $code ? 'selected' : '' ?>><?= htmlspecialchars($name) ?></option>
@@ -146,28 +151,28 @@ $countryField = static function (string $key, bool $required, array $form, array
       // while Settings → Rentals asks it; the delivery's own section, for the first alone. ?>
 <?php $street = Checkout::asksStreet(); $ships = \Cms\Commerce\Cart::hasDeliverable(); ?>
 <div class="shop">
-    <h1 class="shop__title">Checkout</h1><?php /* audit-ok: the page's own name, which is also its address */ ?>
+    <h1 class="shop__title"><?= Words::say('checkout') ?></h1>
 
     <?php if (($signInFor ?? null) !== null): ?>
         <?php // A COURSE IS BOUGHT BY A MEMBER (`Members\Access`): asked
               // before the form, so nobody types an address to be refused. ?>
         <section class="shop-panel" data-checkout-sign-in>
-            <h2 class="shop-panel__title">Sign in to buy <?= htmlspecialchars((string) $signInFor) ?></h2><?php /* audit-ok: the system naming the step it asks for */ ?>
-            <p><?= htmlspecialchars((string) ($signInNoun ?? 'A course')) ?> is opened with an account, so it is bought signed in.<?= $joinAt !== null ? ' New here? Making an account takes a moment.' : '' ?></p><?php /* audit-ok: the system explaining its own rule */ ?>
+            <h2 class="shop-panel__title"><?= Words::say('checkout_sign_in', ['title' => (string) $signInFor]) ?></h2>
+            <p><?= Words::say('checkout_sign_in_why', ['thing' => (string) $signInNoun]) ?><?= $joinAt !== null ? ' ' . Words::say('checkout_new_here') : '' ?></p>
             <p class="shop-add">
-                <a class="shop-btn" href="<?= htmlspecialchars((string) $signInAt) ?>" data-checkout-sign-in-link>Sign in</a><?php /* audit-ok: a link naming the page it opens */ ?>
+                <a class="shop-btn" href="<?= htmlspecialchars((string) $signInAt) ?>" data-checkout-sign-in-link><?= Words::say('sign_in') ?></a>
                 <?php if ($joinAt !== null): ?>
-                    <a class="shop__link" href="<?= htmlspecialchars((string) $joinAt) ?>" data-checkout-join-link>Make an account</a><?php /* audit-ok: a link naming the page it opens */ ?>
+                    <a class="shop__link" href="<?= htmlspecialchars((string) $joinAt) ?>" data-checkout-join-link><?= Words::say('make_account') ?></a>
                 <?php endif; ?>
             </p>
         </section>
     <?php elseif (isset($errors['cart'])): ?>
         <div class="<?= htmlspecialchars('cms-alert cms-alert--error') ?>"><?= htmlspecialchars($errors['cart']) ?></div>
-        <p><a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/cart') ?>">Back to the basket</a></p>
+        <p><a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/cart') ?>"><?= Words::say('checkout_back') ?></a></p>
     <?php elseif ($items === []): ?>
         <div class="shop-empty">
-            <p class="shop-empty__title">There is nothing to check out.</p><?php /* audit-ok: the system saying the basket is empty, which it decided */ ?>
-            <p><a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/') ?>">Continue shopping</a></p>
+            <p class="shop-empty__title"><?= Words::say('checkout_empty') ?></p>
+            <p><a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/') ?>"><?= Words::say('shop_continue') ?></a></p>
         </div>
     <?php else: ?>
 
@@ -178,7 +183,7 @@ $countryField = static function (string $key, bool $required, array $form, array
                   // One without the other means either scrolling to find the
                   // problem or being told there is one and not where. ?>
             <div class="<?= htmlspecialchars('cms-alert cms-alert--error') ?>">
-                Please check the fields marked below.<?php /* audit-ok: the form saying validation failed, which it decided */ ?>
+                <?= Words::say('checkout_fix') ?>
             </div>
         <?php endif; ?>
 
@@ -187,18 +192,19 @@ $countryField = static function (string $key, bool $required, array $form, array
 
             <div class="shop-checkout__main">
                 <section class="shop-panel">
-                    <h2 class="shop-panel__title">Your details</h2><?php /* audit-ok: a section heading over the fields it names */ ?>
+                    <h2 class="shop-panel__title"><?= Words::say('checkout_details') ?></h2>
                     <div class="shop-fields">
-                        <?php foreach (Checkout::FIELDS as $key => [$label, $required]): ?>
-                            <?php // NO STREET ADDRESS FOR A BASKET WITH NOTHING TO DELIVER (`Checkout::asksStreet()`). ?>
-                            <?php if (!$street && in_array($key, Checkout::STREET_FIELDS, true)) { continue; } ?>
+                        <?php foreach (Checkout::FIELDS as $key => [, $required]): ?>
+                            <?php // NO STREET ADDRESS FOR A BASKET WITH NOTHING TO DELIVER, and no country or
+                                  // province for one of rentals and bookings alone (`Checkout::asks()`). ?>
+                            <?php if (!Checkout::asks($key)) { continue; } ?>
                             <?php if ($key === 'billing_country'): ?>
                                 <?php $countryField($key, $required, $form, $errors, $countries); ?>
                             <?php elseif ($key === 'billing_region'): ?>
                                 <?php $regionField($key, true, $form, $errors); ?>
                             <?php else: ?>
                                 <?php // A TELEPHONE FOR A BOOKING (`Checkout::requires()`). ?>
-                                <?php $field($key, $label, Checkout::requires($key), $form, $errors); ?>
+                                <?php $field($key, Checkout::label($key), Checkout::requires($key), $form, $errors); ?>
                             <?php endif; ?>
                         <?php endforeach; ?>
                     </div>
@@ -210,20 +216,20 @@ $countryField = static function (string $key, bool $required, array $form, array
                           // chosen, so nothing typed is lost; `rental.js` hides
                           // them while pickup is, and without it they show. ?>
                     <section class="shop-panel" data-checkout-rental>
-                        <h2 class="shop-panel__title">Your rental</h2><?php /* audit-ok: a section heading */ ?>
+                        <h2 class="shop-panel__title"><?= Words::say('rental_yours') ?></h2>
                         <?php if ($rentals['span'] !== null): ?>
-                            <p class="rent-dates__title">Your dates: <strong><?= htmlspecialchars((string) $rentals['span']['words']) ?></strong> · <a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/cart') ?>">Change</a></p><?php /* audit-ok: the label before the basket's own dates, and a link back to change them */ ?>
+                            <p class="rent-dates__title"><?= Words::html('rental_dates', ['dates' => '<strong>' . htmlspecialchars((string) $rentals['span']['words']) . '</strong>']) ?> · <a class="shop__link" href="<?= htmlspecialchars(BASE_URL . '/cart') ?>"><?= Words::say('rental_change') ?></a></p>
                         <?php endif; ?>
                         <?php if ($rentals['delivery']): ?>
                             <fieldset class="shop-choice" data-rental-delivery>
-                                <legend class="shop-field__label">Pickup or delivery</legend><?php /* audit-ok: the choice's own name */ ?>
+                                <legend class="shop-field__label"><?= Words::say('rental_how') ?></legend>
                                 <label class="shop-check">
                                     <input type="radio" name="rental_delivery" value="" <?= ($form['rental_delivery'] ?? '') !== '1' ? 'checked' : '' ?>>
-                                    <span>I'll pick it up</span><?php /* audit-ok: one of the choice's two answers */ ?>
+                                    <span><?= Words::say('rental_pick_up') ?></span>
                                 </label>
                                 <label class="shop-check">
                                     <input type="radio" name="rental_delivery" value="1" <?= ($form['rental_delivery'] ?? '') === '1' ? 'checked' : '' ?>>
-                                    <span>Deliver it to me</span><?php /* audit-ok: the other answer */ ?>
+                                    <span><?= Words::say('rental_deliver') ?></span>
                                 </label>
                                 <?php if ($rentals['delivery_terms'] !== ''): ?>
                                     <p class="shop-choice__where u-text-muted u-text-sm"><?= nl2br(htmlspecialchars((string) $rentals['delivery_terms'])) ?></p>
@@ -234,17 +240,22 @@ $countryField = static function (string $key, bool $required, array $form, array
                             <?php endif; ?>
                             <div class="shop-fields" data-rental-delivery-fields>
                                 <div class="shop-field shop-field--wide<?= $err('rental_delivery_address') !== '' ? ' shop-field--error' : '' ?>">
-                                    <label class="shop-field__label" for="co-rental_delivery_address">Deliver to</label><?php /* audit-ok: the field's own label */ ?>
+                                    <label class="shop-field__label" for="co-rental_delivery_address"><?= Words::say('rental_deliver_to') ?></label>
                                     <textarea class="shop-field__input" id="co-rental_delivery_address" name="rental_delivery_address" rows="2"
                                               <?= $err('rental_delivery_address') !== '' ? 'aria-invalid="true" aria-describedby="co-rental_delivery_address-err"' : '' ?>><?= htmlspecialchars($form['rental_delivery_address'] ?? '') ?></textarea>
                                     <?php if ($err('rental_delivery_address') !== ''): ?>
                                         <p class="shop-field__error" id="co-rental_delivery_address-err"><?= htmlspecialchars($err('rental_delivery_address')) ?></p>
                                     <?php endif; ?>
                                 </div>
+                                <?php // WHERE THAT IS, as far as the tax goes: asked only where it depends on it. ?>
+                                <?php if (!empty($rentals['asks']['place'])): ?>
+                                    <?php $countryField('rental_delivery_country', false, $form, $errors, $countries); ?>
+                                    <?php $regionField('rental_delivery_region', false, $form, $errors); ?>
+                                <?php endif; ?>
                                 <div class="shop-field shop-field--wide">
-                                    <label class="shop-field__label" for="co-rental_delivery_notes">Notes for the delivery</label><?php /* audit-ok: the field's own label */ ?>
+                                    <label class="shop-field__label" for="co-rental_delivery_notes"><?= Words::say('rental_deliver_notes') ?></label>
                                     <textarea class="shop-field__input" id="co-rental_delivery_notes" name="rental_delivery_notes" rows="2"
-                                              placeholder="Where to leave it, a gate code, who will be there."><?= htmlspecialchars($form['rental_delivery_notes'] ?? '') ?></textarea>
+                                              placeholder="<?= Words::say('rental_deliver_notes_hint') ?>"><?= htmlspecialchars($form['rental_delivery_notes'] ?? '') ?></textarea>
                                 </div>
                             </div>
                         <?php endif; ?>
@@ -255,11 +266,11 @@ $countryField = static function (string $key, bool $required, array $form, array
                             <div class="shop-fields" data-rental-pickup-fields>
                                 <?php if ($rentals['asks']['time']): ?>
                                     <div class="shop-field<?= $err('rental_pickup_time') !== '' ? ' shop-field--error' : '' ?>" data-rental-pickup-time>
-                                        <label class="shop-field__label" for="co-rental_pickup_time">Pickup time<span class="shop-field__req" aria-hidden="true">*</span></label><?php /* audit-ok: the field's own label */ ?>
+                                        <label class="shop-field__label" for="co-rental_pickup_time"><?= Words::say('rental_pickup_time') ?><span class="shop-field__req" aria-hidden="true">*</span></label>
                                         <input class="shop-field__input" type="time" id="co-rental_pickup_time" name="rental_pickup_time" value="<?= htmlspecialchars($form['rental_pickup_time'] ?? '') ?>"
                                                <?= $rentals['hours'] !== null ? 'min="' . htmlspecialchars($rentals['hours']['opens']) . '"' . ($rentals['hours']['closes'] !== '00:00' ? ' max="' . htmlspecialchars($rentals['hours']['closes']) . '"' : '') : '' ?>
                                                aria-describedby="co-rental_pickup_time-hours<?= $err('rental_pickup_time') !== '' ? ' co-rental_pickup_time-err' : '' ?>"<?= $err('rental_pickup_time') !== '' ? ' aria-invalid="true"' : '' ?>>
-                                        <p class="book__help" id="co-rental_pickup_time-hours"><?= htmlspecialchars($rentals['hours_words'] !== '' ? $rentals['hours_words'] : 'On ' . (new DateTimeImmutable((string) $rentals['pickup']))->format('l, F j') . '.') ?></p><?php /* audit-ok: the hours Business details gives, or the day */ ?>
+                                        <p class="book__help" id="co-rental_pickup_time-hours"><?= $rentals['hours_words'] !== '' ? htmlspecialchars((string) $rentals['hours_words']) : Words::say('rental_on_day', ['day' => \Cms\Helpers\Dates::asTyped((string) $rentals['pickup'], 'l, F j')]) ?></p>
                                         <?php if ($err('rental_pickup_time') !== ''): ?>
                                             <p class="shop-field__error" id="co-rental_pickup_time-err"><?= htmlspecialchars($err('rental_pickup_time')) ?></p>
                                         <?php endif; ?>
@@ -267,11 +278,11 @@ $countryField = static function (string $key, bool $required, array $form, array
                                 <?php endif; ?>
                                 <?php if ($rentals['asks']['jobsite']): ?>
                                     <div class="shop-field shop-field--wide<?= $err('rental_jobsite') !== '' ? ' shop-field--error' : '' ?>" data-rental-jobsite>
-                                        <label class="shop-field__label" for="co-rental_jobsite">Where it will be used<span class="shop-field__req" aria-hidden="true">*</span></label><?php /* audit-ok: the field's own label */ ?>
+                                        <label class="shop-field__label" for="co-rental_jobsite"><?= Words::say('rental_jobsite') ?><span class="shop-field__req" aria-hidden="true">*</span></label>
                                         <textarea class="shop-field__input" id="co-rental_jobsite" name="rental_jobsite" rows="2"
                                                   <?= $err('rental_jobsite') !== '' ? 'aria-invalid="true" aria-describedby="co-rental_jobsite-err"' : '' ?>><?= htmlspecialchars($form['rental_jobsite'] ?? '') ?></textarea>
                                         <?php if ($street): ?>
-                                            <button type="button" class="shop-btn shop-btn--quiet" data-rental-jobsite-same hidden>Same as my address</button><?php /* audit-ok: the verb, which copies the address typed above */ ?>
+                                            <button type="button" class="shop-btn shop-btn--quiet" data-rental-jobsite-same hidden><?= Words::say('rental_jobsite_same') ?></button>
                                         <?php endif; ?>
                                         <?php if ($err('rental_jobsite') !== ''): ?>
                                             <p class="shop-field__error" id="co-rental_jobsite-err"><?= htmlspecialchars($err('rental_jobsite')) ?></p>
@@ -294,68 +305,23 @@ $countryField = static function (string $key, bool $required, array $form, array
                             </div>
                         <?php endif; ?>
                     </section>
-
-                    <?php // ── EACH DOCUMENT THAT APPLIES, READ AND SIGNED (`Documents\*`) ──
-                          // A typed full name, a signature drawn with a finger or
-                          // a mouse (the form builder's pad, `signature.js`) and
-                          // I agree, at the version this page shows: one changed
-                          // while the page was open is asked again. ?>
-                    <?php foreach ($rentals['documents'] as $doc):
-                        $docIn  = is_array($_POST['doc'][$doc['id']] ?? null) ? $_POST['doc'][$doc['id']] : [];
-                        $docErr = $err('doc_' . $doc['id']);
-                        $docId  = 'co-doc-' . (int) $doc['id']; ?>
-                        <section class="shop-panel rent-doc<?= $docErr !== '' ? ' shop-field--error' : '' ?>" data-rent-doc="<?= (int) $doc['id'] ?>">
-                            <h2 class="shop-panel__title"><?= htmlspecialchars((string) $doc['title']) ?></h2>
-                            <?php if (count($rentals['documents']) > 0 && $doc['covers'] !== [] && count($doc['covers']) < count(array_filter($items, static fn (array $l): bool => isset($l['rental'])))): ?>
-                                <p class="u-text-muted u-text-sm">For <?= htmlspecialchars(implode(', ', $doc['covers'])) ?></p><?php /* audit-ok: the items the document is signed for */ ?>
-                            <?php endif; ?>
-                            <?php // THE WORDING, each mark for initials a field where it
-                                  // stands (`Documents\Marks`), its fault under it. ?>
-                            <div class="rent-doc__wording" tabindex="0" role="region" aria-label="<?= htmlspecialchars((string) $doc['title']) ?>"><?php
-                                foreach ($doc['parts'] as $part):
-                                    if (!isset($part['mark'])): ?><div class="rent-doc__text"><?= nl2br(htmlspecialchars((string) $part['text'])) ?></div><?php continue; endif;
-                                    $markN   = (int) $part['mark'];
-                                    $markId  = $docId . '-mark-' . $markN;
-                                    $markErr = $err('doc_' . (int) $doc['id'] . '_mark_' . $markN);
-                                    $markIn  = is_array($docIn['initials'] ?? null) && is_scalar($docIn['initials'][$markN] ?? null) ? (string) $docIn['initials'][$markN] : ''; ?>
-                                <div class="shop-field rent-doc__mark<?= $markErr !== '' ? ' shop-field--error' : '' ?>" data-rent-doc-mark="<?= $markN ?>">
-                                    <label class="shop-field__label" for="<?= $markId ?>"><?= htmlspecialchars((string) $part['label']) ?><span class="shop-field__req" aria-hidden="true">*</span></label><?php /* audit-ok: the owner's own words for the mark */ ?>
-                                    <input class="shop-field__input rent-doc__initials" type="text" id="<?= $markId ?>" name="doc[<?= (int) $doc['id'] ?>][initials][<?= $markN ?>]"
-                                           value="<?= htmlspecialchars($markIn) ?>" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required
-                                           <?= $markErr !== '' ? 'aria-invalid="true" aria-describedby="' . $markId . '-err"' : '' ?>>
-                                    <?php if ($markErr !== ''): ?>
-                                        <p class="shop-field__error" id="<?= $markId ?>-err"><?= htmlspecialchars($markErr) ?></p>
-                                    <?php endif; ?>
-                                </div><?php
-                                endforeach; ?></div>
-                            <input type="hidden" name="doc[<?= (int) $doc['id'] ?>][version]" value="<?= htmlspecialchars((string) $doc['version']) ?>">
-                            <div class="shop-field">
-                                <label class="shop-field__label" for="<?= $docId ?>-name">Your full name</label><?php /* audit-ok: the field's own label */ ?>
-                                <input class="shop-field__input" type="text" id="<?= $docId ?>-name" name="doc[<?= (int) $doc['id'] ?>][name]" autocomplete="name"
-                                       value="<?= htmlspecialchars((string) ($docIn['name'] ?? '')) ?>" required>
-                            </div>
-                            <div class="shop-field">
-                                <span class="shop-field__label" id="<?= $docId ?>-sig">Your signature</span><?php /* audit-ok: the pad's own label */ ?>
-                                <div class="cms-form__signature" data-signature role="group" aria-labelledby="<?= $docId ?>-sig">
-                                    <canvas class="cms-form__signature-pad" data-signature-pad width="600" height="200" aria-label="Your signature for <?= htmlspecialchars((string) $doc['title']) ?>"></canvas><?php /* audit-ok: the pad's own label */ ?>
-                                    <input type="hidden" name="doc[<?= (int) $doc['id'] ?>][signature]" data-signature-value>
-                                    <button type="button" class="shop-btn shop-btn--quiet cms-form__signature-clear" data-signature-clear>Clear</button><?php /* audit-ok: the pad's own verb */ ?>
-                                    <noscript><p class="cms-form__hint">A signature needs JavaScript to draw.</p></noscript><?php /* audit-ok: the system saying what the pad needs */ ?>
-                                </div>
-                            </div>
-                            <label class="shop-check shop-check--agree">
-                                <input type="checkbox" name="doc[<?= (int) $doc['id'] ?>][agree]" value="1" required<?= !empty($docIn['agree']) ? ' checked' : '' ?>>
-                                <span>I have read <?= htmlspecialchars((string) $doc['title']) ?> and agree to it.</span><?php /* audit-ok: the agreement asked, naming the owner's own document */ ?>
-                            </label>
-                            <?php if ($docErr !== ''): ?>
-                                <p class="shop-field__error" role="alert"><?= htmlspecialchars($docErr) ?></p>
-                            <?php endif; ?>
-                        </section>
-                    <?php endforeach; ?>
                 <?php endif; ?>
 
+                    <?php // ── EACH DOCUMENT THAT APPLIES, READ AND SIGNED (`Documents\*`) ──
+                          // For the basket's rentals and bookings alike: a typed
+                          // full name, a signature drawn with a finger or a mouse
+                          // (the form builder's pad, `signature.js`) and I agree,
+                          // at the version this page shows: one changed while the
+                          // page was open is asked again. ?>
+                    <?php $signing = count(array_filter($items, static fn (array $l): bool => isset($l['rental']) || ($l['time'] ?? null) !== null)); ?>
+                    <?php foreach (($documents ?? []) as $doc):
+                        // WHAT IT IS SIGNED FOR, where that is not everything in the basket.
+                        $docFor = count($doc['covers']) < $signing ? implode(', ', $doc['covers']) : '';
+                        require \Cms\Helpers\Template::locate('shop/document.php');
+                    endforeach; ?>
+
                 <section class="shop-panel">
-                    <h2 class="shop-panel__title"><?= $ships ? 'Delivery' : 'Notes' ?></h2><?php /* audit-ok: a section heading */ ?>
+                    <h2 class="shop-panel__title"><?= Words::say($ships ? 'total_delivery' : 'checkout_notes_heading') ?></h2>
                     <?php if ($ships): ?>
                     <?php // DELIVERED OR COLLECTED, when the shop offers both and
                           // the basket has something to collect. Collected, the
@@ -363,16 +329,16 @@ $countryField = static function (string $key, bool $required, array $form, array
                           // receipt, and nothing is charged for delivery. ?>
                     <?php if (\Cms\Commerce\Shipping::pickup() && \Cms\Commerce\Cart::hasDeliverable()): ?>
                         <fieldset class="shop-choice" data-delivery-method>
-                            <legend class="shop-field__label">How you get it</legend><?php /* audit-ok: the choice's own name */ ?>
+                            <legend class="shop-field__label"><?= Words::say('checkout_how') ?></legend>
                             <label class="shop-check">
                                 <input type="radio" name="delivery_method" value="delivery"
                                        <?= ($form['delivery_method'] ?? '') !== 'pickup' ? 'checked' : '' ?>>
-                                <span>Delivered to me</span><?php /* audit-ok: one of the choice's two answers */ ?>
+                                <span><?= Words::say('checkout_delivered') ?></span>
                             </label>
                             <label class="shop-check">
                                 <input type="radio" name="delivery_method" value="pickup"
                                        <?= ($form['delivery_method'] ?? '') === 'pickup' ? 'checked' : '' ?>>
-                                <span>I'll collect it, at no charge</span><?php /* audit-ok: the other answer */ ?>
+                                <span><?= Words::say('checkout_collect') ?></span>
                             </label>
                             <?php if (\Cms\Commerce\Shipping::pickupWhere() !== ''): ?>
                                 <p class="shop-choice__where u-text-muted u-text-sm"><?= nl2br(htmlspecialchars(\Cms\Commerce\Shipping::pickupWhere())) ?></p>
@@ -391,34 +357,34 @@ $countryField = static function (string $key, bool $required, array $form, array
                         <input type="checkbox" name="ship_elsewhere" value="1"
                                data-ship-toggle
                                <?= ($form['ship_elsewhere'] ?? '') === '1' ? 'checked' : '' ?>>
-                        <span>Deliver to a different address</span><?php /* audit-ok: the checkbox's own label */ ?>
+                        <span><?= Words::say('checkout_elsewhere') ?></span>
                     </label>
 
                     <div class="shop-fields" data-ship-fields
                          <?= ($form['ship_elsewhere'] ?? '') === '1' ? '' : 'hidden' ?>>
-                        <?php foreach (Checkout::SHIPPING_FIELDS as $key => $label): ?>
+                        <?php foreach (array_keys(Checkout::SHIPPING_FIELDS) as $key): ?>
                             <?php if ($key === 'shipping_country'): ?>
                                 <?php $countryField($key, false, $form, $errors, $countries); ?>
                             <?php elseif ($key === 'shipping_region'): ?>
                                 <?php $regionField($key, false, $form, $errors); ?>
                             <?php else: ?>
-                                <?php $field($key, $label, false, $form, $errors); ?>
+                                <?php $field($key, Checkout::label($key), false, $form, $errors); ?>
                             <?php endif; ?>
                         <?php endforeach; ?>
                     </div>
                     <?php endif; ?>
 
                     <div class="shop-field">
-                        <label class="shop-field__label" for="co-note">Order notes</label><?php /* audit-ok: a section heading */ ?>
+                        <label class="shop-field__label" for="co-note"><?= Words::say('checkout_notes') ?></label>
                         <textarea class="shop-field__input" id="co-note" name="customer_note" rows="3"
-                                  placeholder="Anything we should know about your order or delivery."><?= htmlspecialchars($form['customer_note'] ?? '') ?></textarea>
+                                  placeholder="<?= Words::say('checkout_notes_hint') ?>"><?= htmlspecialchars($form['customer_note'] ?? '') ?></textarea>
                     </div>
                 </section>
             </div>
 
             <aside class="shop-checkout__side">
                 <section class="shop-panel">
-                    <h2 class="shop-panel__title">Your order</h2><?php /* audit-ok: a section heading */ ?>
+                    <h2 class="shop-panel__title"><?= Words::say('checkout_order') ?></h2>
                     <ul class="shop-summary">
                         <?php foreach ($items as $line): $p = $line['product']; ?>
                             <li class="shop-summary__row">
@@ -440,28 +406,28 @@ $countryField = static function (string $key, bool $required, array $form, array
                     <?php if ($err('coupon') !== ''): ?>
                         <p class="shop-field__error" id="co-coupon-err"><?= htmlspecialchars($err('coupon')) ?></p>
                     <?php endif; ?>
-                    <div data-checkout-totals="<?= htmlspecialchars(\Cms\Helpers\Url::page('checkout/totals')) ?>" aria-live="polite"><?php /* audit-ok: a route on this site, not words a shop owner would rewrite */ ?>
+                    <div data-checkout-totals="<?= htmlspecialchars(\Cms\Helpers\Url::page('checkout/totals')) ?>" aria-live="polite">
                         <?php require \Cms\Helpers\Template::locate('shop/totals.php'); ?>
                     </div>
                     <?php if (($rentals ?? null) !== null && $rentals['deposits'] > 0): ?>
                         <div class="shop-totals__row shop-totals__row--note" data-checkout-deposits="<?= htmlspecialchars((string) $rentals['deposit_how']) ?>">
-                            <span>Deposit</span><?php /* audit-ok: the totals table's row label */ ?>
+                            <span><?= Words::say('deposit') ?></span>
                             <span><?= htmlspecialchars((string) $rentals['deposits_text']) ?></span>
                         </div>
-                        <p class="shop-totals__note u-text-muted u-text-sm"><?= htmlspecialchars((string) $rentals['deposit_words']) ?> It is not part of the total.</p><?php /* audit-ok: the system saying how its deposit is taken */ ?>
+                        <p class="shop-totals__note u-text-muted u-text-sm"><?= htmlspecialchars((string) $rentals['deposit_words']) ?> <?= Words::say('deposit_apart') ?></p>
                     <?php endif; ?>
-                    <button type="submit" class="shop-btn shop-btn--quiet" name="refresh" value="1" formnovalidate data-totals-refresh>Update the total</button><?php /* audit-ok: the form's own verb */ ?>
+                    <button type="submit" class="shop-btn shop-btn--quiet" name="refresh" value="1" formnovalidate data-totals-refresh><?= Words::say('checkout_update_total') ?></button>
                 </section>
 
                 <section class="shop-panel">
-                    <h2 class="shop-panel__title"><?= ($rentals ?? null) !== null && $rentals['request'] ? 'Your request' : 'Payment' ?></h2><?php /* audit-ok: a section heading */ ?>
+                    <h2 class="shop-panel__title"><?= Words::say((($rentals ?? null) !== null && $rentals['request']) || !empty($bookingRequest) ? 'checkout_request' : 'checkout_payment') ?></h2>
 
-                    <?php if (($rentals ?? null) === null && $methods === []): ?>
+                    <?php if (($rentals ?? null) === null && empty($bookingRequest) && $methods === []): ?>
                         <?php // NOT AN EMPTY BOX. A shop with no payment method
                               // enabled cannot take an order, and saying so is
                               // the only useful thing this space can do. ?>
                         <p class="shop-field__error">
-                            This shop is not currently taking payment. Please get in touch instead.<?php /* audit-ok: the system saying no payment method is enabled — a state, not copy */ ?>
+                            <?= Words::say('checkout_no_payment') ?>
                         </p>
                     <?php else: ?>
                         <?php if ($err('payment_method') !== ''): ?>
@@ -473,25 +439,31 @@ $countryField = static function (string $key, bool $required, array $form, array
                                   // choice (`Rentals\Checkout::method()`): what happens next is said. ?>
                             <div class="rent-pay" data-checkout-rental-pay="<?= $rentals['request'] ? 'request' : 'online' ?>">
                                 <?php if ($rentals['request']): ?>
-                                    <p>A reservation request: nothing is paid online. We confirm it, or say why we cannot, by email, and the fee and the deposit are taken in person when you pick up. The total is an estimate.</p><?php /* audit-ok: the system saying how a reservation request goes */ ?>
+                                    <p><?= Words::say('rental_request_how') ?></p>
                                 <?php else: ?>
-                                    <p>You pay by card on Stripe's secure page next. Your dates are held for <?= (int) $rentals['held_minutes'] ?> minutes while you pay.</p><?php /* audit-ok: the system saying how a rental is paid, and how long it holds the dates */ ?>
+                                    <p><?= Words::say('rental_pay_how', ['n' => (int) $rentals['held_minutes']]) ?></p>
                                 <?php endif; ?>
                             </div>
                             <?php if ($rentals['terms'] !== ''): ?>
                                 <details class="book__terms" data-rental-terms>
-                                    <summary>Cancellation and refunds</summary><?php /* audit-ok: the terms' own heading */ ?>
+                                    <summary><?= Words::say('terms_cancellation') ?></summary>
                                     <div class="book__terms-text"><?= nl2br(htmlspecialchars((string) $rentals['terms'])) ?></div>
                                 </details>
                                 <label class="shop-check shop-check--agree">
                                     <input type="checkbox" name="rental_terms" value="1" required<?= ($form['rental_terms'] ?? '') === '1' ? ' checked' : '' ?>
                                            <?= $err('rental_terms') !== '' ? 'aria-invalid="true" aria-describedby="co-rental_terms-err"' : '' ?>>
-                                    <span>I agree to the cancellation and refund terms</span><?php /* audit-ok: the agreement asked */ ?>
+                                    <span><?= Words::say('rental_terms_agree') ?></span>
                                 </label>
                                 <?php if ($err('rental_terms') !== ''): ?>
                                     <p class="shop-field__error" id="co-rental_terms-err"><?= htmlspecialchars($err('rental_terms')) ?></p>
                                 <?php endif; ?>
                             <?php endif; ?>
+                        <?php elseif (!empty($bookingRequest)): ?>
+                            <?php // A BOOKING ASKED FOR ON A DAY IS SENT AS A REQUEST, with no
+                                  // choice (`Rentals\Checkout::method()`): what happens next is said. ?>
+                            <div class="rent-pay" data-checkout-booking-request>
+                                <p><?= Words::say('booking_request_how') ?></p>
+                            </div>
                         <?php else: ?>
                         <?php $i = 0; foreach ($methods as $id => $method): $i++; ?>
                             <label class="shop-pay">
@@ -516,7 +488,7 @@ $countryField = static function (string $key, bool $required, array $form, array
                                 <input type="checkbox" name="accept_terms" value="1" required
                                        <?= ($form['accept_terms'] ?? '') === '1' ? 'checked' : '' ?>
                                        <?= $err('accept_terms') !== '' ? 'aria-invalid="true" aria-describedby="co-accept_terms-err"' : '' ?>>
-                                <span>I have read and agree to the <a href="<?= htmlspecialchars($terms['url']) ?>" target="_blank" rel="noopener"><?= htmlspecialchars($terms['title']) ?></a></span><?php /* audit-ok: the system asking for the agreement the owner set up; the page's title is the owner's own words */ ?>
+                                <span><?= Words::html('checkout_terms', ['terms' => '<a href="' . htmlspecialchars($terms['url']) . '" target="_blank" rel="noopener">' . htmlspecialchars($terms['title']) . '</a>']) ?></span>
                             </label>
                             <?php if ($err('accept_terms') !== ''): ?>
                                 <p class="shop-field__error" id="co-accept_terms-err"><?= htmlspecialchars($err('accept_terms')) ?></p>
@@ -526,11 +498,11 @@ $countryField = static function (string $key, bool $required, array $form, array
                             <label class="shop-check">
                                 <input type="checkbox" name="marketing_opt_in" value="1"
                                        <?= ($form['marketing_opt_in'] ?? '') === '1' ? 'checked' : '' ?>>
-                                <span>Send me news and offers by email</span><?php /* audit-ok: the box's own label, in the words consent needs */ ?>
+                                <span><?= Words::say('checkout_offers') ?></span>
                             </label>
                         <?php endif; ?>
 
-                        <button type="submit" class="shop-btn shop-btn--wide"><?= ($rentals ?? null) === null ? 'Place order' : ($rentals['request'] ? 'Send the request' : 'Continue to payment') ?></button><?php /* audit-ok: the verb that submits the order */ ?>
+                        <button type="submit" class="shop-btn shop-btn--wide"><?= Words::say(($rentals ?? null) === null ? (!empty($bookingRequest) ? 'checkout_send_request' : 'checkout_place') : ($rentals['request'] ? 'checkout_send_request' : 'checkout_to_payment')) ?></button>
                     <?php endif; ?>
                 </section>
             </aside>
@@ -542,9 +514,11 @@ $countryField = static function (string $key, bool $required, array $form, array
               // script, and a script tag in `base.php` would put it on every
               // page of every install. ?>
         <script src="<?= htmlspecialchars(\Cms\Helpers\Asset::site('assets/js/checkout.js')) ?>" defer></script>
-        <?php if (($rentals ?? null) !== null): ?>
-            <?php // THE SIGNATURE PADS AND THE DELIVERY'S FIELDS, on a basket with rentals only. ?>
+        <?php // THE SIGNATURE PADS, on a basket with something to sign; the delivery's fields, on one with rentals. ?>
+        <?php if (($documents ?? []) !== []): ?>
             <script src="<?= htmlspecialchars(\Cms\Helpers\Asset::site('assets/js/signature.js')) ?>" defer></script>
+        <?php endif; ?>
+        <?php if (($rentals ?? null) !== null): ?>
             <script src="<?= htmlspecialchars(\Cms\Helpers\Asset::site('assets/js/rental.js')) ?>" defer></script>
             <?php if (array_filter($rentals['questions'], static fn (array $q): bool => \Cms\Forms\Logic::parse($q['logic'] ?? null) !== null) !== []): ?>
                 <script src="<?= htmlspecialchars(\Cms\Helpers\Asset::site('assets/js/logic.js')) ?>" defer></script>

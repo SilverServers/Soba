@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Cms\Helpers\Template;
 use Cms\Helpers\Url;
 use Cms\Security\PasswordPolicy;
+use Cms\Site\Words;
 
 /**
  * /account/reset/{token} — THE LINK TO CHOOSE A NEW PASSWORD: a page with the
@@ -21,16 +22,16 @@ use Cms\Security\PasswordPolicy;
 require Template::locate('account/parts.php');
 ?>
 <div class="shop shop-account account-reset" data-member-reset>
-    <h1 class="shop__title">Choose a new password</h1><?php /* audit-ok: the name of the page, which the system draws */ ?>
+    <h1 class="shop__title"><?= Words::say('account_choose_password') ?></h1>
 
     <?php if ($good): ?>
-        <form class="shop-panel account-form" method="post" action="<?= htmlspecialchars(Url::page('account/reset/' . $token)) ?>" data-member-reset-form><?php /* audit-ok: a route on this site */ ?>
+        <form class="shop-panel account-form" method="post" action="<?= htmlspecialchars(Url::page('account/reset/' . $token)) ?>" data-member-reset-form>
             <?= $csrf ?>
-            <?php $accountField('password', 'New password', 'password', [], $errors, 'new-password', PasswordPolicy::summary()); /* audit-ok: a field's label, and the site's password rule in its own words */ ?>
-            <button type="submit" class="shop-btn">Set my password</button><?php /* audit-ok: the button names what it does */ ?>
+            <?php $accountField('password', Words::of('account_new_password'), 'password', [], $errors, 'new-password', PasswordPolicy::summary()); ?>
+            <button type="submit" class="shop-btn"><?= Words::say('account_set_password') ?></button>
         </form>
     <?php else: ?>
-        <p class="shop__lede" data-member-link-spent>This link has been used or is out of date.</p><?php /* audit-ok: the system describing its own state */ ?>
-        <p><a class="shop__link" href="<?= htmlspecialchars($links['forgot']) ?>">Ask for a new link</a></p><?php /* audit-ok: a link naming what it does */ ?>
+        <p class="shop__lede" data-member-link-spent><?= Words::say('account_link_spent') ?></p>
+        <p><a class="shop__link" href="<?= htmlspecialchars($links['forgot']) ?>"><?= Words::say('account_new_link') ?></a></p>
     <?php endif; ?>
 </div>

@@ -357,7 +357,7 @@ final class Product
     }
 
     /** @return list<int> the gallery's attachment ids, in order, each once */
-    private static function galleryIds(string $stored): array
+    public static function galleryIds(string $stored): array
     {
         $rows = json_decode($stored, true);
         $ids  = [];
@@ -369,6 +369,12 @@ final class Product
         }
 
         return $ids;
+    }
+
+    /** Those ids as the gallery is kept, a row for each photo; '' for none. @param list<int> $ids */
+    public static function galleryRows(array $ids): string
+    {
+        return $ids === [] ? '' : json_encode(array_map(static fn (int $id): array => ['image' => $id], array_values($ids)), JSON_THROW_ON_ERROR);
     }
 
     /**

@@ -494,8 +494,9 @@ final class StaticCopy
             if (\Cms\Helpers\Modules::enabled('search')) {
                 $keys[] = Url::inLanguage('search', $lang);
             }
-            // Each page at its address, under the pages above it (`Url::pageOfPath()`).
-            foreach ($pdo->query('SELECT id, parent_id, slug, lang FROM pages WHERE ' . \Cms\Models\Page::live('', $lang) . ' ORDER BY id')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            // Each page at its address, under the pages above it (`Url::pageOfPath()`),
+            // an Unlisted one among them, which no page of the copy links to.
+            foreach ($pdo->query('SELECT id, parent_id, slug, lang FROM pages WHERE ' . \Cms\Models\Page::reachableSql('', $lang) . ' ORDER BY id')->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $keys[] = Url::pageOfPath($row);
             }
             foreach (Registry::all() as $key => $type) {
@@ -512,8 +513,10 @@ final class StaticCopy
                 // wherever it is made (`Post::samplesShown()`). AN UNLISTED
                 // ONE, which no page links to, is started here, so its address
                 // works in the copy as on the site (`Post::reachableSql()`).
+                // NOR ONE PUBLISHED ELSEWHERE (`Post::offsite()`): it has no
+                // page of its own, and every card links to the original.
                 $stmt = $pdo->prepare('SELECT slug FROM posts WHERE post_type = :t AND ' . Post::reachableSql('', $lang)
-                    . " AND status <> '" . Post::SAMPLE . "' ORDER BY id");
+                    . " AND status <> '" . Post::SAMPLE . "' AND " . Post::notOffsiteSql() . ' ORDER BY id');
                 $stmt->execute([':t' => (string) $key]);
                 foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $entry) {
                     $keys[] = Url::inLanguage($slug . '/' . $entry, $lang);

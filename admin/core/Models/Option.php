@@ -12,6 +12,18 @@ use PDO;
  */
 class Option
 {
+    /** Times this request has written an option, by any of the three below. */
+    private static int $writes = 0;
+
+    /**
+     * How many times this request has written an option: whoever keeps what it
+     * read of one (`Site\Words`, asked once a phrase) reads again when it moves.
+     */
+    public static function writes(): int
+    {
+        return self::$writes;
+    }
+
     /**
      * Get a single option value by key. Returns $default if not found.
      */
@@ -80,6 +92,7 @@ class Option
             ':value'  => $value,
             ':value2' => $value,
         ]);
+        self::$writes++;
     }
 
     /**
@@ -106,6 +119,7 @@ class Option
                 ':value2' => $value,
             ]);
         }
+        self::$writes++;
     }
 
     /**
@@ -116,5 +130,6 @@ class Option
         $pdo  = Database::getInstance();
         $stmt = $pdo->prepare('DELETE FROM options WHERE option_key = :key');
         $stmt->execute([':key' => $key]);
+        self::$writes++;
     }
 }

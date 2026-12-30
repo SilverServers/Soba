@@ -85,6 +85,14 @@ declare(strict_types=1);
  * starts each new entry Published on its editor: 'default_status' =>
  * 'published'. Private is the default; copies and translations keep their own.
  *
+ * A type can bring in posts published elsewhere, a Substack's or any RSS or
+ * Atom feed's: 'feed' => ['from' => 'https://name.substack.com', 'status' =>
+ * 'published']. Each post not yet brought in becomes an entry keeping its link
+ * and its source, its picture copied into the library, written as the site's
+ * first administrator; without 'status' each arrives Private, for review. It
+ * is read at most once an hour, and at once by Check now on the type's list.
+ * The Content Types screen sets the same for a type made there.
+ *
  * A type calls its entries' title by its own word, 'title_label' => 'Name':
  * over the editor's title box and its list, and in the sentence refusing an
  * entry saved without one. Without it the box says "{Singular} title".

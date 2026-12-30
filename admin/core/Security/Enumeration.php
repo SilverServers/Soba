@@ -8,7 +8,7 @@ use Cms\Database\Database;
 use Cms\Models\Option;
 
 /**
- * SOMEONE LOOKING FOR USERNAMES — the Activity log's Enumeration tab.
+ * SOMEONE LOOKING FOR USERNAMES — Username lookups on Security → Activity and alerts.
  *
  * ── THERE IS NOTHING HERE TO FIND ───────────────────────────────────────────
  * WordPress gives its logins away in places every scanner knows: `?author=N`,

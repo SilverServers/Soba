@@ -10,7 +10,7 @@ use Cms\Helpers\Url;
 
 /**
  * WHAT AN EMPTY LIST OFFERS ITS EDITOR. A visitor to a list with nothing in
- * it reads the site's own plain line (Settings → Words); someone signed in
+ * it reads the site's own plain line (Settings → Site text); someone signed in
  * who can write sees, beneath it, the link that puts the first thing there.
  * A visitor carries no session (`Security\Session`), so a page a cache may
  * keep never holds the link.

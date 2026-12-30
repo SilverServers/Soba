@@ -117,12 +117,13 @@ ob_start();
             <?php foreach ($board['times'] as $t): ?>
                 <?php
                 $live = array_values(array_filter($t['bookings'], static fn (array $b): bool => (string) $b['status'] !== 'no_show'));
-                $meta = $t['closed'] ? 'Closed' . ($t['reason'] !== '' && $t['reason'] !== Schedule::CLOSED ? ': ' . $t['reason'] : '')
-                      : $n((int) $t['at_once'], 'group', 'groups') . ' at once · ' . ($live === [] ? 'nobody booked' : $n(count($live), 'booking', 'bookings'));
+                $meta = $t['request'] ? $n(count($live), 'booking', 'bookings') . ' asked for the ' . $t['label']
+                      : ($t['closed'] ? 'Closed' . ($t['reason'] !== '' && $t['reason'] !== Schedule::CLOSED ? ': ' . $t['reason'] : '')
+                      : $n((int) $t['at_once'], 'group', 'groups') . ' at once · ' . ($live === [] ? 'nobody booked' : $n(count($live), 'booking', 'bookings')));
                 $timeUrl = Url::admin('bookings/calendar/time') . '?' . http_build_query(['day' => $day, 'time' => $t['starts_at']]);
                 ?>
-                <div class="form-card__section" data-calendar-time="<?= h($t['starts_at']) ?>">
-                    <?= panel_title($t['label'], 'booking-time') ?>
+                <div class="form-card__section" data-calendar-time="<?= h($t['starts_at']) ?>"<?= $t['request'] ? ' data-calendar-request' : '' ?>>
+                    <?= panel_title($t['request'] ? ucfirst($t['label']) : $t['label'], 'booking-time') ?>
                     <p class="form-help" data-calendar-time-meta><?= h($meta) ?><?php if ($t['scheduled']): ?>
                         · <a class="link" href="<?= h($timeUrl) ?>" data-calendar-time-open>Change this time</a><?php endif; ?></p>
 
@@ -141,14 +142,10 @@ ob_start();
                           // list is a section's last thing, so the two cannot be two. ?>
                     <div class="list list--bleed entry-list" data-calendar-open>
                             <?php foreach ($t['bookings'] as $b): ?>
-                                <?php
-                                $start = new DateTimeImmutable((string) $b['day'] . ' ' . (string) $b['starts_at']);
-                                $end   = $start->modify('+' . max(1, (int) $b['minutes']) . ' minutes');
-                                ?>
                                 <div class="list__row" data-calendar-booking="<?= (int) $b['id'] ?>">
                                     <div class="entry-list__main">
                                         <a class="list__row-link list__row-title" href="<?= h(Url::admin('bookings/' . (int) $b['id'])) ?>"><?= h(trim((string) $b['name']) !== '' ? (string) $b['name'] : 'Booking #' . (int) $b['id']) ?></a>
-                                        <div class="list__row-sub"><?= h((string) $b['title']) ?> · <?= h(Schedule::timeName($start->format('H:i:s'))) ?> to <?= h(Schedule::timeName($end->format('H:i:s'))) ?> · <?= h(Staff::people((int) $b['party'])) ?></div>
+                                        <div class="list__row-sub"><?= h((string) $b['title']) ?> · <?= h(Schedule::hoursName((string) $b['starts_at'], (int) $b['minutes'])) ?> · <?= h(Staff::people((int) $b['party'])) ?></div>
                                     </div>
                                     <div><?= BookingStatus::render((string) $b['status']) ?></div>
                                     <div class="list__row-meta"><?php if ((string) $b['phone'] !== ''): ?><span><?= h((string) $b['phone']) ?></span><?php endif; ?></div>

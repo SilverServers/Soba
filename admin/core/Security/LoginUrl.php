@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms\Security;
 
+use Cms\Auth\Auth;
 use Cms\ContentType\Registry;
 use Cms\ContentType\TaxonomyRegistry;
 use Cms\Helpers\Slug;
@@ -16,7 +17,7 @@ use Cms\Site\Front;
 
 /**
  * THE SIGN-IN ADDRESS — a hidden sign-in page, and a dynamic one: it is a
- * setting, changed from Security → Login protection whenever the owner likes,
+ * setting, changed from Security → Signing in whenever the owner likes,
  * and it takes effect on the next request. No file is edited and no server
  * rule is involved.
  *
@@ -28,6 +29,9 @@ use Cms\Site\Front;
  *   /admin, /admin/…        the "old address" rule: the not-found page, or a
  *                           redirect to wherever the owner chose
  *   /{slug}                 the sign-in page
+ *
+ * The not-found page there is any missing page's, answer and all: no session,
+ * none of the admin's headers (`hidesAdmin()`).
  *
  * Signed in, nothing changes. Signing out lands on `/{slug}`.
  *
@@ -150,12 +154,32 @@ final class LoginUrl
     }
 
     /**
+     * NOBODY IS SIGNED IN AND THE PAGE HAS MOVED: to this visitor there is no
+     * admin, and an admin address answers as one that does not exist. Whatever
+     * treats an admin address apart asks this first: the session it would start
+     * and the headers it would send (`www/index.php`, `Site\Tools`), and the
+     * tags a public page prints (`Site\Google::isPublic()`). Any one of them
+     * left on would tell the two apart, however alike the pages look.
+     *
+     * Asked once the visitor's own session, if they carry one, is resumed.
+     */
+    public static function hidesAdmin(): bool
+    {
+        return self::enabled() && !Auth::check();
+    }
+
+    /**
      * The public not-found page, exactly as `www/index.php` renders it for an
      * address that does not exist, its head included (`Template::notFound()`
-     * sets it) — so the two cannot be told apart.
+     * sets it) — so the two cannot be told apart. By a method no page takes,
+     * it is refused as every page's address refuses it.
      */
     public static function notFound(): never
     {
+        if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD', 'POST'], true)) {
+            Template::methodNotAllowed(['GET', 'POST']);
+            exit;
+        }
         Template::notFound();
         exit;
     }

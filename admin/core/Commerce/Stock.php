@@ -8,6 +8,7 @@ use Cms\ContentType\ContentTypeSchema;
 use Cms\Database\Database;
 use Cms\Models\Meta;
 use Cms\Models\Post;
+use Cms\Site\Words;
 use PDO;
 
 /**
@@ -58,6 +59,18 @@ final class Stock
 
     /** Settings → Shop: a count at or below this, above nothing, is running low. */
     public const LOW_KEY = 'commerce_low_stock';
+
+    /**
+     * AN AVAILABILITY AS A PAGE SAYS IT: the Site text phrase while the type's
+     * field still calls it what it did when it shipped, else the name the
+     * owner gave it there.
+     */
+    public static function label(string $state, string $own): string
+    {
+        $phrase = Words::about('stock_' . $state)[0];
+
+        return $phrase !== '' && $phrase === $own ? Words::of('stock_' . $state) : $own;
+    }
 
     /** The shop's low mark: 2 until the owner says otherwise, as a shop's first guess. */
     public static function lowAt(): int
@@ -126,23 +139,24 @@ final class Stock
     }
 
     /**
-     * Take `$quantity` off the shelf, or fail.
+     * Take `$quantity` off the shelf, or fail: how many came off it, or null
+     * when there are not enough — which is a real thing that happens between a
+     * page rendering and a button being pressed, and is the only correct
+     * answer to it.
      *
-     * Returns false when there are not enough — which is a real thing that
-     * happens between a page rendering and a button being pressed, and is the
-     * only correct answer to it.
-     *
-     * A product that does not count stock always succeeds and touches nothing.
+     * A product that does not count stock always succeeds and gives up none:
+     * 0, which its order keeps (`order_items.counted_qty`), so nothing comes
+     * back for it once it is counted.
      */
-    public static function take(int $postId, int $quantity): bool
+    public static function take(int $postId, int $quantity): ?int
     {
         if ($quantity <= 0) {
-            return true;
+            return 0;
         }
 
         $meta = self::metaOf($postId);
         if (!self::isManaged($meta)) {
-            return true;
+            return 0;
         }
 
         $stmt = Database::getInstance()->prepare(
@@ -160,13 +174,13 @@ final class Stock
         ]);
 
         if ($stmt->rowCount() < 1) {
-            return false;
+            return null;
         }
 
         self::syncStatus($postId);
         StockLog::record($postId, null, -$quantity, self::countOf($postId));
 
-        return true;
+        return $quantity;
     }
 
     /** The product's own count as it stands, or null when it does not count. */
@@ -294,14 +308,17 @@ final class Stock
      * first two reserved. Each `take()` is atomic on its own row; this makes the
      * SET atomic by undoing what it took when any one of them fails.
      *
-     * @param  list<array{post_id: ?int, quantity: int}> $lines
-     * @return array{ok: bool, short: string} the name of what ran out, if any
+     * @param  array<int, array{post_id: ?int, quantity: int}> $lines
+     * @return array{ok: bool, short: string, taken: array<int, int>} the name
+     *         of what ran out, if any, and by each line's place how many came
+     *         off the shelf for it: 0 for what is not counted
      */
     public static function takeForOrder(array $lines, array $names = []): array
     {
         $taken = [];
 
         foreach ($lines as $i => $line) {
+            $taken[$i] = 0;
             $postId = $line['post_id'] ?? null;
             $qty    = (int) ($line['quantity'] ?? 0);
             if ($postId === null) {
@@ -317,33 +334,50 @@ final class Stock
             $variationId = isset($line['variation_id']) && $line['variation_id'] !== null
                 ? (int) $line['variation_id'] : 0;
 
-            $ok = $variationId > 0
+            $off = $variationId > 0
                 ? Variation::take($variationId, $qty)
                 : self::take((int) $postId, $qty);
 
-            if ($ok) {
-                $taken[] = [(int) $postId, $variationId, $qty];
+            if ($off !== null) {
+                $taken[$i] = $off;
                 continue;
             }
 
             // EVERY LINE ALREADY TAKEN GOES BACK. A basket of three where the
             // third ran out must not leave the first two reserved, and each
             // goes back to whichever shelf it came off.
-            foreach ($taken as [$id, $vid, $n]) {
-                if ($vid > 0) {
-                    Variation::give($vid, $n);
-                } else {
-                    self::give($id, $n);
-                }
-            }
+            self::giveForOrder(self::counted($lines, $taken));
 
-            return ['ok' => false, 'short' => (string) ($names[$i] ?? 'One of the items')];
+            return ['ok' => false, 'short' => (string) ($names[$i] ?? ''), 'taken' => []];
         }
 
-        return ['ok' => true, 'short' => ''];
+        return ['ok' => true, 'short' => '', 'taken' => $taken];
     }
 
-    /** Put a whole order's stock back. Used on cancel and refund. */
+    /**
+     * Lines with what came off the shelf for each (`takeForOrder()`'s `taken`)
+     * as their `counted_qty`: what an order keeps and `giveForOrder()` gives.
+     *
+     * @param  array<int, array<string, mixed>> $lines
+     * @param  array<int, int>                  $taken
+     * @return array<int, array<string, mixed>>
+     */
+    public static function counted(array $lines, array $taken): array
+    {
+        foreach ($lines as $i => $line) {
+            $lines[$i]['counted_qty'] = $taken[$i] ?? 0;
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Put back what the count took for each line (`counted_qty`) and never
+     * more: on cancel, refund and delete, and when a checkout stops. A line
+     * whose product or option was not counted when it sold gives back none.
+     *
+     * @param array<int, array<string, mixed>> $items
+     */
     public static function giveForOrder(array $items): void
     {
         foreach ($items as $item) {
@@ -358,12 +392,31 @@ final class Stock
                 ? (int) $item['variation_id'] : 0;
 
             if ($variationId > 0) {
-                Variation::give($variationId, (int) $item['quantity']);
+                Variation::give($variationId, (int) ($item['counted_qty'] ?? 0));
                 continue;
             }
 
-            self::give((int) $item['post_id'], (int) $item['quantity']);
+            self::give((int) $item['post_id'], (int) ($item['counted_qty'] ?? 0));
         }
+    }
+
+    /**
+     * Whether a line's product, or its option, is counted now.
+     *
+     * @param array<string, mixed> $item
+     */
+    public static function counts(array $item): bool
+    {
+        if (($item['post_id'] ?? null) === null) {
+            return false;
+        }
+        if (($item['variation_id'] ?? null) !== null) {
+            $row = Variation::find((int) $item['variation_id']);
+
+            return $row !== null && !empty($row['manage_stock']);
+        }
+
+        return self::isManaged(self::metaOf((int) $item['post_id']));
     }
 
     /**

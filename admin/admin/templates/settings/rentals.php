@@ -93,6 +93,11 @@ ob_start();
                             </select>
                         </div>
                         <div class="field field--half">
+                            <label class="label" for="f-rental-due-by">Due back by</label>
+                            <input class="input" type="time" id="f-rental-due-by" name="due_by" value="<?= h(substr((string) ($form['due_by'] ?? ''), 0, 5)) ?>">
+                            <p class="form-help">On the return day. Blank for the day's closing time in Business details. A day open by appointment has no time.</p>
+                        </div>
+                        <div class="field field--half">
                             <label class="label" for="f-rental-gap">Turnaround</label>
                             <input class="input" type="number" id="f-rental-gap" name="gap_days" min="0" max="30" value="<?= $v('gap_days') ?>">
                             <p class="form-help">Days a unit is kept after it comes back, before it goes out again.</p>
@@ -255,6 +260,13 @@ ob_start();
                         <span class="check-list__body">
                             <span class="check-list__name">The renter's street address</span>
                             <span class="check-list__note">Asked with their billing details, as a delivery's is, and printed on the agreement.</span>
+                        </span>
+                    </label>
+                    <label class="check-list__row check-list__row--stacked" for="f-rental-ask-place">
+                        <input type="checkbox" id="f-rental-ask-place" name="ask_place" value="1"<?= ($form['ask_place'] ?? '0') === '1' ? ' checked' : '' ?>>
+                        <span class="check-list__body">
+                            <span class="check-list__name">The renter's country and province</span>
+                            <span class="check-list__note">Not needed for tax: a rental is taxed where it is picked up or delivered. Always asked with a street address, or when the basket holds something else.</span>
                         </span>
                     </label>
                     <label class="check-list__row check-list__row--stacked" for="f-rental-ask-time">

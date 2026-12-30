@@ -12,9 +12,9 @@ use Cms\Helpers\Url;
 use PDO;
 
 /**
- * FIND ANYTHING BY ITS NAME, from the top bar: staff know what they want by
- * its name, an event, a person, a page, rather than by its type, and each
- * list searches its own type alone.
+ * FIND ANYTHING BY ITS NAME, from the top bar: a person knows what they want
+ * by its name, an event, a page, a setting, rather than by its type or the
+ * screen it is on, and each list searches its own type alone.
  *
  * What the account may open, and nothing else:
  *   screens  the admin's own, as the account's column names them
@@ -25,13 +25,24 @@ use PDO;
  *            `Auth::canChange()` lets an author change only theirs
  *   pages    by title, for whoever opens Pages
  *   terms    by name, for an editor and up, who edit them
- * each with its kind, an entry's its type's name, best first: a name that
- * starts with what was typed, then one with a word that does, then the rest.
+ *   settings each section of each screen of settings, and of one's own
+ *            account, by its heading, a setting in it or another word for it
+ *            (`SettingsSections`), opened at that section
+ * each with its kind, an entry's its type's name, best first: a name that is
+ * what was typed, then one that starts with it, then one with a word that does,
+ * then the rest, then a setting found by another word for it, and last a phrase
+ * of Settings → Site text: "password" is where passwords are set, before the
+ * label a visitor reads over the box. A screen's name is its own without its
+ * group's, and it comes before anything else that fits as well:
+ * "email" is Settings › Email first, and then what each screen has of that name.
  */
 final class Find
 {
     /** The most a search offers. */
     public const LIMIT = 12;
+
+    /** What a phrase of Site text has added to its rank, so that every other row comes before it. */
+    private const PHRASE = 5;
 
     /** What a search needs before it looks. */
     public const MIN = 2;
@@ -47,9 +58,10 @@ final class Find
         if (mb_strlen($q) < self::MIN || !Auth::check()) {
             return [];
         }
-        $found = [...self::screens($q), ...self::entries($q), ...self::pages($q), ...self::terms($q)];
+        $rows  = self::column();
+        $found = [...self::screens($q, $rows), ...self::entries($q), ...self::pages($q), ...self::terms($q), ...self::settings($q, $rows)];
         foreach ($found as $i => $row) {
-            $found[$i]['rank'] = self::rank($row['name'], $q);
+            $found[$i]['rank'] = $row['rank'] ?? self::rank($row['name'], $q);
             $found[$i]['at']   = $i;
         }
         usort($found, static fn (array $a, array $b): int => [$a['rank'], $a['at']] <=> [$b['rank'], $b['at']]);
@@ -58,25 +70,29 @@ final class Find
             array_slice($found, 0, self::LIMIT));
     }
 
-    /** 0 when the name starts with `$q`, 1 when a word of it does, 2 when it holds it elsewhere. */
+    /** 0 when the name is `$q`, 1 when it starts with it, 2 when a word of it does, 3 when it holds it elsewhere. */
     private static function rank(string $name, string $q): int
     {
         $name = mb_strtolower($name);
         $q    = mb_strtolower($q);
 
-        return str_starts_with($name, $q) ? 0 : (preg_match('/(?:^|[\s\p{P}])' . preg_quote($q, '/') . '/u', $name) === 1 ? 1 : 2);
+        return match (true) {
+            $name === $q                                                              => 0,
+            str_starts_with($name, $q)                                                => 1,
+            preg_match('/(?:^|[\s\p{P}])' . preg_quote($q, '/') . '/u', $name) === 1 => 2,
+            default                                                                   => 3,
+        };
     }
 
     /**
-     * The admin's own screens as the account's column names them: a row in a
-     * group by the group and the row ("Settings › Words"), once each.
+     * The rows of the account's column, each once, by where it leads: a row in
+     * a group by the group and the row ("Settings › Words").
      *
-     * @return list<array{name: string, kind: string, href: string}>
+     * @return array<string, string>  href => what the column calls it
      */
-    private static function screens(string $q): array
+    private static function column(): array
     {
-        $out  = [];
-        $seen = [];
+        $out = [];
         // A ROW THE COLUMN'S ARRANGEMENT HIDES IS STILL FOUND (`ColumnArrangement`).
         foreach ((array) (AdminMenu::sidebarSpec('/admin/find', true)['nav'] ?? []) as $section) {
             $group = (string) ($section['label'] ?? '');
@@ -84,11 +100,74 @@ final class Find
                 $label = (string) ($item['full'] ?? $item['label'] ?? '');
                 $name  = $group !== '' && $group !== $label && !str_contains($label, $group) ? $group . ' › ' . $label : $label;
                 $href  = (string) ($item['href'] ?? '');
-                if ($href === '' || isset($seen[$href]) || mb_stripos($name, $q) === false) {
-                    continue;
+                if ($href !== '') {
+                    $out[$href] ??= $name;
                 }
-                $seen[$href] = true;
-                $out[]       = ['name' => $name, 'kind' => 'Screen', 'href' => $href];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The admin's own screens as the account's column names them.
+     *
+     * @param array<string, string> $rows  `column()`
+     * @return list<array{name: string, kind: string, href: string, rank: int}>
+     */
+    private static function screens(string $q, array $rows): array
+    {
+        $out = [];
+        foreach ($rows as $href => $name) {
+            if (mb_stripos($name, $q) !== false) {
+                $parts = explode(' › ', $name);
+                $own   = end($parts);
+                $out[] = ['name' => $name, 'kind' => 'Screen', 'href' => $href,
+                          'rank' => mb_stripos($own, $q) !== false ? self::rank($own, $q) : 2];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The sections of the screens of settings the account may open, and of its
+     * own account (`SettingsSections`): one row for each that has the words,
+     * by its heading, else by the setting in it that does, else, last of all,
+     * by another word people have for it. A phrase of the site's comes after
+     * whatever else fits. Its kind is the screen it is on, and a setting's the
+     * section too.
+     *
+     * @param array<string, string> $rows  `column()`
+     * @return list<array{name: string, kind: string, href: string, rank: int}>
+     */
+    private static function settings(string $q, array $rows): array
+    {
+        $at = [];
+        foreach ($rows as $href => $name) {
+            $at[AdminMenu::pathOf((string) parse_url($href, PHP_URL_PATH))] ??= $name;
+        }
+        $out = [];
+        foreach (SettingsSections::all($at) as $section) {
+            $name = null;
+            $rank = 4;
+            if (mb_stripos($section['title'], $q) !== false) {
+                $name = $section['title'];
+                $rank = self::rank($name, $q);
+            } else {
+                foreach ($section['settings'] as $setting) {
+                    if (mb_stripos($setting, $q) !== false && self::rank($setting, $q) < $rank) {
+                        $name = $setting;
+                        $rank = self::rank($setting, $q);
+                    }
+                }
+                if ($name === null && mb_stripos(' ' . $section['words'], ' ' . $q) !== false) {
+                    $name = $section['title'];
+                }
+            }
+            if ($name !== null) {
+                $out[] = ['name' => $name, 'kind' => $section['screen'] . (in_array($section['title'], [$name, $section['screen']], true) ? '' : ' › ' . $section['title']),
+                          'href' => isset($section['each']) && $name !== $section['title'] ? $section['each'] . rawurlencode($name) : $section['href'], 'rank' => $rank + (isset($section['each']) ? self::PHRASE : 0)];
             }
         }
 

@@ -20,9 +20,10 @@ use PDO;
  * wording like any other.
  *
  * ── WHAT A DOCUMENT APPLIES TO (`applies`) ──────────────────────────────────
- * Every rental, some items, or the items filed under some terms:
- * `{"rentals": true, "items": [12], "terms": [4]}`. A rental's documents are
- * those that apply to it or to any of its lines' items.
+ * Every rental, every booking, some items or offerings, or those filed under
+ * some terms: `{"rentals": true, "bookings": false, "items": [12], "terms": [4]}`.
+ * A rental's documents are those that apply to it or to any of its lines'
+ * items; a booking's, those for every booking or for its offering.
  */
 final class Documents
 {
@@ -75,7 +76,7 @@ final class Documents
             $errors['wording'] = $mark;
         }
         $applies = self::appliesFrom($in);
-        if (!$applies['rentals'] && $applies['items'] === [] && $applies['terms'] === []) {
+        if (!$applies['rentals'] && !$applies['bookings'] && $applies['items'] === [] && $applies['terms'] === []) {
             $errors['applies'] = 'Choose what the document is signed for.';
         }
 
@@ -87,7 +88,7 @@ final class Documents
      * wording is a new version, its wording kept beside the old ones. Returns
      * its id.
      *
-     * @param array<string, mixed> $in title, wording, applies_rentals, applies_items[], applies_terms[]
+     * @param array<string, mixed> $in title, wording, applies_rentals, applies_bookings, applies_items[], applies_terms[]
      */
     public static function save(?int $id, array $in): int
     {
@@ -144,6 +145,20 @@ final class Documents
     }
 
     /**
+     * THE DOCUMENTS THAT APPLY to a booking of an offering: every booking's,
+     * and those for the offering or any term it is filed under.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function forBooking(int $offeringId): array
+    {
+        $terms = self::termsOf([$offeringId])[$offeringId] ?? [];
+
+        return array_values(array_filter(self::all(), static fn (array $d): bool => $d['applies']['bookings']
+            || in_array($offeringId, $d['applies']['items'], true) || array_intersect($terms, $d['applies']['terms']) !== []));
+    }
+
+    /**
      * THE DOCUMENTS THAT APPLY to rentals of these items, in order: every
      * rental's, and those for any of the items or any term they are filed
      * under. Each with the item ids it covers among them (all of them for an
@@ -178,17 +193,15 @@ final class Documents
 
     /**
      * A RENTAL'S DOCUMENTS STILL UNSIGNED: those that apply to its items whose
-     * current version it has no signature for, in order.
+     * current version it has no signature for, in order. One signed for days it
+     * was moved from (`Rentals\Move`) is unsigned again.
      *
      * @return list<array<string, mixed>>
      */
     public static function unsignedFor(int $rentalId): array
     {
-        $pdo  = Database::getInstance();
-        $stmt = $pdo->prepare('SELECT DISTINCT post_id FROM rental_lines WHERE rental_id = ?');
-        $stmt->execute([$rentalId]);
-        $docs = self::forRentalItems(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
-        $have = $pdo->prepare('SELECT 1 FROM document_signatures WHERE rental_id = ? AND document_id = ? AND version = ? LIMIT 1');
+        $docs = self::ofRental($rentalId);
+        $have = Database::getInstance()->prepare('SELECT 1 FROM document_signatures WHERE rental_id = ? AND document_id = ? AND version = ? AND superseded_at IS NULL LIMIT 1');
         $out  = [];
         foreach ($docs as $doc) {
             $have->execute([$rentalId, $doc['id'], $doc['version']]);
@@ -201,8 +214,48 @@ final class Documents
     }
 
     /**
+     * A RENTAL'S DOCUMENTS TO SIGN AGAIN, for the days it was moved to: the
+     * unsigned ones it has a signature for from before the move, which its own
+     * page offers. One never signed is signed at the counter.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function againFor(int $rentalId): array
+    {
+        $stmt = Database::getInstance()->prepare('SELECT DISTINCT document_id FROM document_signatures WHERE rental_id = ? AND superseded_at IS NOT NULL');
+        $stmt->execute([$rentalId]);
+        $before = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+        return $before === [] ? [] : array_values(array_filter(self::unsignedFor($rentalId), static fn (array $d): bool => in_array((int) $d['id'], $before, true)));
+    }
+
+    /**
+     * The documents signed for a rental as it stands that still apply to its
+     * items, in order: those a move to other days asks for again.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function signedNow(int $rentalId): array
+    {
+        $stmt = Database::getInstance()->prepare('SELECT DISTINCT document_id FROM document_signatures WHERE rental_id = ? AND superseded_at IS NULL');
+        $stmt->execute([$rentalId]);
+        $signed = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+        return $signed === [] ? [] : array_values(array_filter(self::ofRental($rentalId), static fn (array $d): bool => in_array((int) $d['id'], $signed, true)));
+    }
+
+    /** Every document that applies to a rental's items, in order. @return list<array<string, mixed>> */
+    private static function ofRental(int $rentalId): array
+    {
+        $stmt = Database::getInstance()->prepare('SELECT DISTINCT post_id FROM rental_lines WHERE rental_id = ?');
+        $stmt->execute([$rentalId]);
+
+        return self::forRentalItems(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+    }
+
+    /**
      * @param array<string, mixed> $in
-     * @return array{rentals: bool, items: list<int>, terms: list<int>}
+     * @return array{rentals: bool, bookings: bool, items: list<int>, terms: list<int>}
      */
     public static function appliesFrom(array $in): array
     {
@@ -210,6 +263,7 @@ final class Documents
 
         return [
             'rentals'  => !empty($in['applies_rentals']),
+            'bookings' => !empty($in['applies_bookings']),
             'items'    => $ids($in['applies_items'] ?? []),
             'terms'    => $ids($in['applies_terms'] ?? []),
         ];
@@ -226,6 +280,7 @@ final class Documents
         $row['id']      = (int) $row['id'];
         $row['applies'] = [
             'rentals'  => !empty($applies['rentals']),
+            'bookings' => !empty($applies['bookings']),
             'items'    => array_values(array_map('intval', (array) ($applies['items'] ?? []))),
             'terms'    => array_values(array_map('intval', (array) ($applies['terms'] ?? []))),
         ];

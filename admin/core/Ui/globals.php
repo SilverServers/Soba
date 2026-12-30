@@ -87,7 +87,11 @@ if (!function_exists('panel_title')) {
             ? $sections[$slug]
             : \Cms\Ui\Sidebar::iconFor($slug);
 
-        return '<h2 class="form-card__title">'
+        // A HEADING FIND CAN OPEN has an id, on the screens of settings it
+        // lists (`SettingsSections`); anywhere else a heading has none.
+        $id = \Cms\Ui\SettingsSections::idHere($text);
+
+        return '<h2 class="form-card__title"' . ($id !== null ? ' id="' . View::escape($id) . '"' : '') . '>'
             . \Cms\Ui\Icons::render($icon, 'icon icon--sm')
             . View::escape($text)
             . '</h2>';

@@ -274,7 +274,6 @@ final class Installer
             ->execute([':username' => $site['username'], ':email' => $site['email'], ':id' => $id]);
         User::updatePassword($id, $site['password']);
         Option::set('site_name', $site['title']);
-        Option::set('admin_email', $site['email']);
         StartingContent::create($id);
 
         $text = self::configText($config);

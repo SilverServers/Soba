@@ -164,7 +164,7 @@ final class LoginRedirection
             $row = ($page ?? static fn (int $id): ?array => Page::find($id))((int) $value);
 
             // Its address as the menus write it (`MenuItem::resolveUrl()`).
-            return $row !== null && ($row['status'] ?? '') === 'published' && !\Cms\Models\Post::hasEnded($row)
+            return $row !== null && \Cms\Models\Post::reachable($row)
                 ? Url::pageOfPath($row) : null;
         }
         if (($target['type'] ?? '') !== 'url') {

@@ -10,6 +10,8 @@ declare(strict_types=1);
  *   php admin/bin/config.php get <key>                the value, as JSON; exit 1 when it is not set
  *   php admin/bin/config.php set <key> <value>        a text value
  *   php admin/bin/config.php set <key> <json> --json  any other: true, 7200, ["a","b"], {"pages":false}
+ *   php admin/bin/config.php set <key> - [--json]     the value read from stdin, never shown: for a secret,
+ *                                                     which then sits in no process list or shell history
  *   php admin/bin/config.php unset <key>
  *
  *   --config=<path>   a config.php other than admin/config/config.php
@@ -70,6 +72,16 @@ try {
         exit(0);
     }
     if ($command === 'set') {
+        // A SECRET FROM STDIN: never an argument, so never in the process list
+        // or the shell's history, and never echoed back.
+        $hidden = $value === '-';
+        if ($hidden) {
+            $value = rtrim((string) stream_get_contents(STDIN), "\r\n");
+            if ($value === '') {
+                fwrite(STDERR, "Nothing came on stdin for {$key}.\n");
+                exit(2);
+            }
+        }
         if ($json) {
             try {
                 $value = json_decode((string) $value, true, 64, JSON_THROW_ON_ERROR);
@@ -82,7 +94,12 @@ try {
                 exit(2);
             }
         }
-        echo ConfigWriter::set($config, (string) $key, $value)
+        $changed = ConfigWriter::set($config, (string) $key, $value);
+        if ($hidden) {
+            echo $changed ? "{$name}: {$key} is set from stdin (not shown).\n" : "{$name}: {$key} already had that value; nothing changed.\n";
+            exit(0);
+        }
+        echo $changed
             ? "{$name}: {$key} is now {$shown($value)}.\n"
             : "{$name}: {$key} is already {$shown($value)}; nothing changed.\n";
         exit(0);

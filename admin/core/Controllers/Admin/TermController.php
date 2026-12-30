@@ -6,6 +6,7 @@ namespace Cms\Controllers\Admin;
 
 use Cms\Auth\Auth;
 use Cms\ContentType\FieldRenderer;
+use Cms\ContentType\StaffView;
 use Cms\ContentType\TaxonomyRegistry;
 use Cms\ContentType\TermFields;
 use Cms\Forms\Logic;
@@ -56,8 +57,9 @@ class TermController
         $pageTitle           = $taxonomy['label'];
         $currentPage         = 'taxonomies';
         $currentTaxonomySlug = $this->taxonomy['admin_slug'];
-        // Add only for whoever may add a term here (`StaffView::addsTerms()`).
-        $canAdd              = \Cms\ContentType\StaffView::addsTerms((string) $taxonomy['key']);
+        // Add, and Delete and Merge, only for whoever may (`StaffView`).
+        $canAdd              = StaffView::addsTerms((string) $taxonomy['key']);
+        $canRemove           = StaffView::removesTerms((string) $taxonomy['key']);
 
         // What the last bulk Delete or Merge did — once.
         $bulkReport = $_SESSION['term_bulk_report'] ?? null;
@@ -83,10 +85,30 @@ class TermController
      */
     private function requireAdds(): void
     {
-        if (!\Cms\ContentType\StaffView::addsTerms((string) $this->taxonomy['key'])) {
+        if (!StaffView::addsTerms((string) $this->taxonomy['key'])) {
             header('Location: ' . ADMIN_URL . '/taxonomies/' . $this->taxonomy['admin_slug'] . '/terms', true, 303);
             exit;
         }
+    }
+
+    /**
+     * WHO MAY DELETE OR MERGE ONE is the taxonomy's too (`StaffView::
+     * removesTerms()`). Its screens offer neither to anyone else; one posted
+     * anyway, from a screen opened before the rule was made, say, changes
+     * nothing, and the terms say why.
+     */
+    private function requireRemoves(string $action): void
+    {
+        $key = (string) $this->taxonomy['key'];
+        if (StaffView::removesTerms($key)) {
+            return;
+        }
+        $_SESSION['term_bulk_report'] = ['taxonomy' => $key, 'action' => $action, 'done' => 0, 'into' => '', 'skipped' => [[
+            'title'  => '',
+            'reason' => 'Only ' . StaffView::who(StaffView::removeTermsRole($key)) . ' can delete or merge ' . strtolower((string) $this->taxonomy['label']) . '.',
+        ]]];
+        header('Location: ' . ADMIN_URL . '/taxonomies/' . $this->taxonomy['admin_slug'] . '/terms', true, 303);
+        exit;
     }
 
     // ----------------------------------------------------------------
@@ -280,6 +302,7 @@ class TermController
     public function handleDelete(array $vars = []): void
     {
         Auth::requireRole('editor');
+        $this->requireRemoves('delete');
 
         $term = Term::find((int) $vars['id']);
 
@@ -318,6 +341,7 @@ class TermController
         Auth::requireRole('editor');
         $taxonomy = $this->taxonomy;
         $action   = (string) ($_POST['bulk_action'] ?? '');
+        $this->requireRemoves($action);
 
         $terms = [];
         foreach (is_array($_POST['ids'] ?? null) ? $_POST['ids'] : [] as $raw) {

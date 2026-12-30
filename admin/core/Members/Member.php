@@ -7,6 +7,7 @@ namespace Cms\Members;
 use Cms\Commerce\CustomerPrivacy;
 use Cms\Database\Database;
 use Cms\Models\Option;
+use Cms\Site\Words;
 use PDO;
 
 /**
@@ -83,10 +84,10 @@ final class Member
     {
         $email = self::normal($email);
         if ($email === '') {
-            return 'Please type your email address.';
+            return Words::label('email_missing');
         }
         if (mb_strlen($email) > self::EMAIL_MAX || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            return 'That does not look like an email address.';
+            return Words::label('email_wrong');
         }
 
         return null;
@@ -97,10 +98,10 @@ final class Member
     {
         $name = trim($name);
         if ($name === '') {
-            return 'Please type your name.';
+            return Words::label('name_missing');
         }
         if (mb_strlen($name) > self::NAME_MAX) {
-            return 'Please keep your name under ' . self::NAME_MAX . ' characters.';
+            return Words::label('name_long', ['n' => self::NAME_MAX]);
         }
 
         return null;

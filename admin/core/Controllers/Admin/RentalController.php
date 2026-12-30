@@ -15,6 +15,7 @@ use Cms\Rentals\Agreement;
 use Cms\Rentals\Charges;
 use Cms\Rentals\Counter;
 use Cms\Rentals\Deposit;
+use Cms\Rentals\Move;
 use Cms\Rentals\Rental;
 use Cms\Rentals\Settings;
 use PDO;
@@ -28,7 +29,9 @@ use PDO;
  * or taken, and staff's signature for the business), check in (each unit back
  * in good order or damaged, read again, with notes, photos and what to keep),
  * the rental's agreements, the deposit, money taken in person, a delivery's
- * fee, notes. Every step is on its history with who took it and when.
+ * fee, notes. One not yet out is moved to other days or another unit, here or
+ * by dragging it on the calendar (`Rentals\Move`). Every step is on its
+ * history with who took it and when.
  *
  * For a Shop manager and up; a step Settings → Rentals keeps from a Shop
  * manager (keeping a deposit for damage, by default) is an administrator's.
@@ -173,6 +176,9 @@ class RentalController
         $what   = (string) ($_POST['do'] ?? '');
         if ($what === 'keep') {
             $this->require($rental, 'keep');
+            if ((string) $rental['status'] !== 'returned') {
+                $this->back($rental, 'Part of a deposit is kept once the rental is checked in.', true);
+            }
             $amount = Money::parse(trim((string) ($_POST['amount'] ?? ''))) ?? 0;
             $why    = Deposit::keep($rental, $amount, (string) ($_POST['reason'] ?? ''), $this->userId());
             if ($why === null) {
@@ -181,10 +187,12 @@ class RentalController
             $this->back($rental, $why ?? 'Kept for damage, the rest let go. The renter was told.', $why !== null);
         }
         $this->require($rental, 'release');
-        $why = Deposit::release($rental, $this->userId());
-        if ($why === null) {
-            \Cms\Rentals\RentalMail::depositReleased(Rental::find((int) $rental['id']) ?? $rental);
+        // ANY RENTAL NOT OUT: one returned, or one cancelled before it went out,
+        // whose deposit cancelling could not let go. One that is out keeps it.
+        if ((string) $rental['status'] === 'out') {
+            $this->back($rental, 'A rental that is out keeps its deposit until it is checked in.', true);
         }
+        $why = Deposit::letGo($rental, $this->userId());
         $this->back($rental, $why ?? 'Deposit released. The renter was told.', $why !== null);
     }
 
@@ -220,9 +228,90 @@ class RentalController
     /** POST /admin/rentals/{id}/cancel — cancelled, its units free. */
     public function cancel(array $vars = []): void
     {
+        $rental  = $this->step($vars, 'confirm');
+        $deposit = null;
+        $why     = Counter::cancel($rental, trim((string) ($_POST['reason'] ?? '')), $this->userId(), $deposit);
+        $this->back($rental, $why ?? trim('Cancelled. Its units are free. ' . ($deposit['said'] ?? '')), $why !== null || !empty($deposit['refused']));
+    }
+
+    /**
+     * GET /admin/rentals/{id}/move — CHANGE DAYS OR UNIT: its pickup day and
+     * each unit it has, and what the move would do shown before it is made.
+     * `?box=1` is what it would do alone: the calendar draws that where a
+     * rental is dropped, and this screen's script as a field changes.
+     */
+    public function move(array $vars = []): void
+    {
+        $this->moveScreen($this->step($vars, 'confirm'), $_GET);
+    }
+
+    /** POST /admin/rentals/{id}/move — moved as it was shown, the renter emailed when that is ticked; refused, drawn again saying why. */
+    public function moved(array $vars = []): void
+    {
         $rental = $this->step($vars, 'confirm');
-        $why    = Counter::cancel($rental, trim((string) ($_POST['reason'] ?? '')), $this->userId());
-        $this->back($rental, $why ?? 'Cancelled. Its units are free.', $why !== null);
+        $said   = '';
+        $why    = Move::make($rental, Move::read($rental, Rental::lines((int) $rental['id']), $_POST),
+            is_string($_POST['seen'] ?? null) ? $_POST['seen'] : '', !empty($_POST['tell']), $this->userId(), $said);
+        if ($why !== null) {
+            http_response_code(422);
+            $this->moveScreen(Rental::find((int) $rental['id']) ?? $rental, $_POST, $why);
+
+            return;
+        }
+        $view = self::calendarView($_POST['view'] ?? '');
+        if ($view === '') {
+            $this->back($rental, $said);
+        }
+        $_SESSION[self::SAID] = ['text' => 'Rental #' . (int) $rental['id'] . ': ' . lcfirst($said), 'refused' => false];
+        header('Location: ' . Url::admin('rentals/calendar') . '?' . $view, true, 303);
+        exit;
+    }
+
+    /**
+     * @param array<string, mixed> $rental
+     * @param array<mixed>         $in      what was chosen: `Move::read()`'s fields, `view` and `tell`
+     * @param string               $refused why the server did not move it, or ''
+     */
+    private function moveScreen(array $rental, array $in, string $refused = ''): void
+    {
+        $lines = Rental::lines((int) $rental['id']);
+        $asked = Move::read($rental, $lines, $in);
+        $plan  = Move::plan($rental, $lines, $asked);
+        $seen  = Move::state($rental, $lines);
+        $view  = self::calendarView($in['view'] ?? '');
+        $tell  = $refused === '' || !empty($in['tell']);
+        $why   = $refused !== '' && $plan['why'] === [] && $plan['time'] === null ? [$refused] : $plan['why'];
+        $back  = $view !== '' ? ['url' => Url::admin('rentals/calendar') . '?' . $view, 'label' => 'Calendar']
+            : ['url' => Url::admin('rentals/' . (int) $rental['id']), 'label' => 'Rental #' . (int) $rental['id']];
+        if (($in['box'] ?? '') === '1') {
+            \Cms\Http\Cache::noStore(true);
+            require ROOT_PATH . '/admin/templates/rentals/move-box.php';
+
+            return;
+        }
+        $units = [];
+        foreach ($lines as $line) {
+            $units[(int) $line['id']] = Move::numbers((int) $line['post_id']);
+        }
+        $pageTitle   = 'Change days or unit: rental #' . (int) $rental['id'];
+        $currentPage = 'rentals';
+        require ROOT_PATH . '/admin/templates/rentals/move.php';
+    }
+
+    /** The calendar as it was open (`from=…&days=…&item=…&q=…`), read back to those alone; '' for none. */
+    private static function calendarView(mixed $view): string
+    {
+        parse_str(is_string($view) ? $view : '', $q);
+        if (!is_string($q['from'] ?? null) || !\Cms\Rentals\Availability::isDay($q['from'])) {
+            return '';
+        }
+
+        return http_build_query(array_filter([
+            'from' => $q['from'],
+            'days' => in_array((int) ($q['days'] ?? 0), [7, 28], true) ? (int) $q['days'] : null,
+            'item' => (int) ($q['item'] ?? 0) > 0 ? (int) $q['item'] : null,
+            'q'    => is_string($q['q'] ?? null) && trim($q['q']) !== '' ? trim($q['q']) : null,
+        ]));
     }
 
     /** GET /admin/rentals/{id}/sign — the documents still unsigned, to sign at the counter on a tablet or a phone. */
@@ -442,6 +531,7 @@ class RentalController
         $rentables = \Cms\Database\Database::getInstance()->query(
             "SELECT DISTINCT p.id, p.title FROM rental_units u JOIN posts p ON p.id = u.post_id WHERE u.retired_at IS NULL AND p.status <> 'trash' ORDER BY p.title"
         )->fetchAll(\PDO::FETCH_ASSOC);
+        $said        = $this->takeSaid();
         $pageTitle   = 'Calendar';
         $currentPage = 'rentals/calendar';
         require ROOT_PATH . '/admin/templates/rentals/calendar.php';
@@ -562,7 +652,7 @@ class RentalController
             }
             try {
                 $kept[] = Media::store((string) $tmp, (string) ($files['name'][$i] ?? 'photo.jpg'),
-                    ['visibility' => 'private', 'alt_text' => 'Rental #' . (int) $rental['id'] . ', ' . ($stage === 'out' ? 'at check-out' : 'at check-in')], true);
+                    ['visibility' => 'private', 'belongs_to' => \Cms\Media\Access::RENTAL, 'alt_text' => 'Rental #' . (int) $rental['id'] . ', ' . ($stage === 'out' ? 'at check-out' : 'at check-in')], true);
             } catch (\Throwable $e) {
                 error_log('Rentals: a condition photo for rental ' . (int) $rental['id'] . ' was not kept: ' . $e->getMessage());
             }

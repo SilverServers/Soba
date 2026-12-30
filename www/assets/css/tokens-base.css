@@ -114,6 +114,9 @@
   --fs-3xl: 32px;   /* welcome-style heading */
   --fs-4xl: 40px;   /* hero heading */
 
+  /* THE READING WIDTH: a field's hint, and a one-line box with nothing beside it. */
+  --measure: 40rem;
+
   --lh-tight: 1.25;
   --lh:       1.45;
 
@@ -277,7 +280,7 @@
    So every solid-colour custom property in these files takes a name from the
    sanctioned list:
 
-     accent accent-strong accent-soft
+     accent accent-strong accent-soft accent-solid accent-solid-hover
      ink ink-2 ink-3 ink-disabled ink-on-strong ink-hero ink-inset
      bg surface surface-2 surface-hero surface-inset
      border border-strong hover active focus
@@ -289,4 +292,39 @@
    var(--accent) or a neutral? If it is a fixed hue, it is a violation unless it
    is a sanctioned semantic WITH an accent fallback, consumed as
    `var(--my-semantic, var(--accent))`.
+
+   accent-solid and accent-solid-hover are the one pair a theme may leave out:
+   what a button is painted with where white does not read on the accent itself.
+   They are set in a theme's own block, never in the bare :root, which every
+   theme without them would inherit, and always read with the theme's accent
+   behind them: var(--accent-solid, var(--accent)) and
+   var(--accent-solid-hover, var(--accent-strong)).
    ════════════════════════════════════════════════════════════════════════════ */
+
+/* A PUBLIC PAGE WITH THE DEFAULT ACCENT has the solid green on what it writes
+   in white: its buttons, the step and time chosen in a form, a ticked box, its
+   counts and the skip link. A site that sets an accent of its own, for the
+   page or for any part of it, is not matched and keeps that accent.
+
+   It is the accent of these alone that is set, at no specificity, and not
+   --accent-solid: a stylesheet that gives one button an accent of its own,
+   `.cms-form__submit { --accent: … }`, then wins here as it does anywhere. A
+   browser that cannot ask for a property's value keeps the accent itself. An
+   admin page names its theme on <html> and its skip link follows that. */
+@container style(--accent: #1b944b) {
+  :where(
+    html:not([data-theme]) > body > .skip-link,
+    .shop-btn,
+    .cms-form__submit,
+    .cms-form__page-next,
+    .cms-form__checkbox,
+    .cms-form__choice input,
+    .cms-form__scale-step input:checked + .cms-form__scale-mark,
+    .cms-form__appt-slot input:checked + span,
+    .site-header__cart-count,
+    .menu__badge--two
+  ) {
+    --accent: #07792f;
+    --accent-strong: #0a6a2a;
+  }
+}

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Forms;
 
 use Cms\Database\Database;
+use Cms\Site\Words;
 use PDO;
 use PDOException;
 
@@ -127,11 +128,11 @@ final class Appointments
 
         $at = self::slotTime($formId, $name, $slotKey);
         if ($at === null) {
-            $error = 'That is not a time we offer.';
+            $error = Words::of('form_time_not');
             return false;
         }
         if ($at <= new \DateTimeImmutable('now')) {
-            $error = 'That time has already passed.';
+            $error = Words::of('form_time_past');
             return false;
         }
 
@@ -154,7 +155,7 @@ final class Appointments
             // The unique index refused it — somebody else got there first.
             // Nothing else in this statement can realistically fail in a way
             // the visitor should be told about differently.
-            $error = 'Somebody booked that time while you were filling this in. Please pick another.';
+            $error = Words::of('form_time_taken');
             return false;
         }
 
@@ -206,7 +207,7 @@ final class Appointments
     {
         $format = \Cms\Helpers\Dates::dateFormat();
 
-        return preg_match('/(?<!\\\\)[lD]/', $format) === 1 ? $at->format($format) : $at->format('l') . ', ' . $at->format($format);
+        return $at->format(Words::dateFormat(preg_match('/(?<!\\\\)[lD]/', $format) === 1 ? $format : 'l, ' . $format, $at));
     }
 
     // ── The shape, read from the field ──────────────────────────────────────

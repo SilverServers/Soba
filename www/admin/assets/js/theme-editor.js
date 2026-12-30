@@ -25,6 +25,8 @@
     rail: preview.querySelector('[data-preview-part="rail"]')
   };
   var hex = /^#[0-9a-f]{6}$/i;
+  // The CMS's solid green and the accent it belongs to, on a theme that has it.
+  var green = JSON.parse(preview.getAttribute('data-green') || 'null');
   // The colour each part is painted with: the bar's is its --surface (nav.css).
   var grounds = { root: '--bg', nav: '--surface', rail: '--bg' };
 
@@ -49,6 +51,7 @@
     if (!target) return;
     var value = field.value.trim();
     target.style.setProperty(token, value);
+    if (part === 'root' && green && green.of[token]) button();
     if (token !== grounds[part]) return;
     if (part !== 'rail') tiles();
     // A PART'S BACKGROUND says whether it is light or dark: its own fields and
@@ -59,6 +62,21 @@
       target.style.setProperty('--picker-invert', is ? '0.6' : '0');
     }
     if (part === 'nav') logo();
+  }
+
+  // A BUTTON IS THE CMS'S SOLID GREEN only beside the accent that green belongs
+  // to, as the server has it (Ui\Theme): beside another it is that accent, and
+  // under the pointer the accent's own pressed tone.
+  function button() {
+    var is = function (token) {
+      var field = form.querySelector('[data-part="root"][data-token="' + token + '"]');
+      return !!field && green.of[token].indexOf(field.value.trim().toLowerCase()) >= 0;
+    };
+    var accent = is('--accent');
+    var on = { '--accent-solid': accent, '--accent-solid-hover': accent && is('--accent-strong') };
+    Object.keys(green.solid).forEach(function (token) {
+      preview.style.setProperty(token, on[token] ? green.solid[token] : 'initial');
+    });
   }
 
   form.addEventListener('input', function (ev) {

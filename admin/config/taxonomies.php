@@ -22,7 +22,8 @@ use Cms\ContentType\TaxonomyRegistry;
  *                     false: tag style (chip input with typeahead)
  *   'add_terms'     — the least role that may add a term ('admin'), or false for no
  *                     one; as its shape says unless named (authors on a flat one,
- *                     editors on a nested one)
+ *                     editors on a nested one). Deleting and merging terms take it
+ *                     too, an editor at the least, an administrator where no one adds
  */
 
 // -----------------------------------------------------------------------

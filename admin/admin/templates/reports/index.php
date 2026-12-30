@@ -123,7 +123,7 @@ ob_start();
                             <tbody>
                                 <?php foreach ($byDate as $r): ?>
                                     <tr>
-                                        <td><?= h($by === 'month' ? $day($r['when'] . '-01', 'F Y') : $day($r['when'], 'D j M Y')) ?></td>
+                                        <td class="when"><?= h($by === 'month' ? $day($r['when'] . '-01', 'F Y') : $day($r['when'], 'D j M Y')) ?></td>
                                         <td class="num"><?= (int) $r['orders'] ?></td>
                                         <td class="num"><?= (int) $r['items'] ?></td>
                                         <td class="num"><?= h($money((int) $r['total'])) ?></td>
@@ -176,6 +176,7 @@ ob_start();
                             </div>
                         <?php endforeach; ?>
                     </div>
+                    <p class="form-help">Sales are what was paid for each, after any discount, less what was refunded.</p>
                     <p class="form-help"><?= $download('products', 'Products as a spreadsheet') ?><?= $optionsSold ? ' · ' . $download('options', 'Sizes and colours as a spreadsheet') : '' ?></p>
                 <?php endif; ?>
             </div>

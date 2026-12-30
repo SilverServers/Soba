@@ -34,8 +34,8 @@ use PDO;
  *
  * ── AND NEVER KEPT FOR ANYONE ELSE ──────────────────────────────────────────
  * A page answered to a browser carrying the cookie may name its member, so it
- * is sent `no-store, private` (`begin()`), as a page answered to staff is
- * (`Site\EditBar::begin()`).
+ * is sent `no-store, private` (`begin()`), as a public page answered to a
+ * signed-in account is (the front controller).
  */
 final class Session
 {

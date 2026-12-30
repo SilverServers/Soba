@@ -106,6 +106,20 @@ final class Url
         return self::base() . self::entryPath($post, $publicSlug);
     }
 
+    /**
+     * WHERE A VISITOR'S LINK TO AN ENTRY GOES: the original, for an entry
+     * published elsewhere (`Models\Post::offsite()`), else its own page
+     * (`entry()`). Cards, lists, search, the type's feed, menus and
+     * relationship fields link with this; a page's own address, its
+     * canonical and the sitemap ask `entry()`.
+     *
+     * @param array<string, mixed> $post a row of `posts`, with `meta` attached or not
+     */
+    public static function entryLink(array $post, ?string $publicSlug = null): string
+    {
+        return \Cms\Models\Post::offsite($post)['url'] ?? self::entry($post, $publicSlug);
+    }
+
     /** @param array<string, mixed> $post */
     public static function entryPath(array $post, ?string $publicSlug = null): string
     {

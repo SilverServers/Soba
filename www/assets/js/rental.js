@@ -13,7 +13,10 @@
    comes to, by the same rule the basket uses, and shows its answer in the
    form: the days, the fee and how it was made, the deposit, and how many are
    free; or why the span cannot be rented. The return day cannot be picked
-   before the pickup.
+   before the pickup. Booked for those days, the answer's `next` is the first
+   days as long that the item is free: a button in the form's
+   `[data-rent-next]` that puts them in and asks again. A form with no such
+   place shows only why.
 
    At the checkout (`shop/checkout.php`), the delivery's address and notes are
    hidden while pickup is chosen, and a pickup's time and where it will be used
@@ -37,18 +40,41 @@
         var back     = section.querySelector('[data-rent-return]');
         var quantity = section.querySelector('[data-rent-quantity]');
         var out      = section.querySelector('[data-rent-quote]');
+        var next     = section.querySelector('[data-rent-next]');
         var url      = section.getAttribute('data-quote-url');
         if (!form || !pickup || !back || !out || !url) { return; }
 
         var asked = 0;
 
+        // THE FIRST DAYS IT IS FREE, or null for none: the button puts them
+        // in, and what they come to is read from where the refusal was.
+        function offer(days) {
+            if (!next) { return; }
+            next.textContent = '';
+            next.hidden = !days;
+            if (!days) { return; }
+            var button = doc.createElement('button');
+            button.type = 'button';
+            button.className = 'shop-btn shop-btn--quiet';
+            button.textContent = days.words;
+            button.addEventListener('click', function () {
+                pickup.value = days.pickup;
+                back.value = days['return'];
+                out.tabIndex = -1;
+                out.focus();
+                ask();
+            });
+            next.appendChild(button);
+        }
+
         function ask() {
+            var mine = ++asked;
             if (pickup.value) { back.min = pickup.value; }
             if (!pickup.value || !back.value) {
                 out.hidden = true;
+                offer(null);
                 return;
             }
-            var mine = ++asked;
             var q = url + (url.indexOf('?') < 0 ? '?' : '&')
                 + 'item=' + encodeURIComponent(section.getAttribute('data-item'))
                 + '&pickup=' + encodeURIComponent(pickup.value)
@@ -57,15 +83,21 @@
             fetch(q, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
                 .then(function (r) { return r.json(); })
                 .then(function (quote) {
-                    // ONLY THE LAST QUESTION'S ANSWER: one picked while another
-                    // was on its way would otherwise show the dates before.
+                    // ONLY THE LAST QUESTION'S ANSWER: one picked or cleared
+                    // while another was on its way would otherwise show the
+                    // dates before.
                     if (mine !== asked) { return; }
                     out.textContent = quote.text || quote.error || '';
                     out.setAttribute('data-rent-quote', quote.ok ? 'ok' : 'refused');
                     out.hidden = out.textContent === '';
+                    offer(quote.next || null);
+                    // A REFUSED ADD'S OWN WORDS, when these say them again.
+                    if (!quote.ok) {
+                        each(section.querySelectorAll('[data-rent-error]'), function (el) { el.hidden = true; });
+                    }
                 })
                 .catch(function () {
-                    if (mine === asked) { out.hidden = true; }
+                    if (mine === asked) { out.hidden = true; offer(null); }
                 });
         }
 

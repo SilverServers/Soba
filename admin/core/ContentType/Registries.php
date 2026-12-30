@@ -80,6 +80,13 @@ final class Registries
                     'parent_label'     => (string) ($dbPt['parent_label'] ?? ''),
                     // Migration 149: where its fields go on its editor.
                     'fields_position'  => ($dbPt['fields_position'] ?? null) === 'high' ? 'high' : '',
+                    // Migration 181: where its posts are brought in from, what
+                    // each arrives as, and the account that set it.
+                    'feed'             => trim((string) ($dbPt['feed_from'] ?? '')) === '' ? null : [
+                        'from'   => trim((string) $dbPt['feed_from']),
+                        'status' => ($dbPt['feed_status'] ?? null) === 'published' ? 'published' : 'private',
+                        'by'     => isset($dbPt['feed_by']) ? (int) $dbPt['feed_by'] : null,
+                    ],
                     'fields'       => [], // fields come from field groups, not embedded here
                     'source'       => 'database',
                     'db_id'        => $dbPt['id'],

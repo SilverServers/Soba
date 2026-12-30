@@ -81,9 +81,11 @@ ob_start();
             <div class="flashes">
                 <?php // RESTORED AS PRIVATE, AND IT SAYS SO. Post::restore() brings
                       // an entry back unpublished, so "restored" alone would read
-                      // as "back on the site". ?>
+                      // as "back on the site". One is named, and opened by its
+                      // name: Private is changed on its own screen. ?>
+                <?php $one = is_array($bulkReport['one'] ?? null) ? $bulkReport['one'] : null; ?>
                 <div class="flash flash--success" data-bulk-done>
-                    <?= $n ?> <?= $n === 1 ? 'entry' : 'entries' ?>
+                    <?php if ($one !== null): ?><a class="link" href="<?= h(Url::admin($adminSlug . '/' . (int) $one['id'] . '/edit')) ?>"><?= h((string) $one['title']) ?></a><?php else: ?><?= $n ?> <?= $n === 1 ? 'entry' : 'entries' ?><?php endif; ?>
                     <?= ($bulkReport['action'] ?? '') === 'delete'
                         ? 'deleted for good.'
                         : 'restored, as private.' ?>

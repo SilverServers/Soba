@@ -103,9 +103,10 @@ final class Lifecycle
         return $stmt->rowCount() === 1;
     }
 
-    /** The order reached a paid status: its waiting bookings confirmed. */
-    public static function paid(int $orderId, string $by): void
+    /** The order reached a paid status: its waiting bookings confirmed, and its customer told of them in one email. Whether they were. */
+    public static function paid(int $orderId, string $by): bool
     {
+        $done = [];
         foreach (Booking::forOrder($orderId) as $b) {
             $id = (int) $b['id'];
             if ((string) $b['status'] === 'cancelled') {
@@ -117,13 +118,19 @@ final class Lifecycle
             }
             if ((string) $b['status'] === 'pending' && !self::stillHeld($b)) {
                 // PAID AFTER ITS HOLD RAN OUT: asked again under its day's lock.
-                if (!self::confirmLate($b, $by)) {
+                if (self::confirmLate($b, $by)) {
+                    $done[] = $id;
+                } else {
                     Order::addNote($orderId, 'Paid after the hold on ' . self::what($b) . ' ran out, and the time had filled: refund it, or book the party another time.', false, 'Bookings');
                 }
                 continue;
             }
-            self::confirm($id, $by, 'Confirmed: its order is paid.');
+            self::set($id, 'confirmed', $by, 'Confirmed: its order is paid.');
+            $done[] = $id;
         }
+        $now = array_values(array_filter(array_map(Booking::find(...), $done)));
+
+        return $now !== [] && BookingMail::confirmed($now, $by);
     }
 
     /** The order cancelled: its bookings holding a place, cancelled, their places free. */
@@ -225,7 +232,7 @@ final class Lifecycle
         self::set($id, 'confirmed', $by, $why);
         $b = Booking::find($id);
         if ($b !== null) {
-            BookingMail::confirmed($b, $by);
+            BookingMail::confirmed([$b], $by);
         }
     }
 
@@ -254,13 +261,15 @@ final class Lifecycle
 
     /**
      * An unpaid order that was its bookings alone, every one let go, cancelled:
-     * nothing is left in it to pay for. One with anything else in it is left
-     * to staff.
+     * nothing is left in it to pay for. Unpaid is pending, or on hold as a
+     * request's order waits, paid in person (`Request`). One with anything
+     * else in it is left to staff.
      */
     private static function closeIfEmpty(int $orderId): void
     {
         $order = Order::find($orderId);
-        if ($order === null || (string) $order['status'] !== 'pending') {
+        if ($order === null || !((string) $order['status'] === 'pending'
+            || ((string) $order['status'] === 'on-hold' && (string) $order['payment_method'] === \Cms\Commerce\PaymentMethods::IN_PERSON))) {
             return;
         }
         $lines    = count(Order::items($orderId));
@@ -280,7 +289,7 @@ final class Lifecycle
     /**
      * A pending booking paid after its hold ran out, confirmed under its day's
      * lock if its time can still take it, else let go there and then. Whether
-     * it was confirmed.
+     * it was confirmed; `paid()` emails its customer.
      */
     private static function confirmLate(array $b, string $by): bool
     {
@@ -297,7 +306,7 @@ final class Lifecycle
             $time = Book::time((int) $b['time_id']);
             $fits = $time !== null && Book::left($time) >= (int) $b['party'];
             $fits
-                ? self::confirm((int) $b['id'], $by, 'Confirmed: paid after its hold ran out, and its time could still take it.')
+                ? self::set((int) $b['id'], 'confirmed', $by, 'Confirmed: paid after its hold ran out, and its time could still take it.')
                 : self::set((int) $b['id'], 'cancelled', $by, 'Let go: paid after its hold ran out, and the time could no longer take it.');
             if ($own) {
                 $db->commit();

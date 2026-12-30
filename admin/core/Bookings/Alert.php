@@ -42,25 +42,20 @@ final class Alert
         return $set !== '' ? $set : Mailer::adminAddress();
     }
 
-    /** An order's bookings waiting for staff, each told to them. */
-    public static function forOrder(int $orderId): void
+    /** An order's bookings waiting for staff, told to them in one email, each with its links. Whether it went. */
+    public static function forOrder(int $orderId): bool
     {
-        foreach (Booking::forOrder($orderId) as $b) {
-            if ((string) $b['status'] === 'requested') {
-                self::send($b);
-            }
-        }
-    }
-
-    /** A request told to staff, with its links. Whether it went. @param array<string, mixed> $b */
-    public static function send(array $b): bool
-    {
-        $to = self::address();
-        if ($to === '' || filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
+        $to    = self::address();
+        $waits = array_values(array_filter(Booking::forOrder($orderId), static fn (array $b): bool => (string) $b['status'] === 'requested'));
+        if ($waits === [] || $to === '' || filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
             return false;
         }
+        $links = [];
+        foreach ($waits as $b) {
+            $links[(int) $b['id']] = ['confirm' => self::link((int) $b['id'], 'confirm'), 'decline' => self::link((int) $b['id'], 'decline')];
+        }
 
-        return BookingMail::alert($b, $to, self::link((int) $b['id'], 'confirm'), self::link((int) $b['id'], 'decline'));
+        return BookingMail::alert($waits, $to, $links);
     }
 
     /** A link's address, working from now for `LASTS`. */

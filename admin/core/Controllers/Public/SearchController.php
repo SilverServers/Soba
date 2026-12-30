@@ -11,6 +11,7 @@ use Cms\Helpers\Words;
 use Cms\Http\Cache;
 use Cms\Models\Meta;
 use Cms\SEO\Head;
+use Cms\Site\Words as Phrases;
 use PDO;
 
 /**
@@ -69,7 +70,7 @@ final class SearchController
         $capped  = count($results) >= self::LIMIT;
 
         Head::set([
-            'title'     => $q === '' ? \Cms\Site\Words::of('search') : \Cms\Site\Words::of('search_title', ['q' => $q]),
+            'title'     => $q === '' ? Phrases::of('search') : Phrases::of('search_title', ['q' => $q]),
             'canonical' => \Cms\Helpers\Url::search(),
             // A results page is not content, and indexing one invites every
             // query string on the internet into the search engine's copy.
@@ -81,7 +82,9 @@ final class SearchController
         $pageContent = ob_get_clean();
         if ($copy) {
             $pageContent .= '<div class="search-copy" aria-live="polite" data-search-index="'
-                . htmlspecialchars(\Cms\Helpers\Url::path('search/index.js')) . '" data-search-limit="' . self::LIMIT . '"></div>'
+                . htmlspecialchars(\Cms\Helpers\Url::path('search/index.js')) . '" data-search-limit="' . self::LIMIT . '"'
+                . ' data-word="' . Phrases::say('search') . '" data-title="' . Phrases::say('search_title') . '" data-none="' . Phrases::say('search_none')
+                . '" data-one="' . Phrases::say('search_one') . '" data-many="' . Phrases::say('search_many') . '" data-first="' . Phrases::say('search_first') . '"></div>'
                 . '<script src="' . htmlspecialchars(\Cms\Helpers\Asset::sitePath('assets/js/search-copy.js')) . '"></script>';
         }
         require Template::locate('base.php');

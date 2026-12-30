@@ -45,8 +45,9 @@ declare(strict_types=1);
  *          text reads on its backgrounds, at 4.5:1 (WCAG AA): the ink on the
  *          page and on a card, the second ink on a card, the hero's and the
  *          inset's, a primary button's text (`--ink-on-strong`, white unless
- *          the theme sets it) on the accent, and the ink of its top bar and
- *          sidebar on their own backgrounds and on a selected row
+ *          the theme sets it) on the button, which is its solid colour or
+ *          else its accent, and the ink of its top bar and sidebar on their
+ *          own backgrounds and on a selected row
  *   create, duplicate, show, set, use, delete, put-back
  *          the admin theme builder's own work (Settings → Admin themes),
  *          through the same code (`Ui\ThemeFile`), on any theme, the ones
@@ -144,6 +145,12 @@ function sample(string $key): string
         . "  --bg: #0d1218; --surface: #0d1218; --surface-2: #161c25;" . $chrome . "}\n";
 }
 
+/** A theme the CMS ships written out whole under another key, as a copy of it starts. */
+function copyOf(string $from, string $key): string
+{
+    return str_replace('data-theme="' . $from . '"', 'data-theme="' . $key . '"', ThemeFile::css($from, ThemeFile::asShipped($from)));
+}
+
 /**
  * What `check` adds about a stylesheet's `Corners:` line, or '' when it has
  * none: no theme names corners, so the line does nothing.
@@ -213,11 +220,13 @@ if ($args === ['--self-test']) {
         'a shipped theme\'s key with ink the page\'s colour' => ['carton', ":root[data-theme=\"carton\"] { --ink: #F6F1E8; }\n", true],
         'a shipped theme\'s key that loads from another site' => ['carton', ":root[data-theme=\"carton\"] { --accent: #2A2620; }\n@import url(https://themes.example/x.css);\n", true],
         'one colour alone under a key the CMS does not ship' => ['selftest', ":root[data-theme=\"selftest\"] { --accent: #167a3e; }\n", true],
-        // Tuxedo ships white button text on its green at 3.9:1: the CMS's own
-        // choice, and no bar to what a site changes beside it.
-        'a shipped theme\'s own pair under 4.5:1, left as shipped, is ready' => ['tuxedo', ":root[data-theme=\"tuxedo\"] { --border: #D0D6DD; }\n", false],
-        'the same pair with the site\'s own button text under 4.5:1' => ['tuxedo', ":root[data-theme=\"tuxedo\"] { --ink-on-strong: #F5F5F6; }\n", true],
-        'the same pair with the site\'s own accent under 4.5:1' => ['tuxedo', ":root[data-theme=\"tuxedo\"] { --accent: #1C9A4E; }\n", true],
+        // A green theme's button is its solid green, on which white reads,
+        // and the site's own accent once there is one.
+        'Tuxedo with a border changed is ready'       => ['tuxedo', ":root[data-theme=\"tuxedo\"] { --border: #D0D6DD; }\n", false],
+        'button text too pale for its green'          => ['tuxedo', ":root[data-theme=\"tuxedo\"] { --ink-on-strong: #C8E6D2; }\n", true],
+        'white on an accent of the site\'s own under 4.5:1' => ['tuxedo', ":root[data-theme=\"tuxedo\"] { --accent: #1C9A4E; }\n", true],
+        'the same with a solid colour of its own is ready' => ['tuxedo', ":root[data-theme=\"tuxedo\"] { --accent: #1C9A4E; --accent-solid: #0B6B33; }\n", false],
+        'a last declaration without its semicolon is read' => ['tuxedo', ":root[data-theme=\"tuxedo\"] { --accent: #1C9A4E }\n", true],
         'a file name that is not a plain key'         => ['Self_Test', sample('Self_Test'), true],
         'a file name that is not its key'             => ['other', $good, true],
         'a colour that cannot be measured'            => ['selftest', swap($good, '--ink: #0c1219;', '--ink: var(--x);'), true],
@@ -226,6 +235,10 @@ if ($args === ['--self-test']) {
         'a Corners line beside its Name is ready'     => ['selftest', $rounded, false],
         'a Corners line with any word is ready'       => ['selftest', swap($good, "/* Name: Self test */\n", "/* Name: Self test */\n/* Corners: soft */\n"), false],
     ];
+    foreach (Theme::SHIPPED as $key) {
+        $cases[$key . ' as the CMS ships it is ready'] = [$key, '', false];
+        $cases['a copy of ' . $key . ' is ready']      = ['selftest', copyOf($key, 'selftest'), false];
+    }
     $wrong = 0;
     foreach ($cases as $case => [$key, $css, $refused]) {
         $got = problems($key, $css) !== [];
@@ -414,6 +427,53 @@ if ($args === ['--self-test']) {
             foreach (Theme::SHIPPED as $key) {
                 $ships = $declared($sheet, $key);
                 if (array_diff_assoc($ships, $declared(ThemeFile::css($key, ThemeFile::asShipped($key)), $key)) !== [] || ($key === 'carton' && count($ships) < 80)) {
+                    return false;
+                }
+            }
+            return true;
+        },
+        'the solid green is each green theme\'s in the token sheet, beside the accent it belongs to, and no other theme\'s' => static function (): bool {
+            $css   = static fn (string $file): array => ThemeFile::rules((string) file_get_contents(PUBLIC_PATH . '/admin/assets/css/' . $file));
+            $green = Theme::green();
+            $names = array_flip(Theme::SOLID);
+            $solid = array_map(static fn (array $values): string => (string) ($values[0] ?? ''), array_intersect_key($green, $names));
+            // One accent and one solid pair, on which white reads as text must.
+            if (count($green['--accent']) !== 1 || count($green['--accent-solid']) !== 1 || count($green['--accent-solid-hover']) !== 1
+                || (float) Theme::contrast('#ffffff', $solid['--accent-solid']) < 4.5 || (float) Theme::contrast('#ffffff', $solid['--accent-solid-hover']) < 4.5) {
+                return false;
+            }
+            $themes = 0;
+            foreach ($css('tokens/signature-styles.css') as $rule) {
+                $props = $rule['props'];
+                $is    = in_array($props['--accent'] ?? '', $green['--accent'], true);
+                $themes += $is ? 1 : 0;
+                if (array_intersect_key($props, $names) !== ($is ? $solid : [])
+                    || ($is && !in_array($props['--accent-strong'] ?? '', $green['--accent-strong'], true))) {
+                    return false;
+                }
+            }
+            return $themes === 6 && array_intersect_key(ThemeFile::blockOf($css('tokens-base.css'), ':root') ?? ['--accent-solid' => ''], $names) === [];
+        },
+        'a site\'s own accent takes the solid green off where it is set, and nowhere else' => static function () use ($good): bool {
+            $page = ':root[data-theme="tuxedo"]';
+            $both = ' { --accent-solid: initial; --accent-solid-hover: initial; }' . "\n";
+            $copy = swap(copyOf('tuxedo', 'selftest'), "--accent: #1b944b;\n  --accent-strong: #167a3e;\n  --accent-soft: rgba(27, 148, 75, 0.10);", '--accent: #7a2e12; --accent-strong: #167a3e; --accent-soft: transparent;');
+            $says = [
+                'its page'                => [$page . ' { --accent: #7A2E12; }', 'tuxedo', $page . $both],
+                'by a name'               => [$page . ' { --accent: var(--brand); }', 'tuxedo', $page . $both],
+                'its sidebar alone'       => [$page . " { --accent: #1B944B; }\n" . $page . ' .sb, ' . $page . ' .nav-rail { --accent: #E0A030; }', 'tuxedo', $page . ' .sb, ' . $page . ' .nav-rail' . $both],
+                'its pressed tone alone'  => [$page . ' { --accent-strong: #0F5F2F; }', 'tuxedo', $page . ' { --accent-solid-hover: initial; }' . "\n"],
+                'a solid of its own'      => [$page . ' { --accent: #7A2E12; --accent-solid: #5C220D; }', 'tuxedo', $page . ' { --accent-solid-hover: initial; }' . "\n"],
+                'the accent as it ships'  => [$page . ' { --accent: #1B944B; --accent-strong: #167A3E; --border: #D0D6DD; }', 'tuxedo', ''],
+                'Midnight as it ships'    => [':root[data-theme="midnight"] { --accent: #1b944b; --accent-strong: #239e54; }', 'midnight', ''],
+                'a theme with no green'   => [':root[data-theme="carton"] { --accent: #7A2E12; }', 'carton', ''],
+                'a theme of the site\'s'  => [$good, 'selftest', ''],
+                'a copy of Tuxedo'        => [copyOf('tuxedo', 'selftest'), 'selftest', ''],
+                'a copy with its accent'  => [$copy, 'selftest', ':root[data-theme="selftest"]' . $both],
+            ];
+            foreach ($says as $what => [$css, $key, $want]) {
+                if (Theme::withoutGreen($key, $css) !== $want) {
+                    echo "        {$what}: " . json_encode(Theme::withoutGreen($key, $css)) . "\n";
                     return false;
                 }
             }

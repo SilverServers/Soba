@@ -59,6 +59,8 @@ final class BookingActController
         // ITS SESSION BEFORE A WORD IS DRAWN: the form's token is kept in it, and
         // a server that sends the page as it is written has sent its headers by then.
         \Cms\Security\Session::ensure();
+        // THE ADMIN'S OWN PAGE, opened from an email: its words are the admin's, not the site's.
+        \Cms\Site\Language::draw('');
         require ROOT_PATH . '/admin/templates/bookings/act.php';
         exit;
     }

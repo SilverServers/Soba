@@ -103,7 +103,9 @@ class OrderController
                 if (Order::setStatus($id, $action, $this->who())) {
                     $report['done']++;
                 } else {
-                    $report['skipped'][] = Order::number($order) . ' is already ' . Order::statusLabel($action) . '.';
+                    $report['skipped'][] = Order::refusal() !== ''
+                        ? Order::number($order) . ': ' . Order::refusal()
+                        : Order::number($order) . ' is already ' . Order::statusLabel($action) . '.';
                 }
             }
         }
@@ -293,8 +295,12 @@ class OrderController
 
         // `setStatus()` refuses an unknown status and a no-op change, and
         // writes the note itself — so the audit trail cannot be forgotten by a
-        // caller. The name of whoever did it goes with it.
-        Order::setStatus($id, $status, $this->who());
+        // caller. The name of whoever did it goes with it. Refused because
+        // Stripe refused the refund it needed, the screen says why.
+        if (!Order::setStatus($id, $status, $this->who()) && Order::refusal() !== '' && ($order = Order::find($id)) !== null) {
+            $this->render($order, [Order::refusal()]);
+            return;
+        }
 
         header('Location: ' . ADMIN_URL . '/orders/' . $id, true, 303);
         exit;

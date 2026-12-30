@@ -22,6 +22,7 @@ use Cms\Security\Csrf;
  *
  * @var list<array<string, mixed>> $pages  from Page::allTrashed()
  * @var array<string, mixed>       $user
+ * @var array{id: int, title: string}|null $restored  the page just restored, or null
  */
 
 $pageTitle = 'Pages trash';
@@ -42,6 +43,15 @@ ob_start();
             <h1 class="page__title">Trash</h1>
         </div>
     </div>
+
+    <?php if ($restored !== null): ?>
+        <div class="flashes">
+            <?php // AS THE ENTRIES' TRASH SAYS IT: a page comes back Private. ?>
+            <div class="flash flash--success" data-restored>
+                <a class="link" href="<?= h(Url::admin('pages/' . (int) $restored['id'] . '/edit')) ?>"><?= h((string) $restored['title']) ?></a> restored, as private.
+            </div>
+        </div>
+    <?php endif; ?>
 
     <?php if ($pages === []): ?>
         <div class="empty">

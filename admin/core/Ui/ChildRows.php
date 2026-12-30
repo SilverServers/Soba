@@ -127,13 +127,13 @@ final class ChildRows
         foreach ($child['columns'] as $column) {
             $field = 'rows[' . $token . ']';
             if (($column['type'] ?? '') === 'title') {
-                $html .= '<div class="field"><label class="label" for="f-rows-' . View::escape($token) . '-title">Title</label>'
+                $html .= '<div class="field"><label class="label" for="f-rows-' . View::escape($token) . '-title">' . View::escape((string) $column['label']) . '</label>'
                        . '<input class="input" type="text" id="f-rows-' . View::escape($token) . '-title" name="' . View::escape($field . '[title]') . '"'
                        . ' value="' . View::escape($title) . '" maxlength="500" autocomplete="off" data-child-title></div>';
                 continue;
             }
             $key    = (string) $column['key'];
-            $html  .= FieldRenderer::renderRow($column, $field . '[field_' . $key . ']', $meta[$key] ?? null);
+            $html  .= FieldRenderer::renderRow($column, $field . '[field_' . $key . ']', $meta[$key] ?? ($row === null ? FieldRenderer::starting($column) : null));
         }
         $html .= '</div>';
 

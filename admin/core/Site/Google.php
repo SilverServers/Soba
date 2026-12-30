@@ -297,7 +297,7 @@ final class Google
             ? Words::of('cookie_words')
             : (trim($ids['google_consent_words']) !== '' ? $ids['google_consent_words'] : self::CONSENT_WORDS);
         $page  = (int) $ids['google_consent_page'] > 0 ? \Cms\Models\Page::find((int) $ids['google_consent_page']) : null;
-        $link  = $page !== null && ($page['status'] ?? '') === 'published'
+        $link  = $page !== null && \Cms\Models\Post::reachable($page)
             ? ' <a class="cms-consent__more" href="' . $at(\Cms\Helpers\Url::pageOf($page)) . '">' . $at((string) $page['title']) . '</a>'
             : '';
         return '<div class="cms-consent" data-cms-consent role="region" aria-label="' . $at(Words::of('cookies')) . '" hidden>'
@@ -522,14 +522,16 @@ final class Google
 
     /**
      * A public page: not the admin, nothing under its address, not the
-     * sign-in page. `Site\Announcements` asks it too.
+     * sign-in page. `Site\Announcements` asks it too. An admin address that
+     * is hidden from this visitor shows them the public not-found page, which
+     * prints what it prints everywhere (`LoginUrl::hidesAdmin()`).
      */
     public static function isPublic(): bool
     {
         $path  = self::path();
         $admin = '/' . trim(defined('ADMIN_URL_SLUG') ? (string) ADMIN_URL_SLUG : 'admin', '/');
         if ($path === $admin || str_starts_with($path, $admin . '/')) {
-            return false;
+            return LoginUrl::hidesAdmin();
         }
         return !(LoginUrl::enabled() && $path === LoginUrl::path());
     }

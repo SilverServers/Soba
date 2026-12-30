@@ -28,6 +28,9 @@ use Cms\Models\Option;
  * by its id, with a label of the site's or null for its own, and hidden or
  * not; each heading is one of the CMS's groups by its key, or one the site
  * added (`h-1`, `h-2` …), with a label of the site's or null for its own.
+ * A row or a heading may carry a mark the site chose (`icon`, one of the
+ * CMS's own marks, `Icons::all()`), kept only when chosen: with none it wears
+ * its own, so an arrangement saved before a mark could be chosen draws as it did.
  * Besides, which types + New offers and which count tiles the dashboard
  * shows, each by what is left out, so a type made later is offered and
  * counted.
@@ -73,12 +76,49 @@ final class ColumnArrangement
         $roles   = [];
         foreach ((array) (is_array($decoded) ? ($decoded['roles'] ?? []) : []) as $role => $arrangement) {
             if (is_string($role) && isset(Auth::ROLE_LEVELS[$role]) && is_array($arrangement) && self::isOne($arrangement)) {
-                $roles[$role] = $arrangement;
+                $roles[$role] = self::byNow($arrangement);
             }
         }
-        $everyone = is_array($decoded) && is_array($decoded['everyone'] ?? null) && self::isOne($decoded['everyone']) ? $decoded['everyone'] : null;
+        $everyone = is_array($decoded) && is_array($decoded['everyone'] ?? null) && self::isOne($decoded['everyone']) ? self::byNow($decoded['everyone']) : null;
 
         return self::$stored = ['everyone' => $everyone, 'roles' => $roles];
+    }
+
+    /**
+     * An arrangement saved when some of the CMS's screens had other addresses,
+     * by the ones they have now (`AdminMenu::screenNow()`). Several rows that
+     * became one are one, where the first of them stood, shown if any of them
+     * was; the label and the mark a person gave an old one go, since they
+     * named less than the new one holds.
+     *
+     * @param array<string, mixed> $arrangement
+     * @return array<string, mixed>
+     */
+    private static function byNow(array $arrangement): array
+    {
+        $now   = static fn (string $id): string => str_starts_with($id, 'screen:') ? 'screen:' . AdminMenu::screenNow(substr($id, strlen('screen:'))) : $id;
+        $items = [];
+        $moved = [];   // the row it is now => where it stands in $items
+        foreach ((array) ($arrangement['items'] ?? []) as $item) {
+            $was = is_array($item) && is_string($item['row'] ?? null) ? $item['row'] : null;
+            if ($was === null || $now($was) === $was) {
+                $items[] = $item;
+                continue;
+            }
+            $id = $now($was);
+            if (isset($moved[$id])) {
+                $items[$moved[$id]]['hidden'] = $items[$moved[$id]]['hidden'] && !empty($item['hidden']);
+                continue;
+            }
+            $moved[$id] = count($items);
+            $items[]    = ['row' => $id, 'hidden' => !empty($item['hidden']), 'depth' => (int) ($item['depth'] ?? 0)];
+        }
+        $arrangement['items'] = $items;
+        if (isset($arrangement['known'])) {
+            $arrangement['known'] = array_values(array_unique(array_map($now, array_map('strval', (array) $arrangement['known']))));
+        }
+
+        return $arrangement;
     }
 
     /**
@@ -253,11 +293,11 @@ final class ColumnArrangement
                 }
                 $seen['group:' . $id] = true;
                 $items[] = ['heading' => $id, 'label' => $item['label'] ?? null,
-                            'name' => $groups[$id][0] ?? (string) ($item['name'] ?? $item['label'] ?? $id)];
+                            'name' => $groups[$id][0] ?? (string) ($item['name'] ?? $item['label'] ?? $id)] + self::mark($item);
             } elseif (isset($item['row'], $rows[(string) $item['row']]) && !isset($seen[(string) $item['row']])) {
                 $seen[(string) $item['row']] = true;
                 $items[] = ['row' => (string) $item['row'], 'label' => $item['label'] ?? null,
-                            'hidden' => !empty($item['hidden']), 'depth' => (int) ($item['depth'] ?? 0) === 1 ? 1 : 0];
+                            'hidden' => !empty($item['hidden']), 'depth' => (int) ($item['depth'] ?? 0) === 1 ? 1 : 0] + self::mark($item);
             }
         }
 
@@ -296,7 +336,7 @@ final class ColumnArrangement
         foreach ($items as $i => $item) {
             if (($item['row'] ?? '') === self::FIRST) {
                 array_splice($items, $i, 1);
-                array_unshift($items, ['row' => self::FIRST, 'label' => $item['label'], 'hidden' => false, 'depth' => 0] + (isset($item['new']) ? ['new' => true] : []));
+                array_unshift($items, ['row' => self::FIRST, 'label' => $item['label'], 'hidden' => false, 'depth' => 0] + self::mark($item) + (isset($item['new']) ? ['new' => true] : []));
                 break;
             }
         }
@@ -323,7 +363,8 @@ final class ColumnArrangement
      * What the editor posted, as an arrangement: its list read against the
      * column as it is now (each row one the column has, once; a heading one
      * of the CMS's groups or the site's own; a label trimmed and cut to
-     * `LABEL_MAX`, blank for the row's own), and + New's and the counts'
+     * `LABEL_MAX`, blank for the row's own; a mark one of the CMS's own marks,
+     * else none), and + New's and the counts'
      * choices as what they leave out.
      *
      * @param array<string, mixed> $catalogue
@@ -348,15 +389,15 @@ final class ColumnArrangement
                     if ($label === null) {
                         continue;   // A HEADING OF THE SITE'S NEEDS ITS WORDS: none, and its rows join the one before.
                     }
-                    $items[] = ['heading' => $id, 'label' => $label, 'name' => $label];
+                    $items[] = ['heading' => $id, 'label' => $label, 'name' => $label] + self::mark($item);
                     continue;
                 }
-                $items[] = ['heading' => $id, 'label' => self::label($item['label'] ?? null), 'name' => ''];
+                $items[] = ['heading' => $id, 'label' => self::label($item['label'] ?? null), 'name' => ''] + self::mark($item);
                 continue;
             }
             if (isset($item['row']) && is_string($item['row'])) {
                 $items[] = ['row' => $item['row'], 'label' => self::label($item['label'] ?? null),
-                            'hidden' => !empty($item['hidden']), 'depth' => (int) ($item['depth'] ?? 0) === 1 ? 1 : 0];
+                            'hidden' => !empty($item['hidden']), 'depth' => (int) ($item['depth'] ?? 0) === 1 ? 1 : 0] + self::mark($item);
             }
         }
         // Read back through `merged()`, so what is not one of the column's goes
@@ -382,9 +423,9 @@ final class ColumnArrangement
     }
 
     /**
-     * One of the CMS's headings put back as the CMS draws it: its own words,
-     * and its own rows, each where the CMS puts it in it, shown, under its own
-     * label, taken from wherever they had been moved. A row of another group
+     * One of the CMS's headings put back as the CMS draws it: its own words
+     * and mark, and its own rows, each where the CMS puts it in it, shown,
+     * under its own label and mark, taken from wherever they had been moved. A row of another group
      * moved into it goes back to its own group, or to the top level when that
      * group is not in the list.
      *
@@ -460,6 +501,22 @@ final class ColumnArrangement
         $label = is_string($label) ? trim((string) preg_replace('/\s+/u', ' ', $label)) : '';
 
         return $label === '' ? null : mb_substr($label, 0, self::LABEL_MAX);
+    }
+
+    /**
+     * A mark as kept: `['icon' => slug]` for one of the CMS's own marks, the
+     * set the Menus screen offers (`Icons::all()`), else nothing, for the
+     * thing's own; a slug not in the set, never one or taken out by an
+     * update, is its own mark again.
+     *
+     * @param array<string, mixed> $item
+     * @return array{icon?: string}
+     */
+    private static function mark(array $item): array
+    {
+        $icon = $item['icon'] ?? null;
+
+        return is_string($icon) && in_array($icon, Icons::all(), true) ? ['icon' => $icon] : [];
     }
 
     /** Is this an arrangement as kept: a list of items? */

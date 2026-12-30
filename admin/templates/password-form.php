@@ -20,18 +20,14 @@ declare(strict_types=1);
 ?>
 <article class="gate">
     <h1 class="gate__title"><?= htmlspecialchars($pageTitle) ?></h1>
-    <?php /* The gate stands between the visitor and the content, so by definition
-             none of its words can be stored in that content. audit-ok */ ?>
     <p class="gate__intro"><?= htmlspecialchars(\Cms\Site\Words::of('password_lead')) ?></p>
 
     <?php if (!empty($passwordError)): ?>
-        <?php // audit-ok: an error message on the gate. ?>
         <p class="<?= htmlspecialchars('cms-alert cms-alert--error') ?>"><?= htmlspecialchars(\Cms\Site\Words::of('password_wrong')) ?></p>
     <?php endif; ?>
 
     <form method="POST">
         <div class="gate__field">
-            <?php // audit-ok: the label on the gate's own input. ?>
             <label class="<?= htmlspecialchars('cms-form__label') ?>" for="content_password"><?= htmlspecialchars(\Cms\Site\Words::of('password_label')) ?></label>
             <input type="password"
                    id="content_password"
@@ -40,7 +36,6 @@ declare(strict_types=1);
                    autocomplete="off"
                    class="<?= htmlspecialchars('cms-form__input') ?>">
         </div>
-        <?php // audit-ok: the verb on the gate's own button. ?>
         <button type="submit" class="<?= htmlspecialchars('cms-form__submit') ?>"><?= htmlspecialchars(\Cms\Site\Words::of('password_submit')) ?></button>
     </form>
 </article>

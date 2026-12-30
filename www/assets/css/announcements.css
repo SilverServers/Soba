@@ -1,8 +1,8 @@
 /* ANNOUNCEMENTS (`Site\Announcements`, `announcements.js`): a banner across
    the top of the page, a pop-up over it, a slide-in at its corner, or a place
-   the theme has. Linked beside them wherever they print, so a theme that
-   loads none of this site's stylesheets still has them, and a theme restyles
-   any of it by these classes. In the page's own type, with the theme's
+   the theme has. Linked in the head of a page that may show one, before the
+   theme's own, so a theme that loads none of this site's stylesheets still
+   has it, and a theme restyles any of it by these classes. In the page's own type, with the theme's
    colours where it has them and the browser's own otherwise. A tone is the
    surface it sits on, tinted over the page's own so a pop-up stays opaque;
    the words stay the page's ink. */

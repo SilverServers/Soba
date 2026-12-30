@@ -261,18 +261,19 @@ $action = $isNew
                         </div>
                         <?php // WHO MAY ADD A TERM (migration 140, `ContentType\StaffView::
                               // addsTerms()`): asked alike by the entry editor's
-                              // row, the API and the terms screen. Editing the
+                              // row, the API and the terms screen. Deleting and
+                              // merging follow it (`removesTerms()`). Editing the
                               // terms there are stays an editor's. ?>
                         <div class="form-grid form-grid--2">
                             <div class="field">
-                                <label class="label" for="f-add-terms">Who may add a term</label>
+                                <label class="label" for="f-add-terms">Who may add or delete a term</label>
                                 <select class="select" id="f-add-terms" name="add_terms">
                                     <option value="">As its shape says</option>
                                     <?php foreach (\Cms\ContentType\StaffView::ROLE_CHOICES as $roleValue => $roleWords): ?>
                                         <option value="<?= h($roleValue) ?>"<?= $addTerms === $roleValue ? ' selected' : '' ?>><?= h($roleWords) ?></option>
                                     <?php endforeach; ?>
                                 </select>
-                                <p class="form-help">As its shape says: authors on a flat one, editors on a nested one. On an entry's screen, through the API and on its terms screen alike.</p>
+                                <p class="form-help">As its shape says: authors on a flat one, editors on a nested one. On an entry's screen, through the API and on its terms screen alike. Deleting and merging take an editor at the least, and an administrator where no one adds them.</p>
                             </div>
                         </div>
                         <?php if (!$isNew && $termCount > 0): ?>

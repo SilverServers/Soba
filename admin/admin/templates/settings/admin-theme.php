@@ -67,6 +67,15 @@ $style = static function (array $props): string {
     }
     return trim($out);
 };
+// THE BUTTON IN THE PREVIEW is painted as this theme paints one: with its solid
+// colour, or, `initial`, with its accent. Always one of the two, since the page
+// around the preview wears a theme of its own. Where the solid colour is the
+// CMS's green, `theme-editor.js` takes it off, and puts it back, as the accent
+// it belongs to is changed.
+$solid = ThemeFile::solid($key, $def);
+$cms   = Theme::green();
+$green = array_filter(ThemeFile::solid($key, ['root' => ['--accent' => $cms['--accent'][0] ?? '']] + $def),
+    static fn (?string $c, string $token): bool => in_array($c, $cms[$token], true), ARRAY_FILTER_USE_BOTH);
 $barDark = Theme::isDark((string) $def['nav']['--surface']);
 $logoUrl = static function (int $id): string {
     return $id > 0 && Branding::pictureProblem($id) === null ? (string) \Cms\Models\Media::getUrl($id) : '';
@@ -241,7 +250,7 @@ $where .= $inUse ? ' The theme in use.' : ($offered ? '' : ' Not offered: add it
             <div class="form-card">
             <div class="form-card__section">
             <?= panel_title('Preview', 'admin-theme') ?>
-            <div class="theme-preview" data-theme-preview style="<?= h($style($def['root'] + ['--brand-mark-h' => (int) $def['logo_height'] . 'px'])) ?>">
+            <div class="theme-preview" data-theme-preview<?= $green === [] ? '' : ' data-green="' . h((string) json_encode(['of' => array_diff_key($cms, array_flip(Theme::SOLID)), 'solid' => $green])) . '"' ?> style="<?= h($style($def['root'] + array_map(static fn (?string $c): string => $c ?? 'initial', $solid) + ['--brand-mark-h' => (int) $def['logo_height'] . 'px'])) ?>">
                 <div class="theme-preview__bar" data-preview-part="nav" style="<?= h($style($def['nav'])) ?>">
                     <span class="theme-preview__brand<?= $def['logo_place'] === 'logo' && $barLogo !== '' ? ' is-mark-only' : '' ?><?= $def['logo_place'] === 'name' ? ' is-name-only' : '' ?>" data-preview-brand>
                         <img class="theme-preview__mark" src="<?= h($barLogo) ?>" alt=""<?= $barLogo === '' ? ' hidden' : '' ?> data-preview-mark data-site-light="<?= h($siteLogo['light']) ?>" data-site-dark="<?= h($siteLogo['dark']) ?>">

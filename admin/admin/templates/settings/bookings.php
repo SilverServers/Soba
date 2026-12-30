@@ -122,6 +122,20 @@ ob_start();
                         <?= FieldRenderer::renderFile('waiver', $form['waiver'], ['accept' => 'pdf']) ?>
                         <p class="form-help">A PDF the party reads and agrees to as they book.<?= $waiver !== null && $waiver['version'] !== '' ? ' Version ' . h($waiver['version']) . '.' : '' ?></p>
                     </div>
+                    <?php // WHO CHANGES THE DOCUMENTS A BOOKING IS SIGNED WITH: one of the
+                          // steps on Settings → Rentals, and here on a site that rents nothing. ?>
+                    <?php if (\Cms\Rentals\Item::types() === []): ?>
+                    <div class="field">
+                        <span class="label">A Shop manager may</span>
+                        <div class="check-list" data-booking-manager>
+                            <label class="check-list__row">
+                                <input type="checkbox" name="documents" value="1"<?= !empty($form['documents']) ? ' checked' : '' ?>>
+                                <span>Change the documents customers sign</span>
+                            </label>
+                        </div>
+                        <p class="form-help">Those on Bookings → Documents. A Shop manager reads them either way.</p>
+                    </div>
+                    <?php endif; ?>
                 </div>
 
                 <div class="form-card__section" data-booking-emails>

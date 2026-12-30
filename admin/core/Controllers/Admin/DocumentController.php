@@ -9,13 +9,16 @@ use Cms\ContentType\Registry;
 use Cms\ContentType\TaxonomyRegistry;
 use Cms\Database\Database;
 use Cms\Documents\Documents;
+use Cms\Documents\Pdf;
 use Cms\Helpers\Url;
+use Cms\Rentals\Settings;
 use PDO;
 
 /**
  * DOCUMENTS TO SIGN — a site's rental agreement and waivers (`Documents\
  * Documents`), each versioned by its wording, and what each applies to: every
- * rental, some items, or the items filed under some terms. A
+ * rental, every booking, some items or offerings, or those filed under some
+ * terms. A
  * customer signs the ones that apply in the checkout, or at the counter.
  *
  *   GET  /admin/rentals/documents               the list
@@ -25,7 +28,13 @@ use PDO;
  *   POST /admin/rentals/documents/{id}          saved; a changed wording a new version
  *   POST /admin/rentals/documents/{id}/delete   gone, unless someone signed it
  *
- * For a Shop manager and up. The front controller checks every POST's token.
+ * A signed copy prints the letters of Western European languages. A title or
+ * wording with any other character is asked about before it is saved.
+ *
+ * A Shop manager and up read them. Adding, changing and deleting one is an
+ * administrator's, unless Settings → Rentals lets a Shop manager
+ * (`Rentals\Settings::MANAGER`, `documents`). The front controller checks
+ * every POST's token.
  */
 class DocumentController
 {
@@ -42,6 +51,7 @@ class DocumentController
             $signed[(int) $r['document_id']] = (int) $r['n'];
         }
         $said = $this->takeSaid();
+        $may  = Settings::lets('documents');
         $pageTitle   = 'Documents';
         $currentPage = 'rentals/documents';
         require ROOT_PATH . '/admin/templates/documents/list.php';
@@ -49,17 +59,18 @@ class DocumentController
 
     public function create(array $vars = []): void
     {
-        Auth::requireRole(self::ROLE);
-        $this->edit(null, ['title' => '', 'wording' => '', 'applies_rentals' => '1', 'applies_items' => [], 'applies_terms' => []], []);
+        $this->requireChange();
+        $this->edit(null, ['title' => '', 'wording' => '', 'applies_rentals' => \Cms\Rentals\Item::types() !== [] ? '1' : '', 'applies_bookings' => '', 'applies_items' => [], 'applies_terms' => []], []);
     }
 
     public function store(array $vars = []): void
     {
-        Auth::requireRole(self::ROLE);
-        $errors = Documents::problems($_POST);
-        if ($errors !== []) {
+        $this->requireChange();
+        $errors  = Documents::problems($_POST);
+        $missing = $errors === [] ? self::unasked(null, $_POST) : [];
+        if ($errors !== [] || $missing !== []) {
             http_response_code(422);
-            $this->edit(null, $_POST, $errors);
+            $this->edit(null, $_POST, $errors, $missing);
             return;
         }
         $id = Documents::save(null, $_POST);
@@ -79,6 +90,7 @@ class DocumentController
             'title'            => $doc['title'],
             'wording'          => $doc['wording'],
             'applies_rentals'  => $doc['applies']['rentals'] ? '1' : '',
+            'applies_bookings' => $doc['applies']['bookings'] ? '1' : '',
             'applies_items'    => $doc['applies']['items'],
             'applies_terms'    => $doc['applies']['terms'],
         ], []);
@@ -86,16 +98,17 @@ class DocumentController
 
     public function update(array $vars = []): void
     {
-        Auth::requireRole(self::ROLE);
+        $this->requireChange();
         $doc = Documents::find((int) ($vars['id'] ?? 0));
         if ($doc === null) {
             $this->notFound();
             return;
         }
-        $errors = Documents::problems($_POST);
-        if ($errors !== []) {
+        $errors  = Documents::problems($_POST);
+        $missing = $errors === [] ? self::unasked($doc, $_POST) : [];
+        if ($errors !== [] || $missing !== []) {
             http_response_code(422);
-            $this->edit($doc, $_POST, $errors);
+            $this->edit($doc, $_POST, $errors, $missing);
             return;
         }
         Documents::save((int) $doc['id'], $_POST);
@@ -108,7 +121,7 @@ class DocumentController
 
     public function delete(array $vars = []): void
     {
-        Auth::requireRole(self::ROLE);
+        $this->requireChange();
         $id  = (int) ($vars['id'] ?? 0);
         $doc = Documents::find($id);
         if ($doc === null) {
@@ -126,17 +139,53 @@ class DocumentController
     }
 
     /**
+     * THE CHARACTERS A SIGNED COPY HAS NO LETTERS FOR in a new title or
+     * wording, asked about before it is saved. Empty when there are none,
+     * when neither changed, and once "Save anyway" has named these very ones.
+     *
+     * @param array<string, mixed>|null $doc
+     * @param array<string, mixed>      $in
+     * @return list<string>
+     */
+    private static function unasked(?array $doc, array $in): array
+    {
+        $title   = trim((string) $in['title']);
+        $wording = trim(str_replace("\r\n", "\n", (string) $in['wording']));
+        if ($doc !== null && $doc['title'] === $title && $doc['wording'] === $wording) {
+            return [];
+        }
+        $missing = Pdf::missing($title . "\n" . $wording);
+
+        return is_string($in['anyway'] ?? null) && $in['anyway'] === implode('', $missing) ? [] : $missing;
+    }
+
+    /**
+     * Some characters and how a signed copy prints each: "→ as [U+2192], ✓ as
+     * [U+2713]", the first eight of them.
+     *
+     * @param list<string> $characters
+     */
+    public static function asPrinted(array $characters): string
+    {
+        $said = array_map(static fn (string $c): string => $c . ' as ' . sprintf('[U+%04X]', mb_ord($c, 'UTF-8')), array_slice($characters, 0, 8));
+        $more = count($characters) - count($said);
+
+        return implode(', ', $said) . ($more > 0 ? ' and ' . $more . ' more the same way' : '');
+    }
+
+    /**
      * @param array<string, mixed>|null $doc
      * @param array<string, mixed>      $form
      * @param array<string, string>     $errors
+     * @param list<string>              $missing characters to ask about before it is saved (`unasked()`)
      */
-    private function edit(?array $doc, array $form, array $errors): void
+    private function edit(?array $doc, array $form, array $errors, array $missing = []): void
     {
         // WHAT A DOCUMENT CAN APPLY TO: the entries of every type that is
-        // rented, and the terms of their taxonomies.
+        // rented or booked, and the terms of their taxonomies.
         $items = [];
         $terms = [];
-        $types = \Cms\Rentals\Item::types();
+        $types = array_values(array_unique(array_merge(\Cms\Rentals\Item::types(), \Cms\Bookings\Offering::types())));
         if ($types !== []) {
             $marks = implode(',', array_fill(0, count($types), '?'));
             $stmt  = Database::getInstance()->prepare("SELECT id, title FROM posts WHERE post_type IN ($marks) AND status NOT IN ('trash') ORDER BY title, id");
@@ -156,10 +205,30 @@ class DocumentController
             }
         }
         $said        = $this->takeSaid();
+        $may         = Settings::lets('documents');
         $isNew       = $doc === null;
+        // THOSE SAVED ANYWAY are still said, under the wording.
+        $unprinted   = $missing === [] ? Pdf::missing((string) ($form['title'] ?? '') . "\n" . (string) ($form['wording'] ?? '')) : [];
         $pageTitle   = $isNew ? 'New document' : (string) $doc['title'];
         $currentPage = 'rentals/documents';
         require ROOT_PATH . '/admin/templates/documents/edit.php';
+    }
+
+    /** Whoever may read the documents but not change them is sent back to the list with why. */
+    private function requireChange(): void
+    {
+        Auth::requireRole(self::ROLE);
+        if (!Settings::lets('documents')) {
+            $this->say(self::notYours(), true);
+            $this->go('rentals/documents');
+        }
+    }
+
+    /** Why there is nothing to change on the screen, for a role that only reads. */
+    public static function notYours(): string
+    {
+        return (\Cms\Rentals\Item::types() !== [] ? Settings::MANAGER['documents'] . ' is an administrator\'s step here (Settings → Rentals).'
+            : 'Change the documents customers sign is an administrator\'s step here (Settings → Bookings).');
     }
 
     private function notFound(): void

@@ -9,9 +9,10 @@ use Cms\Security\Csrf;
  * TOOLS → SYSTEM HEALTH.
  *
  * ── EVERY ROW IS A CHECK THE CODE ACTUALLY RAN ──────────────────────────────
- * The rows are built in `Site\Health` and `Site\GoingLive`, which
- * `php admin/bin/health.php` prints too: the release, PHP, the extensions,
- * the folders, the migrations, and what going to production changes. This
+ * The rows are built in `Site\Health`, `Site\GoingLive` and
+ * `Commerce\StripeStatus`, which `php admin/bin/health.php` prints too: the
+ * release, PHP, the extensions, the folders, the migrations, what going to
+ * production changes, and whose account Stripe's key is. This
  * template renders what it is given and invents nothing: no row is added
  * here, and no row is hidden, so what the screen shows is exactly what was
  * measured.
@@ -51,6 +52,8 @@ use Cms\Security\Csrf;
  * @var int|null $replaced  how many places the old addresses' button changed
  * @var array<string, array{label: string, value: string, status: string, hint: string}> $tasks  the site's scheduled tasks
  * @var list<array<string, mixed>> $taskRuns  their newest runs
+ * @var array<string, array{label: string, value: string, status: string, hint: string, items?: list<array{text: string, url: string}>}> $cards  card payments: Stripe's account and its events
+ * @var array<string, array{label: string, value: string, status: string, hint: string}> $feeds  each type's feed it brings posts in from (`Content\FeedImport::rows()`)
  * @var array<string, mixed> $user
  */
 
@@ -197,6 +200,36 @@ ob_start();
                             <?php endforeach; ?>
                         </div>
                     <?php endif; ?>
+                </div>
+            <?php endif; ?>
+
+            <?php // CARD PAYMENTS (`Commerce\StripeStatus::rows()`): whose account
+                  // Stripe's key is, and whether its events arrive. Drawn only
+                  // for a site whose config.php names Stripe or whose checkout
+                  // has Card ticked. ?>
+            <?php if ($cards !== []): ?>
+                <div class="form-card__section" data-card-payments>
+                    <?= panel_title('Card payments', 'payment') ?>
+                    <div class="kv-list">
+                        <?php foreach ($cards as $key => $check): ?>
+                            <?= $drawRow((string) $key, $check) ?>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
+
+            <?php // POSTS BROUGHT IN FROM A FEED (`Content\FeedImport`): each type
+                  // that names one, by its label, with its last read; flagged
+                  // once its reads have failed for a day. Drawn only for a site
+                  // that has one. ?>
+            <?php if ($feeds !== []): ?>
+                <div class="form-card__section" data-feeds>
+                    <?= panel_title('Posts brought in', 'feed-in') ?>
+                    <div class="kv-list">
+                        <?php foreach ($feeds as $key => $check): ?>
+                            <?= $drawRow((string) $key, $check) ?>
+                        <?php endforeach; ?>
+                    </div>
                 </div>
             <?php endif; ?>
 

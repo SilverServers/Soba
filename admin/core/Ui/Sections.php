@@ -49,6 +49,9 @@ final class Sections
             'archive'         => 'table-list',
             // What its entry list shows beside each title, and its order (migration 130).
             'list-view'       => 'table-columns',
+            // POSTS BROUGHT IN FROM A FEED (migration 181): coming in, the mark
+            // a rental's return wears. NOT `feed`, the product feed sent out.
+            'feed-in'         => 'arrow-right-to-bracket',
             'address'         => 'link',
             // The archetype question. Same mark as the Content types nav row,
             // because that is exactly what the section is choosing the kind of.
@@ -78,6 +81,9 @@ final class Sections
             // A form's confirmation to whoever sent it (`Forms\Notify::confirm()`).
             'confirmation'    => 'paper-plane',
             'after-submit'    => 'paper-plane',
+            // A form that is a quiz (`Forms\Quiz`): its kind and results, and a
+            // submission's score and result.
+            'quiz'            => 'star',
             'answers'         => 'list-check',
             'received'        => 'clock',
             // What became of each email a submission sent (migration 121).
@@ -89,6 +95,19 @@ final class Sections
             'spam'            => 'shield-halved',
             // How a form is drawn on a page: its ids, classes and messages.
             'on-the-page'     => 'window-maximize',
+
+            // ── Support tickets (`Tickets\`) ────────────────────────────────
+            // A form that opens them, and Tickets → Settings' alerts: the
+            // desk bell the sidebar's Tickets wears.
+            'support-tickets' => 'headphones',
+            // A ticket's conversation, and the box a reply is written in.
+            'conversation'    => 'comment',
+            'reply'           => 'reply',
+            // The page customers read a ticket on (`Tickets\Portal`).
+            'ticket-pages'    => 'window-maximize',
+            // The mailbox the reader files customers' replies from (`Tickets\Mailbox`).
+            'mailbox'         => 'envelope',
+            'topics'          => 'tags',
 
             // ── Field groups ────────────────────────────────────────────────
             'fields'          => 'list',
@@ -134,6 +153,7 @@ final class Sections
             'emails-courses'   => 'layer-group',
             'emails-bookings'  => 'calendar-plus',
             'emails-rentals'   => 'arrow-right-arrow-left',
+            'emails-tickets'   => 'headphones',
             'email-wording'    => 'pen',
             'email-words'      => 'tags',
             'email-preview'    => 'window-restore',
@@ -229,7 +249,7 @@ final class Sections
             // The page the mailed link opens — the lock, open.
             'unlock-name'         => 'unlock',
             // Someone looking for usernames: the same microscope a probe wears
-            // in the Activity log. Not `binoculars` (Security → Overview's nav
+            // in the activity log. Not `binoculars` (Security → Overview's nav
             // mark) nor `magnifying-glass` (SEO's).
             'enumeration'         => 'microscope',
             // Notifications: each channel its own mark, and the
@@ -242,6 +262,8 @@ final class Sections
             // running out; a suspended account is paused, not deleted.
             'inactive'            => 'hourglass',
             'suspended'           => 'pause',
+            // Who reads and changes the forms: a form's own mark.
+            'forms-access'        => 'list-check',
             // Signing in without a password: six digits, and a link.
             'signin-code'         => 'hashtag',
             'signin-link'         => 'link',
@@ -255,16 +277,10 @@ final class Sections
             // Settings → Branding (`Ui\Branding`): the logo, and the sign-in page.
             'branding-logo'       => 'image',
             'branding-signin'     => 'arrow-right-to-bracket',
-            // Settings → Words (`Site\Words`): one mark for each group of words.
-            'words-lists'         => 'list-ul',
-            'words-search'        => 'magnifying-glass',
-            'words-not-found'     => 'lock',
-            'words-menus'         => 'bars',
-            'words-announcements' => 'bell',
-            'words-hours'         => 'clock',
-            'words-dates'         => 'calendar',
-            'words-names'         => 'tags',
             'hsts'                => 'lock',
+            // The CMS's own files against what shipped: the mark a finding wears
+            // in the log.
+            'file-check'          => 'file',
 
             // ── Tools ───────────────────────────────────────────────────────
             // TWO DIFFERENT SILHOUETTES, not a mirrored pair. These were
@@ -359,6 +375,8 @@ final class Sections
             'booking-online'   => 'hourglass',
             'booking-terms'    => 'quote-right',
             'booking-waiver'   => 'file-pdf',
+            // A booking's signed copies, on its screen.
+            'booking-documents' => 'file-pdf',
             // THE EMAILS BOOKINGS SEND ON THEIR OWN, marked as every section about an email is.
             'booking-emails'   => 'envelope',
             // ── A rental (Rentals → Rentals, `Rentals\*`) ─────────────────────
@@ -368,6 +386,8 @@ final class Sections
             // condition photos and the history, as a history always is.
             'rental-renter'       => 'user',
             'rental-items'        => 'box-open',
+            // Change days or unit: its days, as the calendar has them.
+            'rental-move'         => 'calendar',
             'rental-request'      => 'bell',
             'rental-checkout'     => 'arrow-right-from-bracket',
             'rental-checkin'      => 'arrow-right-to-bracket',

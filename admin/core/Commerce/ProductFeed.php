@@ -116,7 +116,7 @@ final class ProductFeed
         $link  = Url::entry($product, $publicSlug);
         $image = (int) ($post['featured_image_id'] ?? 0) > 0 ? Media::getUrl((int) $post['featured_image_id']) : '';
         $more  = array_values(array_filter(array_map(static fn (int $m): string => Media::getUrl($m), $product['gallery'] ?? [])));
-        $text  = trim(preg_replace('/\s+/', ' ', strip_tags((string) ($post['excerpt'] ?? '') !== '' ? (string) $post['excerpt'] : (string) ($post['content'] ?? ''))) ?? '');
+        $text  = \Cms\Models\Post::summary($post ?? [], 5000)['text'];
         $days  = self::saleDays((string) ($meta[Product::SALE_FROM] ?? ''), (string) ($meta[Product::SALE_TO] ?? ''));
         $base  = [
             'title'              => (string) $product['title'],

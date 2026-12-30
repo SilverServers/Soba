@@ -9,7 +9,8 @@ use RuntimeException;
 /**
  * A SECRET THE DATABASE KEEPS BUT CANNOT READ — AES-256-GCM, keyed from
  * `app_secret` in config.php, for what must be stored but must not be of use
- * to whoever copies the database: an authenticator app's secret, today.
+ * to whoever copies the database: an authenticator app's secret, and the
+ * passwords of the mail server and the support tickets' mailbox.
  *
  * A password is stored as a hash because it only ever has to be CHECKED. An
  * app's secret has to be USED — the server works out the same six digits the
@@ -23,7 +24,8 @@ use RuntimeException;
  * (`ready()` says whether it can).
  * Changing `app_secret` afterwards unseals nothing: every authenticator app is
  * set up again, and until then its owner signs in with a backup code, an email
- * code, or `php admin/bin/security.php two-step off <user>`.
+ * code, or `php admin/bin/security.php two-step off <user>`; and a password
+ * kept this way is typed again on its screen, which says so.
  *
  * Stored as `v2:` + base64(nonce ‖ tag ‖ ciphertext); the version leaves room
  * to change the scheme without guessing what a stored value is.
@@ -84,14 +86,28 @@ final class Sealed
         return self::PREFIX . base64_encode($nonce . $tag . $cipher);
     }
 
-    /** open(), under a given secret. */
-    public static function openWith(string $secret, string $sealed): ?string
+    /** Is it a value `seal()` made, under whichever secret? */
+    public static function isSealed(string $value): bool
+    {
+        return self::bytes($value) !== null;
+    }
+
+    /** What a sealed value holds, nonce ‖ tag ‖ ciphertext; null when it is not one. */
+    private static function bytes(string $sealed): ?string
     {
         if (!str_starts_with($sealed, self::PREFIX)) {
             return null;
         }
         $raw = base64_decode(substr($sealed, strlen(self::PREFIX)), true);
-        if ($raw === false || strlen($raw) < 28) {
+
+        return $raw === false || strlen($raw) < 28 ? null : $raw;
+    }
+
+    /** open(), under a given secret. */
+    public static function openWith(string $secret, string $sealed): ?string
+    {
+        $raw = self::bytes($sealed);
+        if ($raw === null) {
             return null;
         }
 

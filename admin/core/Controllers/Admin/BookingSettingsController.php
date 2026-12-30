@@ -11,6 +11,8 @@ use Cms\Bookings\Reminders;
 use Cms\Bookings\Terms;
 use Cms\Helpers\Url;
 use Cms\Models\Option;
+use Cms\Rentals\Item;
+use Cms\Rentals\Settings as RentalSettings;
 
 /**
  * SETTINGS → BOOKINGS — the rules every booking is held to (`Bookings\
@@ -35,7 +37,8 @@ class BookingSettingsController
         Auth::requireRole(self::ROLE);
         $rules  = Availability::rules();
         $form   = ['mode' => $rules['mode'], 'gap' => (string) $rules['gap'], 'pool' => (string) $rules['pool'], 'closes' => (string) $rules['closes'],
-                   'hold' => (string) $rules['hold'], 'terms' => Terms::terms()['wording'], 'waiver' => (int) (Terms::waiver()['id'] ?? 0)] + $this->emails();
+                   'hold' => (string) $rules['hold'], 'terms' => Terms::terms()['wording'], 'waiver' => (int) (Terms::waiver()['id'] ?? 0),
+                   'documents' => in_array('documents', RentalSettings::managerMay(), true)] + $this->emails();
         $saved  = !empty($_SESSION[self::SAVED]);
         unset($_SESSION[self::SAVED]);
         $this->render($form, [], $saved);
@@ -52,6 +55,7 @@ class BookingSettingsController
             'hold'   => trim((string) ($_POST['hold'] ?? '')),
             'terms'  => (string) ($_POST['terms'] ?? ''),
             'waiver' => (int) ($_POST['waiver'] ?? 0),
+            'documents' => !empty($_POST['documents']),
         ];
         // THE EMAILS AS SENT, each one left out kept as it is.
         foreach ($this->emails() as $key => $now) {
@@ -111,6 +115,11 @@ class BookingSettingsController
         ]);
         Terms::setTerms($form['terms']);
         Terms::setWaiver($form['waiver']);
+        // WHO CHANGES THE DOCUMENTS, asked here on a site that rents nothing:
+        // with rentals it is one of their steps (Settings → Rentals).
+        if (Item::types() === []) {
+            RentalSettings::letDocuments($form['documents']);
+        }
         $_SESSION[self::SAVED] = true;
         header('Location: ' . Url::admin('settings/bookings'), true, 303);
         exit;

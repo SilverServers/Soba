@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 /**
  * THE SITE'S DUE WORK, FROM A REAL CRON: the shop's unpaid orders, the
- * bookings not paid for in time, the backups (Tools → Backups), and the
+ * bookings not paid for in time, the backups (Tools → Backups), the
  * site's own scheduled tasks
- * (`admin/config/tasks.php`, `Site\Tasks`).
+ * (`admin/config/tasks.php`, `Site\Tasks`), and the posts each type that
+ * names a feed brings in from it (`Content\FeedImport`).
  *
  *   php admin/bin/run-due.php
  *   php admin/bin/run-due.php --task=<key>   that task alone, now, whatever its time
@@ -93,9 +94,22 @@ $forgot = \Cms\Commerce\Webhooks::prune();
 echo 'Sent ' . $retried . ' webhook' . ($retried === 1 ? '' : 's') . ' again, and cleared ' . $forgot . ' delivery record' . ($forgot === 1 ? '' : 's')
     . ' older than ' . \Cms\Commerce\Webhooks::KEEP_DAYS . " days.\n";
 
+// SUPPORT TICKETS (`Tickets\Mailbox`): the customers' email replies, filed
+// under their tickets, when Tickets → Settings names a mailbox.
+if (\Cms\Tickets\Settings::mailboxReady()) {
+    $read = \Cms\Tickets\Mailbox::run();
+    echo 'Ticket mailbox: ' . $read['summary'] . "\n";
+}
+\Cms\Tickets\Files::sweep();
+
 // THE EMAIL LOG, kept its days (`Mail\Sent`).
 $pruned = \Cms\Mail\Sent::prune();
 echo 'Cleared ' . $pruned . ' email log row' . ($pruned === 1 ? '' : 's') . ' older than ' . \Cms\Mail\Sent::KEEP_DAYS . " days.\n";
+
+// THE SMTP SERVER'S PASSWORD, encrypted where it is still kept as typed, or
+// taken out where config.php names the server (`Mail\Smtp`).
+$settled = \Cms\Mail\Mailer::settle();
+echo $settled !== '' ? $settled . "\n" : '';
 
 // BACKUPS ON THEIR TIMETABLE (Tools → Backups): one due is made whole here,
 // and one a visit left half made is finished.
@@ -121,6 +135,24 @@ if (\Cms\Site\Tasks::all() === []) {
     }
     foreach ($runs ?? [] as $run) {
         echo 'Ran ' . $run['task'] . ': ' . \Cms\Site\Tasks::sentence($run) . "\n";
+    }
+}
+
+// POSTS BROUGHT IN FROM A FEED, each type's that is due (`Content\FeedImport`),
+// its types registered first, as a page request's are.
+\Cms\ContentType\Registries::load();
+if (\Cms\Content\FeedImport::types() === []) {
+    echo "No type brings in posts from a feed.\n";
+} else {
+    $reads = \Cms\Content\FeedImport::readDue();
+    if ($reads === []) {
+        echo "No feed was due.\n";
+    }
+    foreach ($reads as $key => $read) {
+        $label = (string) (\Cms\ContentType\Registry::get((string) $key)['label'] ?? $key);
+        $came  = count((array) $read['came']);
+        echo $read['error'] !== '' ? $label . "'s feed failed: " . $read['error'] . "\n"
+            : $label . "'s feed: " . ($came === 0 ? 'nothing new' : $came . ' new post' . ($came === 1 ? '' : 's')) . ".\n";
     }
 }
 

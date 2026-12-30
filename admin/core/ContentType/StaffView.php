@@ -8,11 +8,12 @@ use Cms\Auth\Auth;
 use Cms\Helpers\Words;
 
 /**
- * WHAT STAFF SEE ON A TYPE'S SCREENS, by role: the panels of an entry's
+ * WHAT USERS SEE ON A TYPE'S SCREENS, by role: the panels of an entry's
  * editor, the parts of its list and how the list is grouped, and who may add
- * a term to a taxonomy. Staff whose work never touches the author's name, a
- * search engine's title or a bulk action are not shown them, and an editor
- * cannot add a fifth location only an administrator should.
+ * a term to a taxonomy, or delete one. Users whose work never touches the
+ * author's name, a search engine's title or a bulk action are not shown them,
+ * and an editor cannot add a fifth location only an administrator should, nor
+ * delete one of the four.
  *
  * DECLARED per type, in code or on its Content Types screen (migration 140):
  *
@@ -30,8 +31,9 @@ use Cms\Helpers\Words;
  * shows it to the wrong people.
  *
  * A panel not shown leaves its stored values as they are on save; a list's
- * bulk action is refused to a role its list does not offer it to; and a term
- * is refused alike by the entry editor's row, the API and the terms screen.
+ * bulk action is refused to a role its list does not offer it to; a term is
+ * refused alike by the entry editor's row, the API and the terms screen; and
+ * deleting or merging terms takes the role that could put one back.
  */
 final class StaffView
 {
@@ -255,6 +257,31 @@ final class StaffView
             . (is_scalar($named) ? (string) $named : gettype($named)) . '"); they are added as they were');
 
         return $default;
+    }
+
+    /**
+     * May the signed-in account delete the taxonomy's terms, or merge them? A
+     * term has no trash: deleted, its own fields go with it and every entry
+     * under it is filed nowhere, so it is for whoever could add it again.
+     */
+    public static function removesTerms(string $taxKey): bool
+    {
+        return Auth::hasRole(self::removeTermsRole($taxKey));
+    }
+
+    /**
+     * The least role that may: the one that adds them, an editor at the least,
+     * as the terms screen is; an administrator where no one adds them, since a
+     * term filed by mistake still has to go.
+     */
+    public static function removeTermsRole(string $taxKey): string
+    {
+        $role = self::addTermsRole($taxKey);
+        if ($role === false) {
+            return 'admin';
+        }
+
+        return Auth::ROLE_LEVELS[$role] > Auth::ROLE_LEVELS['editor'] ? $role : 'editor';
     }
 
     /**

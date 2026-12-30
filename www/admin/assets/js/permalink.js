@@ -139,11 +139,19 @@
        keeps the address it had).
        `hidden.form` rather than a search upward: it is the form that posts the
        slug, wherever the row sits. Capture phase, so it runs before any other
-       submit handler reads the value. */
+       submit handler reads the value.
+       AND ONE STILL ON ITS WAY FROM THE TITLE: saved within the moment the row
+       waits below, the address was the title's as it stood a word before. */
     var form = hidden ? hidden.form : null;
+    var timer = null;
+    function follow() {
+        timer = null;
+        if (!manual) { apply(slugify(title.value)); }
+    }
     if (form) {
         form.addEventListener('submit', function () {
             if (editor && !editor.hidden) { commit(); }
+            if (timer) { clearTimeout(timer); follow(); }
         }, true);
     }
 
@@ -151,11 +159,10 @@
         /* DEBOUNCED, because this repaints a URL under the field being typed in
            and doing it per keystroke is visual noise. 300ms reads as "keeping
            up" rather than "flickering". */
-        var timer = null;
         title.addEventListener('input', function () {
             if (manual) { return; }
             clearTimeout(timer);
-            timer = setTimeout(function () { apply(slugify(title.value)); }, 300);
+            timer = setTimeout(follow, 300);
         });
     }
 }());

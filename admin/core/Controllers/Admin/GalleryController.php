@@ -17,7 +17,7 @@ class GalleryController
 
     public function index(array $vars = []): void
     {
-        Auth::requireRole('admin');
+        Auth::requireCan('galleries');
 
         $galleries   = Gallery::all();
         $placesList  = Places::declared() ? Places::all('gallery') : null;   // where each gallery is shown (change 28)
@@ -33,7 +33,7 @@ class GalleryController
 
     public function showCreate(array $vars = []): void
     {
-        Auth::requireRole('admin');
+        Auth::requireCan('galleries');
 
         $gallery  = null;
         $items    = [];
@@ -48,7 +48,7 @@ class GalleryController
 
     public function handleCreate(array $vars = []): void
     {
-        Auth::requireRole('admin');
+        Auth::requireCan('galleries');
 
         $title       = trim($_POST['title'] ?? '');
         $description = trim($_POST['description'] ?? '');
@@ -97,7 +97,7 @@ class GalleryController
 
     public function showEdit(array $vars = []): void
     {
-        Auth::requireRole('admin');
+        Auth::requireCan('galleries');
 
         $gallery = Gallery::find((int) ($vars['id'] ?? 0));
         if (!$gallery) {
@@ -120,7 +120,7 @@ class GalleryController
 
     public function handleUpdate(array $vars = []): void
     {
-        Auth::requireRole('admin');
+        Auth::requireCan('galleries');
 
         $galleryId = (int) ($vars['id'] ?? 0);
         $gallery   = Gallery::find($galleryId);
@@ -179,7 +179,7 @@ class GalleryController
 
     public function handleDelete(array $vars = []): void
     {
-        Auth::requireRole('admin');
+        Auth::requireCan('galleries');
 
         $galleryId = (int) ($vars['id'] ?? 0);
         $gallery   = Gallery::find($galleryId);

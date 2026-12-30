@@ -52,6 +52,16 @@ $val = static fn (string $key): string => (string) ($typed[$key] ?? $order[$key]
 $ships = !in_array((string) ($order['shipping_method'] ?? ''), ['', \Cms\Commerce\Shipping::PICKUP], true);
 // WHAT HAS GONE BACK, AND WHAT IS LEFT TO GIVE.
 $refundRows = Refund::rows($order);
+// WHAT OF THE REFUNDS THAT NAMED NO ITEM came off each line, by its id.
+$refundShared = [];
+if ($refundRows !== []) {
+    $shares = \Cms\Commerce\LineMoney::refundsOf((int) $order['id']);
+    foreach (Refund::forOrder((int) $order['id']) as $r) {
+        foreach ($r['items'] === [] ? $shares[(int) $r['id']] ?? [] : [] as $lineId => $money) {
+            $refundShared[$lineId] = ($refundShared[$lineId] ?? 0) + $money;
+        }
+    }
+}
 $refundLeft = Refund::left($order);
 $canRefund  = $refundLeft['amount'] > 0 && (string) $order['status'] !== 'refunded';
 $refundTyped = isset($typed['refund']);
@@ -169,6 +179,7 @@ ob_start();
                                     (string) ($item['variation_label'] ?? ''),
                                     (string) $item['sku'],
                                     (int) ($item['refunded_qty'] ?? 0) > 0 ? (int) $item['refunded_qty'] . ' refunded' : '',
+                                    ($refundShared[(int) $item['id']] ?? 0) > 0 ? Money::format($refundShared[(int) $item['id']], $currency) . ' of it refunded' : '',
                                 ])));
                                 ?>
                                 <?php if ($variantSub !== ''): ?>
@@ -236,7 +247,7 @@ ob_start();
                             <form method="post" action="<?= h(Url::admin('orders/' . $oid . '/refund')) ?>"
                                   data-refund-form data-quote="<?= h(Url::admin('orders/' . $oid . '/refund/quote')) ?>"
                                   data-confirm="Refund order <?= h(Order::number($order)) ?>?"
-                                  data-confirm-detail="<?= \Cms\Models\Option::get('commerce_mail_refunded', '1') === '1' ? 'The customer is emailed the amount and what it was for. ' : '' ?>The money itself goes back however you send it."
+                                  data-confirm-detail="<?= \Cms\Models\Option::get('commerce_mail_refunded', '1') === '1' ? 'The customer is emailed the amount and what it was for. ' : '' ?><?= (string) $order['payment_method'] === \Cms\Commerce\Stripe::ID && str_starts_with((string) $order['transaction_ref'], 'pi_') ? 'The money goes back to the card through Stripe.' : 'The money itself goes back however you send it.' ?>"
                                   data-confirm-verb="Refund">
                                 <?= Csrf::field() ?>
                                 <div class="order-refund__lines">
@@ -282,7 +293,7 @@ ob_start();
                                         <input class="input" type="text" id="refund-amount" name="refund_amount"
                                                inputmode="decimal" autocomplete="off"
                                                value="<?= h((string) ($typed['refund_amount'] ?? '')) ?>">
-                                        <p class="form-help">Blank refunds what the items, delivery and fees come to, with their tax; up to <?= h(Money::format($refundLeft['amount'], $currency)) ?>.</p>
+                                        <p class="form-help">Blank refunds what the items, delivery and fees come to, with their tax; up to <?= h(Money::format($refundLeft['amount'], $currency)) ?>. An amount with no item chosen is shared across them.</p>
                                     </div>
                                 </div>
 
@@ -292,7 +303,7 @@ ob_start();
                                            value="<?= h((string) ($typed['refund_reason'] ?? '')) ?>">
                                 </div>
 
-                                <?php if (!empty($order['stock_reduced'])): ?>
+                                <?php if (!empty($order['stock_reduced']) && Order::counted($items) > 0): ?>
                                     <label class="check-list__row" for="refund-restock">
                                         <input type="checkbox" id="refund-restock" name="restock" value="1"
                                                <?= ($typed['restock'] ?? '1') === '1' ? 'checked' : '' ?>>
@@ -474,7 +485,9 @@ ob_start();
                     <ol class="order-notes">
                         <?php foreach ($notes as $note): ?>
                             <li class="order-notes__item">
-                                <p class="order-notes__body"><?= nl2br(h((string) $note['body'])) ?></p>
+                                <?php // A STRIPE PAYMENT A CARD ORDER'S NOTE NAMES opens in Stripe's dashboard. ?>
+                                <p class="order-notes__body"><?= (string) $order['payment_method'] === \Cms\Commerce\Stripe::ID
+                                    ? \Cms\Commerce\Stripe::paymentsLinked(nl2br(h((string) $note['body']))) : nl2br(h((string) $note['body'])) ?></p>
                                 <p class="order-notes__meta u-text-muted u-text-sm">
                                     <?= h(Dates::stamp((string) $note['created_at'])) ?>
                                     <?php if ((string) $note['author'] !== ''): ?>
@@ -572,6 +585,19 @@ ob_start();
                             <span class="kv-list__key">Currency</span>
                             <span class="kv-list__val"><?= h($currency) ?></span>
                         </div>
+                        <?php // PAID ON THE CUSTOMER'S RETURN, AND STRIPE'S EVENT NEVER
+                              // CAME (`Commerce\StripeStatus::unheard()`): a webhook that
+                              // does not reach the site, which Settings → Shop says how to check. ?>
+                        <?php if ((string) $order['payment_method'] === \Cms\Commerce\Stripe::ID && \Cms\Commerce\StripeStatus::unheard($oid) !== []): ?>
+                            <div class="kv-list__row" data-order-stripe-unheard>
+                                <span class="kv-list__key">Stripe</span>
+                                <div class="kv-list__val">
+                                    No event arrived
+                                    <span class="alert-flag"><?= icon('triangle-exclamation', 'icon', '', 11) ?>Check this</span>
+                                    <span class="kv-list__val--muted">Marked paid when the customer came back, and no event from Stripe has arrived since: refunds made in Stripe and delayed payments do not reach this site. <a class="link" href="<?= h(Url::admin('settings/commerce')) ?>">Settings → Shop</a> says what to check.</span>
+                                </div>
+                            </div>
+                        <?php endif; ?>
                     </div>
 
                     <?php // THE BANK'S REFERENCE FOR THE MONEY, typed when it
@@ -601,7 +627,10 @@ ob_start();
                 <?php // ── SEND IT AGAIN ───────────────────────────────────────
                       // For the customer who lost the email: the confirmation,
                       // the email of the status the order is in, or the shop's
-                      // own copy. Each is built from the order as it is now. ?>
+                      // own copy. Each is built from the order as it is now. An
+                      // order of rentals or bookings alone has theirs instead,
+                      // and none while it waits to be paid online. ?>
+                <?php if ($resends !== []): ?>
                 <div class="form-card__section">
                     <?= panel_title('Emails', 'customer-mail') ?>
                     <form method="post" action="<?= h(Url::admin('orders/' . $oid . '/email')) ?>">
@@ -617,6 +646,7 @@ ob_start();
                         </div>
                     </form>
                 </div>
+                <?php endif; ?>
 
                 <?php // A PLAIN TEXT LINK AS THE PANEL'S LAST SECTION — the
                       // same pattern as "Delete content type". A destructive
@@ -637,7 +667,7 @@ ob_start();
             <form method="post" id="delete-order"
                   action="<?= h(Url::admin('orders/' . $oid . '/delete')) ?>"
                   data-confirm="Delete order <?= h(Order::number($order)) ?>?"
-                  data-confirm-detail="The customer's details, the items and the whole history go with it<?= !empty($order['stock_reduced']) ? ', and the items it holds go back in stock' : '' ?>. This cannot be undone."
+                  data-confirm-detail="The customer's details, the items and the whole history go with it<?= !empty($order['stock_reduced']) && Order::counted($items) > 0 ? ', and the items it holds go back in stock' : '' ?>. This cannot be undone."
                   data-confirm-verb="Delete order">
                 <?= Csrf::field() ?>
             </form>

@@ -52,7 +52,8 @@
    given a state.
 
    When the place an order is taxed and delivered for changes — the country,
-   the province, which address it goes to, or whether it is collected — the
+   the province, which address it goes to, or whether it is collected, and
+   whether a rental is delivered and where — the
    totals are drawn again by the server for it. Answers can arrive out of order, so only the latest is put in place. */
 (function () {
   'use strict';
@@ -100,7 +101,8 @@
 
   function query() {
     var keys = ['billing_country', 'billing_region', 'billing_region_text',
-                'shipping_country', 'shipping_region', 'shipping_region_text'];
+                'shipping_country', 'shipping_region', 'shipping_region_text',
+                'rental_delivery_country', 'rental_delivery_region', 'rental_delivery_region_text'];
     var parts = [];
     for (var i = 0; i < keys.length; i++) {
       var el = form.querySelector('[name="' + keys[i] + '"]');
@@ -110,6 +112,8 @@
     if (ship && ship.checked) { parts.push('ship_elsewhere=1'); }
     var how = form.querySelector('[name="delivery_method"]:checked');
     if (how) { parts.push('delivery_method=' + encodeURIComponent(how.value)); }
+    var rental = form.querySelector('[name="rental_delivery"]:checked');
+    if (rental) { parts.push('rental_delivery=' + encodeURIComponent(rental.value)); }
     return parts.join('&');
   }
 
@@ -133,10 +137,10 @@
 
   form.addEventListener('change', function (e) {
     var name = e.target.name || '';
-    if (/^(billing|shipping)_country$/.test(name)) {
+    if (/^(billing|shipping|rental_delivery)_country$/.test(name)) {
       for (var i = 0; i < fields.length; i++) { syncRegion(fields[i]); }
     }
-    if (/^(billing|shipping)_(country|region)$/.test(name) || name === 'ship_elsewhere' || name === 'delivery_method') {
+    if (/^(billing|shipping|rental_delivery)_(country|region)$/.test(name) || name === 'ship_elsewhere' || name === 'delivery_method' || name === 'rental_delivery') {
       refresh();
     }
   });

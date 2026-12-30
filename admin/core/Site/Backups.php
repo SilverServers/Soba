@@ -216,6 +216,9 @@ final class Backups
             return $running;
         }
         self::prepare();
+        // A mail server's password still kept as it was typed is encrypted
+        // first, so that no backup holds one that can be read (`Mail\Smtp`).
+        \Cms\Mail\Mailer::settle();
         $id    = gmdate('Ymd-His') . '-' . bin2hex(random_bytes(3));
         $files = [];
         $root  = PUBLIC_PATH . '/uploads';
@@ -265,8 +268,8 @@ final class Backups
                         throw new RuntimeException('Could not write ' . $part . '.');
                     }
                     // 0640 before its first byte, whatever the server's umask;
-                    // the rename that finishes it keeps the mode.
-                    @chmod($part, 0640);
+                    // the rename that finishes it keeps the mode and the group.
+                    self::guard($part);
                     self::add($tar, 'database.sql.gz', $dump);
                     fclose($tar);
                     @unlink($dump);
@@ -476,8 +479,10 @@ final class Backups
         @rmdir($aside);
         self::emptyDir($work);
         @rmdir($work);
-        foreach (['.htaccess' => 'an uploaded file from running', 'private/.htaccess' => 'a private file from being served'] as $own => $stops) {
-            if (!is_file($uploads . '/' . $own)) {
+        foreach (['.htaccess' => 'an uploaded file from running', 'private/.htaccess' => 'a private file from being served',
+                  'tickets/.htaccess' => 'a ticket\'s attachment from opening in the browser'] as $own => $stops) {
+            // A site that never took a ticket has no tickets/ folder to protect.
+            if (!is_file($uploads . '/' . $own) && ($own !== 'tickets/.htaccess' || is_dir($uploads . '/tickets'))) {
                 $say('Note: uploads/' . $own . ' is missing, as it was before the restore. It stops ' . $stops
                     . '; put it back from this version\'s install package.');
             }
@@ -636,7 +641,7 @@ final class Backups
         // is narrowed as the next one starts.
         foreach (scandir($dir) ?: [] as $name) {
             if (preg_match('/^\d{8}-\d{6}-[0-9a-f]{6}\.(tar|json)$/', $name) === 1) {
-                @chmod($dir . '/' . $name, 0640);
+                self::guard($dir . '/' . $name);
             }
         }
     }
@@ -657,12 +662,30 @@ final class Backups
         return is_array($job) ? $job : null;
     }
 
+    /**
+     * 0640, and the group of the folder it is in, not its maker's. The web
+     * server reaches the backups folder through its owner or its group, or it
+     * could not make a backup on a visit; one the command line makes, on a host
+     * whose web server runs as another user, takes that group too, so the
+     * Backups screen can list and download it, and no other account on the
+     * server can read the database in it. A group the maker is not in is left
+     * as it was.
+     */
+    private static function guard(string $file): void
+    {
+        @chmod($file, 0640);
+        $group = @filegroup(dirname($file));
+        if ($group !== false && @filegroup($file) !== $group) {
+            @chgrp($file, $group);
+        }
+    }
+
     /** A job's record or its list of files: whole or not at all, and 0640, as the backup is. */
     private static function write(string $file, string $bytes): void
     {
         $written = @file_put_contents($file . '.tmp', $bytes) !== false;
         if ($written) {
-            @chmod($file . '.tmp', 0640);
+            self::guard($file . '.tmp');
         }
         if (!$written || !@rename($file . '.tmp', $file)) {
             throw new RuntimeException('Could not write ' . $file . '.');

@@ -149,6 +149,7 @@ final class BackupsController
         $copyTo      = \Cms\Site\BackupCopy::label();
         $copyProblem = \Cms\Site\BackupCopy::problem();
         $copyKeep    = \Cms\Site\BackupCopy::keep();
+        $copyOthers  = \Cms\Site\BackupCopy::byOthers();
 
         $pageTitle   = 'Backups';
         $currentPage = 'backups';

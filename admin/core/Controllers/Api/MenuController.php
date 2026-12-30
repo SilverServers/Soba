@@ -86,6 +86,10 @@ class MenuController
         $pages = Page::all();
         $data  = [];
         foreach ($pages as $p) {
+            // An Unlisted page is listed nowhere, so not here (`Post::UNLISTED`).
+            if ((string) $p['status'] === \Cms\Models\Post::UNLISTED) {
+                continue;
+            }
             $data[] = [
                 'id'    => (int) $p['id'],
                 'title' => $p['title'],

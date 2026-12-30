@@ -39,11 +39,12 @@ final class Paging
 
     /**
      * The names a list's number cannot take: the questions the paged lists
-     * already ask (a sort, a share link, a form's thank-you) and search's.
+     * already ask (a sort, a share link, a form's thank-you and a quiz's
+     * result) and search's.
      * A shop's filters ask by their taxonomy's key, so no taxonomy's key is
      * taken either.
      */
-    private const TAKEN = ['sort', 'share', 'sent', 'form', 'q', 'index'];
+    private const TAKEN = ['sort', 'share', 'sent', 'form', 'quiz', 'q', 'index'];
 
     /** The name for this request; null until asked. */
     private static ?string $parameter = null;

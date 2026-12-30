@@ -7,6 +7,7 @@ namespace Cms\Ui;
 use Cms\Auth\Auth;
 use Cms\ContentType\Registry;
 use Cms\ContentType\TaxonomyRegistry;
+use Cms\Forms\Access as FormAccess;
 use Cms\Helpers\Modules;
 use Cms\Helpers\Url;
 
@@ -24,11 +25,13 @@ use Cms\Helpers\Url;
  *                                              its nav_items
  *     Files & media   Library · Galleries
  *     Forms           All forms · Submissions · Spam
+ *     Tickets         All tickets · New ticket · Settings
  *     Structure       Content types · Field groups · Taxonomies
  *     Appearance      Menus
  *     Tools           Import and export · Redirects · System health
  *     Settings        General · SEO · Permalinks · Email · Users
- *     Security        Overview · Login protection · Activity log
+ *     Security        Overview · Signing in · Protection · People and access ·
+ *                     Activity and alerts
  *
  * Splitting navigation into TOP-BAR PILLARS with a per-pillar sidebar breaks
  * the shape: a Content Type becomes a single row with nowhere to hang
@@ -82,7 +85,9 @@ final class AdminMenu
      * index and a taxonomy's own screens and never its terms, which are a
      * type's; Bookings the same way ('items'), on the list, New booking and a
      * booking's screen, never Calendar or Schedule beneath it, and Rentals on
-     * its list, New rental and a rental's screen, never Calendar or Day sheet.
+     * its list, New rental and a rental's screen, never Calendar or Day sheet;
+     * or on its address and each numbered record beneath it ('numbered'), as
+     * All tickets lights on a ticket and never on New ticket or Settings.
      * Who may open each is `admits()`.
      *
      * @var array<string, array{0: string, 1: string, 2: string}>
@@ -95,6 +100,10 @@ final class AdminMenu
         'forms'                     => ['All forms', 'forms', 'exact'],
         'forms/submissions'         => ['Submissions', 'submissions', 'under'],
         'forms/spam'                => ['Spam', 'spam', 'under'],
+        // SUPPORT TICKETS, their own pool beside the forms' inbox (`Tickets\Tickets`).
+        'tickets'                   => ['All tickets', 'tickets', 'numbered'],
+        'tickets/new'               => ['New ticket', 'add-new', 'exact'],
+        'tickets/settings'          => ['Settings', 'tickets-settings', 'exact'],
         'orders'                    => ['Orders', 'orders', 'under'],
         'customers'                 => ['Customers', 'customers', 'under'],
         'members'                   => ['All members', 'members', 'under'],
@@ -123,13 +132,16 @@ final class AdminMenu
         'tools/backups'             => ['Backups', 'backups', 'exact'],
         'tools/system-health'       => ['System health', 'system-health', 'exact'],
         'tools/email-log'           => ['Email log', 'email-log', 'exact'],
+        // THE ADD-ONS THIS SITE HAS, to activate, deactivate and delete (`Addons\Addons`).
+        'tools/addons'              => ['Add-ons', 'addons', 'exact'],
         'settings/general'          => ['General', 'settings', 'exact'],
         'settings/branding'         => ['Branding', 'branding', 'exact'],
         'settings/admin-themes'     => ['Admin themes', 'admin-themes', 'under'],
         'settings/business'         => ['Business details', 'business', 'exact'],
         'settings/seo'              => ['SEO', 'seo', 'exact'],
         'settings/permalinks'       => ['Permalinks', 'permalinks', 'exact'],
-        'settings/words'            => ['Words', 'words', 'exact'],
+        'settings/words'            => ['Site text', 'words', 'exact'],
+        'settings/fonts'            => ['Fonts', 'fonts', 'exact'],
         'settings/email'            => ['Email', 'email', 'under'],
         'settings/commerce'         => ['Shop', 'commerce', 'exact'],
         'settings/bookings'         => ['Bookings', 'bookings-settings', 'exact'],
@@ -137,15 +149,26 @@ final class AdminMenu
         'settings/api'              => ['API', 'api', 'exact'],
         'users'                     => ['Users', 'users', 'under'],
         'security'                  => ['Overview', 'security-overview', 'exact'],
-        'security/login-protection' => ['Login protection', 'login-protection', 'exact'],
-        'security/two-step'         => ['Two-step sign-in', 'two-step', 'exact'],
-        'security/passwordless'     => ['Passwordless', 'passwordless', 'exact'],
-        'security/temporary-access' => ['Temporary access', 'temporary-access', 'exact'],
-        'security/activity'         => ['Activity log', 'activity-log', 'exact'],
-        'security/blocking'         => ['Blocking', 'blocking', 'exact'],
-        'security/https'            => ['HTTPS', 'https', 'exact'],
-        'security/files'            => ['Files', 'file-check', 'exact'],
+        // SECURITY'S SCREENS, by what a person is there to do, each lit on its
+        // sections' own addresses too (`SecurityScreens`).
+        'security/signing-in'       => ['Signing in', 'signing-in', 'under'],
+        'security/protection'       => ['Protection', 'protection', 'under'],
+        'security/access'           => ['People and access', 'people-access', 'under'],
+        'security/activity'         => ['Activity and alerts', 'activity-log', 'under'],
     ];
+
+    /**
+     * The screen that has what an earlier one had: a row a site's file or a
+     * saved arrangement names by the address it had then (`Site\Column`,
+     * `ColumnArrangement`). Any other key is its own answer.
+     */
+    public static function screenNow(string $key): string
+    {
+        $was     = str_starts_with($key, 'security/') ? substr($key, strlen('security/')) : '';
+        $section = isset(SecurityScreens::MOVED[$was]) ? SecurityScreens::movedTo($was, '') : null;
+
+        return $section !== null ? 'security/' . SecurityScreens::screenOf($section) : $key;
+    }
 
     /**
      * The current request's admin path, normalised — no query, no base path, no
@@ -317,12 +340,21 @@ final class AdminMenu
             // `PageController` is `requireRole('editor')` on every action.
             'pages'                                    => $has('editor') && Modules::enabled('pages'),
             'media'                                    => true,
-            // `GalleryController` and `PicturePlaceController` are the
-            // administrators'; Picture places only once the site lists one.
-            'galleries'                                => $has('admin'),
+            // `GalleryController` is the administrators' and any role's
+            // config.php grants it; `PicturePlaceController` the
+            // administrators' alone, and only once the site lists a place.
+            'galleries'                                => Auth::roleCan($role, 'galleries'),
             'picture-places'                           => $has('admin') && \Cms\Helpers\Places::all('picture') !== [],
             // A switched-off module shows nowhere (`Helpers\Modules`).
-            'forms', 'forms/submissions', 'forms/spam' => Modules::enabled('forms'),
+            // Forms for whoever reads what they bring in, and a form's own
+            // editor for whoever changes them (`Forms\Access`).
+            'forms', 'forms/submissions', 'forms/spam' => Modules::enabled('forms') && FormAccess::roleReads($role),
+            'forms/edit'                               => Modules::enabled('forms') && FormAccess::roleChanges($role),
+            // SUPPORT TICKETS, once a form opens them or the site keeps any,
+            // for editors and administrators (`TicketController`), and their
+            // settings for administrators.
+            'tickets', 'tickets/new'                   => Modules::enabled('forms') && \Cms\Tickets\Tickets::inUse() && $has('editor'),
+            'tickets/settings'                         => Modules::enabled('forms') && \Cms\Tickets\Tickets::inUse() && $has('admin'),
             // ── THE SHOP, ONLY WHEN THERE IS ONE, AND ONLY FOR WHOEVER RUNS
             // IT (`commerceSection()`).
             'orders', 'customers', 'reports', 'coupons', 'stock'
@@ -334,10 +366,13 @@ final class AdminMenu
             // (`Controllers\Admin\BookingScheduleController::ROLE`).
             'bookings/calendar', 'bookings', 'bookings/schedule'
                                                        => \Cms\Bookings\Offering::types() !== [] && $has('shop_manager'),
-            // RENTALS AND THE DOCUMENTS THEY ARE SIGNED WITH, once a type is
-            // Rentable, for whoever runs the shop (`Controllers\Admin\RentalController::ROLE`).
-            'rentals', 'rentals/calendar', 'rentals/sheet', 'rentals/documents'
+            // RENTALS, once a type is Rentable, for whoever runs the shop
+            // (`Controllers\Admin\RentalController::ROLE`).
+            'rentals', 'rentals/calendar', 'rentals/sheet'
                                                        => \Cms\Rentals\Item::types() !== [] && $has('shop_manager'),
+            // THE DOCUMENTS RENTALS AND BOOKINGS ARE SIGNED WITH, once either is there.
+            'rentals/documents'                        => (\Cms\Rentals\Item::types() !== [] || \Cms\Bookings\Offering::types() !== [])
+                                                          && $has('shop_manager'),
             // A SCREEN GRANTED BELOW ADMINISTRATOR (`Auth::can()`).
             'appearance/menus'                         => Modules::enabled('menus') && Auth::roleCan($role, 'menus'),
             'appearance/admin-menu'                    => Auth::roleCan($role, 'admin_menu'),
@@ -396,6 +431,9 @@ final class AdminMenu
      */
     public static function admitsPath(string $path): bool
     {
+        if (preg_match('~^/admin/forms/(?:new|create|\d+/edit)$~', $path) === 1) {
+            return self::admits('forms/edit');
+        }
         $doors = [];
         foreach (array_keys(self::SCREENS) as $key) {
             $doors['/admin/' . $key] = ['screen' => $key];
@@ -436,6 +474,7 @@ final class AdminMenu
         $on = match ($match) {
             'exact'      => $here === $path,
             'taxonomies', 'items' => $here === $path || preg_match('~^' . preg_quote($path, '~') . '/(new|\d+)~', $here) === 1,
+            'numbered'   => $here === $path || preg_match('~^' . preg_quote($path, '~') . '/\d+(/|$)~', $here) === 1,
             default      => self::under($here, $path),
         };
 
@@ -579,9 +618,12 @@ final class AdminMenu
         $isAdmin  = Auth::hasRole('admin');
         $sections = [self::mediaSection($here)];
 
-        // A switched-off module shows nowhere (`Helpers\Modules`).
-        if (Modules::enabled('forms')) {
+        if (self::admits('forms')) {
             $sections[] = self::formsSection($here);
+        }
+        // ── SUPPORT TICKETS, ONCE A FORM OPENS THEM (`admits()`).
+        if (self::admits('tickets')) {
+            $sections[] = self::ticketsSection($here);
         }
 
         // ── SHOP, ONLY WHEN THERE IS ONE ────────────────────────────────────
@@ -887,7 +929,7 @@ final class AdminMenu
     private static function mediaSection(string $here): array
     {
         // PICTURE PLACES only when the site lists any (`Helpers\Places`, kind
-        // 'picture'), and with Galleries the administrators' (`admits()`).
+        // 'picture'); who has it and Galleries is `admits()`'s to say.
         return Sidebar::group('media', 'Files and media', 'group-media', Url::admin('media'), [
             self::screen('media', $here),
             self::screen('galleries', $here),
@@ -904,6 +946,15 @@ final class AdminMenu
             // row, beside the rest.
             self::row('forms/spam', $here),
         ], self::under($here, '/admin/forms'));
+    }
+
+    private static function ticketsSection(string $here): array
+    {
+        return Sidebar::group('tickets', 'Tickets', 'group-tickets', Url::admin('tickets'), [
+            self::row('tickets', $here),
+            self::row('tickets/new', $here),
+            self::screen('tickets/settings', $here),
+        ], self::under($here, '/admin/tickets'));
     }
 
     /** Does any content type carry the `product` archetype? */
@@ -952,11 +1003,16 @@ final class AdminMenu
 
     private static function bookingsSection(string $here): array
     {
-        return Sidebar::group('bookings', 'Bookings', 'group-bookings', Url::admin('bookings/calendar'), [
+        // ITS DOCUMENTS HERE on a site that books but rents nothing; beside
+        // rentals they are in the Rentals group (`rentalsSection()`).
+        $documents = \Cms\Rentals\Item::types() === [];
+
+        return Sidebar::group('bookings', 'Bookings', 'group-bookings', Url::admin('bookings/calendar'), array_values(array_filter([
             self::row('bookings/calendar', $here),
             self::row('bookings', $here),
             self::row('bookings/schedule', $here),
-        ], self::under($here, '/admin/bookings'));
+            $documents ? self::row('rentals/documents', $here) : null,
+        ])), self::under($here, '/admin/bookings') || ($documents && self::under($here, '/admin/rentals/documents')));
     }
 
     private static function rentalsSection(string $here): array
@@ -1000,6 +1056,7 @@ final class AdminMenu
             self::row('tools/backups', $here),
             self::row('tools/system-health', $here),
             self::row('tools/email-log', $here),
+            self::row('tools/addons', $here),
         ] : [];
         // A SCREEN GRANTED BELOW ADMINISTRATOR (`Auth::can()`) is its role's row too.
         if (!$isAdmin && Auth::can('redirects')) {
@@ -1054,6 +1111,7 @@ final class AdminMenu
             self::row('settings/seo', $here),
             self::row('settings/permalinks', $here),
             self::row('settings/words', $here),
+            self::row('settings/fonts', $here),
             self::row('settings/email', $here),
             // ── SHOP SETTINGS, ON THE SAME CONDITION AS THE SHOP ────────────
             // `array_filter()` inside `Sidebar::group()` drops the null, so a
@@ -1072,27 +1130,17 @@ final class AdminMenu
     }
 
     /**
-     * SECURITY — one row per screen, from the Overview to Files. Last in the
-     * column, below Settings. Each row arrives with its screen, never before
-     * it.
+     * SECURITY — the Overview, then a row for each thing a person is there to
+     * do (`SecurityScreens`). Last in the column, below Settings.
      */
     private static function securitySection(string $here): array
     {
         return Sidebar::group('security', 'Security', 'group-security', Url::admin('security'), [
             self::row('security', $here),
-            self::row('security/login-protection', $here),
-            self::row('security/two-step', $here),
-            // Signing in without a password: a code by email, or a link.
-            self::row('security/passwordless', $here),
-            // Temporary access — a link with a lifespan.
-            self::row('security/temporary-access', $here),
+            self::row('security/signing-in', $here),
+            self::row('security/protection', $here),
+            self::row('security/access', $here),
             self::row('security/activity', $here),
-            // CAPTCHA, addresses and user enumeration.
-            self::row('security/blocking', $here),
-            // HTTP Strict Transport Security, an owner's decision.
-            self::row('security/https', $here),
-            // File change detection (`Security\FileCheck`).
-            self::row('security/files', $here),
         ], self::under($here, '/admin/security'));
     }
 
@@ -1227,6 +1275,8 @@ final class AdminMenu
             [$screen('media'), $screen('galleries'), $screen('picture-places')]);
         $groups[] = $group('forms', 'Forms', 'group-forms', ['/admin/forms'],
             [$screen('forms'), $screen('forms/submissions'), $screen('forms/spam')]);
+        $groups[] = $group('tickets', 'Tickets', 'group-tickets', ['/admin/tickets'],
+            [$screen('tickets'), $screen('tickets/new'), $screen('tickets/settings')]);
         $groups[] = $group('commerce', 'Shop', 'orders',
             ['/admin/orders', '/admin/customers', '/admin/reports', '/admin/sales', '/admin/coupons', '/admin/stock'],
             [$screen('orders'), $screen('customers'), $screen('reports'),
@@ -1241,7 +1291,7 @@ final class AdminMenu
         $groups[] = $group('appearance', 'Appearance', 'group-appearance', ['/admin/appearance'],
             [$screen('appearance/menus'), $screen('appearance/admin-menu')]);
         $tools = [];
-        foreach (['tools/import-export', 'tools/redirects', 'tools/static-copy', 'tools/broken-links', 'tools/backups', 'tools/system-health', 'tools/email-log'] as $key) {
+        foreach (['tools/import-export', 'tools/redirects', 'tools/static-copy', 'tools/broken-links', 'tools/backups', 'tools/system-health', 'tools/email-log', 'tools/addons'] as $key) {
             $tools[] = $screen($key);
         }
         foreach (\Cms\Site\Tools::all() as $tool) {
@@ -1254,7 +1304,7 @@ final class AdminMenu
         $settings = [];
         $home     = ['/admin/settings', '/admin/users'];
         foreach (['settings/general', 'settings/branding', 'settings/admin-themes', 'settings/business', 'settings/seo', 'settings/permalinks',
-                  'settings/words', 'settings/email', 'settings/commerce', 'settings/bookings', 'settings/rentals', 'settings/api', 'users'] as $key) {
+                  'settings/words', 'settings/fonts', 'settings/email', 'settings/commerce', 'settings/bookings', 'settings/rentals', 'settings/api', 'users'] as $key) {
             $settings[] = $screen($key);
         }
         foreach (\Cms\Site\SettingsPages::all() as $settingsPage) {
@@ -1266,8 +1316,7 @@ final class AdminMenu
         }
         $groups[] = $group('settings', 'Settings', 'group-settings', $home, $settings);
         $security = [];
-        foreach (['security', 'security/login-protection', 'security/two-step', 'security/passwordless', 'security/temporary-access',
-                  'security/activity', 'security/blocking', 'security/https', 'security/files'] as $key) {
+        foreach (['security', 'security/signing-in', 'security/protection', 'security/access', 'security/activity'] as $key) {
             $security[] = $screen($key);
         }
         $groups[] = $group('security', 'Security', 'group-security', ['/admin/security'], $security);
@@ -1334,10 +1383,10 @@ final class AdminMenu
      * its order, each the account's door lets in (`opensAs()`) and not hidden
      * unless `$hidden`; a row at the top level among rows with no heading, the
      * first run of them the lead; a heading a group that opens, with the rows
-     * under it, its mark the CMS's for one of its own groups and its first
-     * row's for one the site added, and gone when it holds nothing the
-     * account may open. A row is drawn as a child, indented, only in its own
-     * group.
+     * under it, its mark the one chosen for it, else the CMS's for one of its
+     * own groups and its first row's for one the site added, and gone when it
+     * holds nothing the account may open. A row wears the mark chosen for it,
+     * else its own, and is drawn as a child, indented, only in its own group.
      *
      * @param list<array<string, mixed>> $items  `ColumnArrangement::merged()`
      * @param array{lead: list<array<string, mixed>>, groups: list<array<string, mixed>>} $catalogue
@@ -1388,8 +1437,10 @@ final class AdminMenu
                 $flushRun();
                 $flushGroup();
                 $id   = (string) $item['heading'];
+                // ITS MARK: the one chosen for it, else the CMS's group's,
+                // else (a heading of the site's) its first row's.
                 $open = ['id' => $id, 'label' => $item['label'] ?? $groups[$id]['label'] ?? $item['name'] ?? $id,
-                         'icon' => isset($groups[$id]) ? (string) $groups[$id]['icon'] : null, 'home' => $groups[$id]['home'] ?? [], 'rows' => []];
+                         'icon' => $item['icon'] ?? (isset($groups[$id]) ? (string) $groups[$id]['icon'] : null), 'home' => $groups[$id]['home'] ?? [], 'rows' => []];
                 continue;
             }
             $def = $defs[(string) ($item['row'] ?? '')] ?? null;
@@ -1404,7 +1455,8 @@ final class AdminMenu
                            || ($role === 'course_author' && array_filter((array) $def['also'], static fn (string $p): bool => self::under($here, $p)) !== []),
                 default => self::lit((string) $def['match'], $def['path'], $here) > 0,
             };
-            $link = Sidebar::link($label ?? (string) $def['label'], (string) $def['href'], $lit, (string) $def['icon'], null, $child,
+            $link = Sidebar::link($label ?? (string) $def['label'], (string) $def['href'], $lit, (string) ($item['icon'] ?? $def['icon']),
+                str_starts_with((string) $def['id'], 'screen:') ? self::count(substr((string) $def['id'], 7)) : null, $child,
                 $label !== null ? $label : (string) $def['full']);
             if ($inGroup) {
                 $open['rows'][] = $link;
@@ -1431,7 +1483,16 @@ final class AdminMenu
     {
         [$label, $icon, $match] = self::SCREENS[$key];
 
-        return Sidebar::link($label, Url::admin($key), self::lit($match, '/admin/' . $key, $here) > 0, $icon);
+        return Sidebar::link($label, Url::admin($key), self::lit($match, '/admin/' . $key, $here) > 0, $icon, self::count($key));
+    }
+
+    /**
+     * The number a screen's row carries, else null: how many tickets nobody
+     * has opened yet, as the dashboard counts them.
+     */
+    private static function count(string $key): ?int
+    {
+        return $key === 'tickets' ? \Cms\Tickets\Tickets::countUnread() : null;
     }
 
     /** The same row, for an account its door lets in (`admits()`), else null. */

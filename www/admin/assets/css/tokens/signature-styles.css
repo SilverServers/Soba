@@ -36,6 +36,11 @@
 
   --accent:        #1b944b;
   --accent-strong: #167a3e;
+  /* What a button is painted with, and anything else with writing on it: white
+     is 3.9:1 on the accent, 5.5:1 and 6.8:1 on these. Lines, icons and words
+     stay the accent. A theme without the pair paints its buttons with its own. */
+  --accent-solid:       #07792f;
+  --accent-solid-hover: #0a6a2a;
   --accent-soft:   rgba(27, 148, 75, 0.10);
 
   --hover:    rgba(0, 0, 0, 0.04);
@@ -360,6 +365,8 @@
 
   --accent:        #1b944b;
   --accent-strong: #239e54;
+  --accent-solid:       #07792f;
+  --accent-solid-hover: #0a6a2a;
   --accent-soft:   rgba(27, 148, 75, 0.16);
 
   --hover:    rgba(255, 255, 255, 0.04);
@@ -400,6 +407,8 @@
 
   --accent:        #1b944b;
   --accent-strong: #239e54;
+  --accent-solid:       #07792f;
+  --accent-solid-hover: #0a6a2a;
   --accent-soft:   rgba(27, 148, 75, 0.16);
 
   --hover:    rgba(255, 255, 255, 0.04);
@@ -440,6 +449,8 @@
 
   --accent:        #1b944b;
   --accent-strong: #167a3e;
+  --accent-solid:       #07792f;
+  --accent-solid-hover: #0a6a2a;
   --accent-soft:   rgba(27, 148, 75, 0.10);
 
   --hover:    rgba(0, 0, 0, 0.05);
@@ -480,6 +491,8 @@
 
   --accent:        #1b944b;
   --accent-strong: #167a3e;
+  --accent-solid:       #07792f;
+  --accent-solid-hover: #0a6a2a;
   --accent-soft:   rgba(27, 148, 75, 0.10);
 
   --hover:    rgba(0, 0, 0, 0.04);
@@ -520,6 +533,8 @@
 
   --accent:        #1b944b;
   --accent-strong: #239e54;
+  --accent-solid:       #07792f;
+  --accent-solid-hover: #0a6a2a;
   --accent-soft:   rgba(27, 148, 75, 0.16);
 
   --hover:    rgba(255, 255, 255, 0.04);
@@ -537,10 +552,10 @@
   --color-scheme:  dark;
   --picker-invert: 0.6;
 
-  /* Hero/inset on OLED route through accent green for visibility — black-on-
+  /* Hero/inset on OLED route through the solid green for visibility — black-on-
      black hero panels (and tooltips, which inherit these tokens) would be
      invisible against the true-black main. Green pops on black at distance. */
-  --surface-hero: #1b944b;
+  --surface-hero: #07792f;
   --ink-hero:     #ffffff;
   --surface-inset: #1a1a1a;
   --ink-inset:     #f5f5f6;

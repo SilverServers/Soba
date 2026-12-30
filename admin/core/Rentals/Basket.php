@@ -9,6 +9,7 @@ use Cms\ContentType\Registry;
 use Cms\Helpers\Url;
 use Cms\Models\Meta;
 use Cms\Models\Media;
+use Cms\Site\Words;
 
 /**
  * THE BASKET'S RENTAL LINES: each an item, how many of it, and a span, kept
@@ -63,19 +64,25 @@ final class Basket
     /**
      * PUT AN ITEM IN THE BASKET FOR A SPAN, or say why not. Added to a line of
      * the same item and span, the two are one line, and together they must be
-     * free.
+     * free. `$next` is given the first days it is free when it was refused as
+     * booked (`Availability::instead()`).
+     *
+     * @param array{pickup: string, return: string, words: string}|null $next
      */
-    public static function add(int $postId, string $pickup, string $return, int $quantity): ?string
+    public static function add(int $postId, string $pickup, string $return, int $quantity, ?array &$next = null): ?string
     {
+        $next = null;
         $item = Item::find($postId);
         if ($quantity < 1) {
-            return 'Rent at least one.';
+            return Words::label('rent_at_least_one');
         }
         $key   = self::key($postId, $pickup, $return);
         $lines = self::stored();
         $want  = min(self::MOST, ($lines[$key] ?? 0) + $quantity);
         $why   = Availability::refused($item, $pickup, $return, $want);
         if ($why !== null) {
+            $next = Availability::instead($item, $pickup, $return, $want);
+
             return $why;
         }
         $lines[$key] = $want;
@@ -199,9 +206,13 @@ final class Basket
      * a span and how many, the days, the fee and how it was made, each part
      * with its rate, the deposit and how many units are free, in minor units
      * and as the shop writes them, by the same rule the basket uses; how many
-     * units the item has and never which. `ok` false with `error` saying why
-     * when the span cannot be rented, the quote still given when the days
-     * themselves are sound.
+     * units the item has and never which; and when it is picked up and due
+     * back (`Times::span()`: `pickup_from`, `due_by` and a sentence for each,
+     * which `text` begins with). `ok` false with `error` saying why when the
+     * span cannot be rented, the quote still given when the days themselves
+     * are sound. `next`, for a span refused because the item's units are
+     * taken: the first days as long that it is free (`pickup`, `return` and
+     * `words`, a sentence), null when none are found and for any other answer.
      *
      * @param array<string, mixed>|null $item `Item::find()`
      * @return array<string, mixed>
@@ -209,15 +220,20 @@ final class Basket
     public static function answer(?array $item, string $pickup, string $return, int $quantity): array
     {
         if ($item === null || !in_array($item['status'], ['published', \Cms\Models\Post::UNLISTED], true)) {
-            return ['ok' => false, 'error' => 'That item is not on the site.', 'text' => null];
+            return ['ok' => false, 'error' => Words::label('rent_not_here'), 'text' => null, 'next' => null];
         }
         $quantity = max(1, min(self::MOST, $quantity));
         $why      = Availability::refused($item, $pickup, $return, $quantity);
         $out      = ['ok' => $why === null, 'item' => $item['id'], 'pickup' => $pickup, 'return' => $return,
                      'quantity' => $quantity, 'units' => $item['units'], 'booking' => $item['booking']];
         $quote = Availability::spanRefused($pickup, $return) === null ? self::quote($item, $pickup, $return, $quantity) : null;
+        $times = $quote !== null ? Times::span($pickup, $return) : null;
         if ($quote !== null) {
             $out += [
+                'pickup_from'  => $times['pickup_from'],
+                'due_by'       => $times['due_by'],
+                'pickup_words' => $times['pickup_words'],
+                'back_words'   => $times['back_words'],
                 'days'         => $quote['days'],
                 'fee'          => $quote['fee'],
                 'fee_text'     => Money::format($quote['fee']),
@@ -231,7 +247,8 @@ final class Basket
             ];
         }
         $out['error'] = $why;
-        $out['text']  = $why === null && $quote !== null ? self::quoteWords($quote, $quantity) : null;
+        $out['next']  = $why === null ? null : Availability::instead($item, $pickup, $return, $quantity);
+        $out['text']  = $why === null && $quote !== null ? $times['pickup_words'] . '. ' . $times['back_words'] . '. ' . self::quoteWords($quote, $quantity) : null;
 
         return $out;
     }
@@ -245,13 +262,13 @@ final class Basket
      */
     public static function quoteWords(array $quote, int $quantity): string
     {
-        $made = self::partsWords($quote['parts']);
-
-        return $quote['days'] . ' day' . ($quote['days'] === 1 ? '' : 's') . ($quantity > 1 ? ', ' . $quantity . ' of them' : '') . ': '
-            . Money::format($quote['fee']) . ', ' . $made . ($quantity > 1 ? ' each' : '') . '.'
-            . implode('', array_map(static fn (array $f): string => ' Plus ' . $f['label'] . ' ' . Money::format($f['amount']) . '.', $quote['fees'] ?? []))
-            . ($quote['deposit'] > 0 ? ' Deposit ' . Money::format($quote['deposit']) . '.' : '')
-            . ' ' . $quote['free'] . ' free for these days.';
+        return implode(' ', [
+            Words::label($quantity > 1 ? 'rent_sum_several' : 'rent_sum', ['days' => Pricing::inUnits('day', (int) $quote['days']), 'n' => $quantity,
+                'fee' => Money::format($quote['fee']), 'made' => self::partsWords($quote['parts'])]),
+            ...array_map(static fn (array $f): string => Words::label('rent_sum_fee', ['name' => (string) $f['label'], 'amount' => Money::format($f['amount'])]), $quote['fees'] ?? []),
+            ...($quote['deposit'] > 0 ? [Words::label('rent_sum_deposit', ['amount' => Money::format($quote['deposit'])])] : []),
+            Words::label('rent_sum_free', ['n' => (int) $quote['free']]),
+        ]);
     }
 
     /**
@@ -276,26 +293,26 @@ final class Basket
             [$postId, $pickup, $return] = $parsed;
             $item = Item::find($postId);
             if ($item === null || !in_array($item['status'], ['published', \Cms\Models\Post::UNLISTED], true)) {
-                $notices[] = 'An item in your basket is no longer on the site, so it was taken out.';
+                $notices[] = Words::of('rent_line_gone');
                 continue;
             }
             $span = Availability::spanRefused($pickup, $return);
             if ($span !== null) {
-                $notices[] = $item['title'] . ' was taken out of your basket: ' . lcfirst(rtrim($span, '.')) . '.';
+                $notices[] = Words::of('rent_line_refused', ['title' => (string) $item['title'], 'why' => lcfirst($span)]);
                 continue;
             }
             $free = Availability::free($postId, $pickup, $return);
             if ($free === 0) {
-                $notices[] = $item['title'] . ' was booked for your dates while it was in your basket, so it was taken out.';
+                $notices[] = Words::of('rent_line_taken', ['title' => (string) $item['title']]);
                 continue;
             }
             if ($free < $quantity) {
-                $notices[] = 'Only ' . $free . ' of ' . $item['title'] . ' ' . ($free === 1 ? 'is' : 'are') . ' free for your dates now, so your basket was updated.';
+                $notices[] = Words::many('rent_line_only', $free, ['title' => (string) $item['title']]);
                 $quantity  = $free;
             }
             $quote = self::quote($item, $pickup, $return, $quantity);
             if ($quote === null) {
-                $notices[] = $item['title'] . ' cannot be rented online now, so it was taken out.';
+                $notices[] = Words::of('rent_line_no_price', ['title' => (string) $item['title']]);
                 continue;
             }
             $kept[$key] = $quantity;
@@ -364,8 +381,7 @@ final class Basket
                 'booking'  => $item['booking'],
                 'unit_fee' => $quote['unit_fee'],
                 'free'     => $quote['free'],
-                'words'    => self::spanWords($pickup, $return),
-            ],
+            ] + self::timed($pickup, $return),
             'unit_price' => $quote['unit_fee'],
             'quantity'   => $quantity,
             'line_total' => $quote['fee'],
@@ -374,7 +390,8 @@ final class Basket
 
     /**
      * WHETHER THE BASKET CHECKS OUT AS A RESERVATION REQUEST: a line reserved
-     * and paid in person, or cards cannot be taken.
+     * and paid in person, a booking asked for on a day beside it
+     * (`Bookings\Request`), or cards cannot be taken.
      *
      * @param list<array<string, mixed>> $items `Cart::items()`
      */
@@ -384,7 +401,7 @@ final class Basket
         if ($rentals === []) {
             return false;
         }
-        if (!\Cms\Commerce\Stripe::ready()) {
+        if (!\Cms\Commerce\Stripe::ready() || \Cms\Bookings\Request::inBasket($items)) {
             return true;
         }
         foreach ($rentals as $line) {
@@ -402,8 +419,9 @@ final class Basket
      *
      *   request         it checks out as a reservation request: nothing is paid
      *                   online, staff confirm it, and its total is an estimate
-     *   span            the days every line shares (pickup, return, words, days),
-     *                   or null when the lines differ
+     *   span            the days every line shares (pickup, return, days, and
+     *                   their times as `Times::span()` gives them, `words` the
+     *                   span with its times), or null when the lines differ
      *   deposits        their total, in minor units, and `deposits_text`
      *   deposit_how     when they are taken: in_person, hold (held on the card at
      *                   pickup) or charge (charged at pickup, refunded at check-in)
@@ -437,45 +455,31 @@ final class Basket
         $deposits = self::deposits($items);
         $how      = $deposits > 0 ? Rental::depositHow(!$request, $pickup, $return) : 'in_person';
         $shared   = self::span();
-        $titles   = [];
-        foreach ($lines as $l) {
-            $titles[(int) $l['product']['id']] = (string) $l['product']['title'];
-        }
-        $documents = array_map(static fn (array $d): array => [
-            'id'      => (int) $d['id'],
-            'title'   => (string) $d['title'],
-            'version' => (string) $d['version'],
-            'wording' => (string) $d['wording'],
-            // The wording in its parts, a theme drawing each mark for
-            // initials as a field: `{text}` or `{mark, label}`.
-            'parts'   => \Cms\Documents\Marks::parts((string) $d['wording']),
-            'covers'  => array_values(array_map(static fn (int $id): string => $titles[$id] ?? '', $d['covers'])),
-        ], Checkout::documents($items));
+        $documents = Checkout::shown($items);
 
         return [
             'request'        => $request,
             'span'           => $shared === null ? null : $shared + [
-                'words' => self::spanWords($shared['pickup'], $shared['return']),
                 'days'  => (int) $lines[0]['rental']['days'],
-            ],
+            ] + self::timed($shared['pickup'], $shared['return']),
             'deposits'       => $deposits,
             'deposits_text'  => Money::format($deposits),
             'deposit_how'    => $how,
             'deposit_words'  => $deposits <= 0 ? '' : match ($how) {
-                'hold'   => 'Held on your card at pickup, approved from your phone: nothing is charged, and it is released when everything is back in good order.',
-                'charge' => 'Charged to your card at pickup, from your phone, and refunded when everything is back in good order.',
-                default  => 'Taken in person at pickup, and given back when everything is back in good order.',
+                'hold'   => Words::label('deposit_hold'),
+                'charge' => Words::label('deposit_charge'),
+                default  => Words::label('deposit_in_person'),
             },
             'held_minutes'   => $request ? 0 : Settings::holdMinutes(),
             'delivery'       => Settings::deliveryOffered(),
             'delivery_terms' => trim(Settings::get('delivery_terms')),
             'terms'          => trim(Settings::get('terms')),
             'documents'      => $documents,
-            'asks'           => ['street' => Settings::asksStreet(), 'time' => Settings::asksTime(), 'jobsite' => Settings::asksJobsite()],
+            'asks'           => ['street' => Settings::asksStreet(), 'time' => Settings::asksTime(), 'jobsite' => Settings::asksJobsite(), 'place' => Checkout::asksPlace()],
             'pickup'         => $pickup,
             'hours'          => $hours = Availability::hoursOn($pickup),
-            'hours_words'    => $hours === null ? '' : 'We are open from ' . Availability::timeName($hours['opens']) . ' to '
-                . Availability::timeName($hours['closes']) . ' on ' . (new \DateTimeImmutable($pickup))->format('l') . 's.',
+            'hours_words'    => $hours === null ? '' : Words::label('rent_hours', ['opens' => Availability::timeName($hours['opens']),
+                'closes' => Availability::timeName($hours['closes']), 'weekday' => Words::label('day_' . (new \DateTimeImmutable($pickup))->format('w'))]),
             'questions'      => Checkout::questions($items),
         ];
     }
@@ -529,7 +533,7 @@ final class Basket
         return $out;
     }
 
-    /** A refused add's days and number, and why, for the item's form to draw again. */
+    /** A refused add's days and number, why, and the first days free instead, for the item's form to draw again. */
     private const KEPT = 'rental_form_kept';
 
     /** @param array<string, mixed> $kept what the form sent and the error */
@@ -556,9 +560,8 @@ final class Basket
      */
     public static function partsWords(array $parts): string
     {
-        $words = array_map(static fn (array $p): string => $p['count'] . ' ' . $p['unit'] . ((int) $p['count'] === 1 ? '' : 's') . ' at ' . Money::format((int) $p['rate']), $parts);
-
-        return count($words) > 1 ? implode(', ', array_slice($words, 0, -1)) . ' and ' . end($words) : (string) ($words[0] ?? '');
+        return Words::listed(array_values(array_map(static fn (array $p): string => Words::label('rent_part',
+            ['time' => Pricing::inUnits((string) $p['unit'], (int) $p['count']), 'rate' => Money::format((int) $p['rate'])]), $parts)));
     }
 
     /** A day in words: "Mon, Jan 4", with its year when it is not this one. */
@@ -566,20 +569,36 @@ final class Basket
     {
         $at = \DateTimeImmutable::createFromFormat('!Y-m-d', $day);
 
-        return $at === false ? $day : $at->format('D, M j' . ($at->format('Y') !== date('Y') ? ', Y' : ''));
+        return $at === false ? $day : Words::dayWords($at, $at->format('Y') !== date('Y'));
     }
 
-    /** A span in words: "Mon, Jan 4 to Thu, Jan 7". */
+    /**
+     * A basket's span with its times (`Times::span()`), no pickup time being
+     * chosen until the checkout: `words` the span in one line, "Thu, Dec 17
+     * from 8:00 AM to Fri, Dec 18 by 4:30 PM".
+     *
+     * @return array{pickup_from: ?string, due_by: ?string, pickup_words: string, back_words: string, words: string}
+     */
+    private static function timed(string $pickup, string $return): array
+    {
+        $times = Times::span($pickup, $return);
+        unset($times['pickup_at']);
+
+        return $times;
+    }
+
+    /** A span in words, with no times: "Mon, Jan 4 to Thu, Jan 7". */
     public static function spanWords(string $pickup, string $return): string
     {
         $from = \DateTimeImmutable::createFromFormat('!Y-m-d', $pickup);
         $to   = \DateTimeImmutable::createFromFormat('!Y-m-d', $return);
         if ($from === false || $to === false) {
-            return $pickup . ' to ' . $return;
+            return Words::label('span_day', ['from' => $pickup, 'to' => $return]);
         }
         $year = $from->format('Y') !== $to->format('Y') || $from->format('Y') !== date('Y');
 
-        return $from->format('D, M j' . ($year ? ', Y' : '')) . ($pickup === $return ? ', back the same day' : ' to ' . $to->format('D, M j' . ($year ? ', Y' : '')));
+        return $pickup === $return ? Words::label('rent_same_day', ['day' => Words::dayWords($from, $year)])
+            : Words::label('span_day', ['from' => Words::dayWords($from, $year), 'to' => Words::dayWords($to, $year)]);
     }
 
     /** Minor units as the renter reads them. */

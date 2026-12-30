@@ -37,6 +37,13 @@
             Array.prototype.forEach.call(
                 field.querySelectorAll('input, select, textarea'),
                 function (c) {
+                    // NOT AN ANSWER TO READ BACK: a password, a drawn
+                    // signature's picture, a captcha and its code.
+                    if (c.type === 'password' || (c.name || '').charAt(0) === '_' || c.hasAttribute('data-signature-value')) { return; }
+                    if (c.type === 'file') {
+                        if (c.files && c.files[0]) { out.push(c.files[0].name); }
+                        return;
+                    }
                     if (c.type === 'radio' || c.type === 'checkbox') {
                         if (!c.checked) { return; }
                         // A lone checkbox has no value worth printing — its
@@ -44,7 +51,7 @@
                         var lab = c.closest('label');
                         var say = (c.value && c.value !== '1')
                             ? c.value
-                            : (lab ? lab.textContent.trim() : 'Yes');
+                            : (lab ? lab.textContent.trim() : (box.getAttribute('data-yes') || 'Yes'));
                         out.push(say);
                         return;
                     }

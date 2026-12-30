@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Cms\Helpers\Url;
-use Cms\Rentals\Basket;
+use Cms\Rentals\Times;
 use Cms\Security\Csrf;
 
 /**
@@ -54,7 +54,7 @@ require ROOT_PATH . '/admin/templates/partials/head.php';
                 <div class="kv-list" data-rental-act-details>
                     <?php foreach ($lines as $line): ?>
                         <div class="kv-list__row"><span class="kv-list__key"><?= h((string) $line['title']) ?><?= (int) $line['quantity'] > 1 ? ' × ' . (int) $line['quantity'] : '' ?></span>
-                            <span class="kv-list__val"><?= h(Basket::spanWords((string) $line['pickup_on'], (string) $line['return_on'])) ?></span></div>
+                            <span class="kv-list__val"><?= h(Times::ofRental($rental, $line)['words']) ?></span></div>
                     <?php endforeach; ?>
                     <div class="kv-list__row"><span class="kv-list__key">Name</span><span class="kv-list__val"><?= h((string) $rental['name']) ?></span></div>
                     <?php if ((string) $rental['phone'] !== ''): ?>

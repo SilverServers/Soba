@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Cms\Documents;
 
+use Cms\Site\Words;
+
 /**
  * WHERE A DOCUMENT ASKS FOR INITIALS: a line of its own in the wording,
  * `[initials: Renter initials for the liability waiver]`, at the clause the
@@ -118,11 +120,11 @@ final class Marks
         foreach (self::labels($wording) as $n => $label) {
             $value = is_scalar($typed[$n] ?? null) ? trim((string) $typed[$n]) : '';
             if ($value === '') {
-                return ['marks' => [], 'error' => 'Type your initials beside "' . $label . '".', 'mark' => $n];
+                return ['marks' => [], 'error' => Words::label('doc_initials_missing', ['what' => $label]), 'mark' => $n];
             }
             $kept = self::initials($value);
             if ($kept === null) {
-                return ['marks' => [], 'error' => 'Initials are two to five letters: "' . $label . '".', 'mark' => $n];
+                return ['marks' => [], 'error' => Words::label('doc_initials_wrong', ['what' => $label]), 'mark' => $n];
             }
             $marks[] = ['label' => $label, 'initials' => $kept];
         }

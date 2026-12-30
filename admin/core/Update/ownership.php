@@ -27,7 +27,7 @@ declare(strict_types=1);
  *            refuse to ship any of them and the updater can refuse a package
  *            that carries one.
  *
- * The most specific entry wins: `www/uploads/` is the site's, and the two
+ * The most specific entry wins: `www/uploads/` is the site's, and the three
  * `.htaccess` files inside it that keep uploads from executing are the CMS's.
  *
  * `@front`, `@admin` and `@htaccess` depend on the layout, recorded in each
@@ -80,7 +80,9 @@ return [
         // makes, copies, shows, sets and deletes them, puts one in use and
         // puts a deleted one back, as Settings → Admin themes does.
         // health.php prints System health and what going to production
-        // changes, so a launch can rest on one command.
+        // changes, so a launch can rest on one command. addons.php lists,
+        // activates, deactivates and deletes the site's add-ons, as Tools →
+        // Add-ons does.
         'admin/bin/migrate.php',
         'admin/bin/update.php',
         'admin/bin/security.php',
@@ -94,10 +96,12 @@ return [
         'admin/bin/media-site-files.php',
         'admin/bin/admin-theme.php',
         'admin/bin/health.php',
+        'admin/bin/addons.php',
         '@admin',
         'www/assets/',
         'www/uploads/.htaccess',
         'www/uploads/private/.htaccess',
+        'www/uploads/tickets/.htaccess',
         '@front',
     ],
 
@@ -125,6 +129,12 @@ return [
         'admin/imports/',
         // Uploads arriving in pieces, until each is whole (`Media\Pieces`).
         'admin/pieces/',
+        // Who is signed in: PHP's session files (`Security\Session::keepFor()`).
+        'admin/sessions/',
+        // The site's add-ons, one folder each, and each one's private data
+        // (`Addons\Addons`). Their public files are under www/site/.
+        'admin/addons/',
+        'admin/addon-data/',
         'admin/logs/',
         'www/uploads/',
         // The site's public files. www/site/theme.css loads after the CMS's

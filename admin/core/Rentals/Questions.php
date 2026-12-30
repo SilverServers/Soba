@@ -8,6 +8,7 @@ use Cms\Bookings\Questions as BookingQuestions;
 use Cms\ContentType\ContentTypeSchema;
 use Cms\ContentType\Registry;
 use Cms\Models\FieldGroup;
+use Cms\Site\Words;
 
 /**
  * WHAT A RENTAL ASKS THE RENTER: the site's own questions for its agreement
@@ -135,13 +136,13 @@ final class Questions
     {
         $out = [];
         if (trim((string) ($rental['address'] ?? '')) !== '') {
-            $out[] = ['key' => 'address', 'label' => 'Street address', 'value' => trim((string) $rental['address'])];
+            $out[] = ['key' => 'address', 'label' => Words::label('rental_street'), 'value' => trim((string) $rental['address'])];
         }
         if ($withTime && (string) ($rental['pickup_time'] ?? '') !== '') {
-            $out[] = ['key' => 'pickup_time', 'label' => 'Pickup time', 'value' => Availability::timeName((string) $rental['pickup_time'])];
+            $out[] = ['key' => 'pickup_time', 'label' => Words::label('rental_pickup_time'), 'value' => Availability::timeName((string) $rental['pickup_time'])];
         }
         if (trim((string) ($rental['jobsite'] ?? '')) !== '') {
-            $out[] = ['key' => 'jobsite', 'label' => 'Where it will be used', 'value' => trim((string) $rental['jobsite'])];
+            $out[] = ['key' => 'jobsite', 'label' => Words::label('rental_jobsite'), 'value' => trim((string) $rental['jobsite'])];
         }
         foreach (self::answered($rental) as $answer) {
             $out[] = ['key' => 'answer:' . $answer['key'], 'label' => $answer['label'], 'value' => $answer['value']];

@@ -14,26 +14,33 @@ use PDO;
  *
  * ── BY THE LINE, AT THE PRICE IT WAS SOLD AT ────────────────────────────────
  * A refund names the lines that came back and how many: the goods at the price
- * on the order, less their share of any discount, with whatever delivery the
+ * on the order, less what a code took off them, with whatever delivery the
  * owner gives back, and the tax on both at the order's own rates. A refund of
  * every line and all the delivery therefore comes to what was charged. An
  * amount typed instead is honoured, and its tax is the same share of it.
  *
- * THE DISCOUNT'S SHARE IS BY VALUE: a code that took $10 off a $100 basket
- * comes off a $40 jacket's refund as $4. A code that reached only some of the
- * goods was taken off those, and the order does not say which, so a refund of
- * one of them may want its amount typed.
+ * EACH LINE'S OWN DISCOUNT (`order_items.discount`): a code that took $10 off
+ * a $100 basket comes off a $40 jacket's refund as $4, and one for the jacket
+ * alone comes off it as $10 and off nothing else.
+ *
+ * AN AMOUNT WITH NO ITEM CHOSEN is shared across them by what each has left
+ * (`LineMoney`), a part refund made in Stripe's dashboard among them: Stripe
+ * does not say what it was for.
  *
  * ── THE STOCK FOLLOWS THE OWNER'S TICK ──────────────────────────────────────
  * Goods that came back go on the shelf when the box is ticked; goods the
- * customer kept, or that came back damaged, do not. `restocked_qty` keeps
- * count, so the order cancelled or deleted later gives back only the rest.
+ * customer kept, or that came back damaged, do not. Only what the count took
+ * for a line goes back (`counted_qty`), and never twice: `restocked_qty` keeps
+ * count of what did, so the order cancelled or deleted later gives back only
+ * the rest.
  *
  * ── ALL OF IT, EITHER WAY ───────────────────────────────────────────────────
  * The refund that leaves nothing moves the order to Refunded; and an order
  * moved to Refunded by its status records whatever was left as a refund
  * (`remainder()`), so the two ways of saying "all of it went back" leave the
- * same record: the refunds add up to the order's total, tax line by tax line.
+ * same record: the refunds add up to the order's total, tax line by tax line,
+ * and name every item, whether they were chosen, an amount came to it, or
+ * Stripe's dashboard gave it all back. Only the items chosen go on the shelf.
  */
 final class Refund
 {
@@ -127,22 +134,18 @@ final class Refund
      */
     public static function quote(array $order, array $items, array $qty, int $shipping, array $fees = []): array
     {
-        $lines = [];
-        $goods = 0;
+        $lines    = [];
+        $goods    = 0;
+        $discount = 0;
         foreach ($items as $item) {
             $q = max(0, (int) ($qty[(int) $item['id']] ?? 0));
             if ($q === 0) {
                 continue;
             }
-            $amount  = (int) $item['unit_price'] * $q;
-            $goods  += $amount;
-            $lines[] = ['item' => $item, 'quantity' => $q, 'amount' => $amount];
-        }
-
-        $subtotal = (int) $order['subtotal'];
-        $discount = 0;
-        if ($goods > 0 && $subtotal > 0 && (int) $order['discount_total'] > 0) {
-            $discount = min($goods, intdiv((int) $order['discount_total'] * $goods * 2 + $subtotal, $subtotal * 2));
+            $amount    = (int) $item['unit_price'] * $q;
+            $goods    += $amount;
+            $discount += LineMoney::discountOn($item, (int) $item['refunded_qty'], $q);
+            $lines[]   = ['item' => $item, 'quantity' => $q, 'amount' => $amount];
         }
 
         $shipping  = max(0, $shipping);
@@ -241,6 +244,11 @@ final class Refund
      * on the shelf when ticked, the customer told, and the order moved to
      * Refunded when nothing is left.
      *
+     * A card order's refund is made at Stripe before anything is recorded
+     * (`Stripe::refundFirst()`): refused, nothing is recorded, put back or
+     * sent, and Stripe's reason is what stops it. One refund of an order at a
+     * time, read again once it has the order to itself.
+     *
      * @param array<int|string, mixed> $qty order_items.id => how many, as typed
      * @return string|null what stops it, in a sentence, or null when recorded
      */
@@ -253,6 +261,36 @@ final class Refund
         string $reason,
         string $by = '',
         array $feesTyped = []
+    ): ?string {
+        $db   = Database::getInstance();
+        $name = 'cms_refund_' . substr(md5((string) $db->query('SELECT DATABASE()')->fetchColumn()), 0, 12) . '_' . $orderId;
+        $take = $db->prepare('SELECT GET_LOCK(?, 10)');
+        $take->execute([$name]);
+        if ((int) $take->fetchColumn() !== 1) {
+            return 'Another refund of this order is under way: open the order again.';
+        }
+        try {
+            return self::recordAlone($orderId, $qty, $shippingTyped, $amountTyped, $restock, $reason, $by, $feesTyped);
+        } finally {
+            $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$name]);
+        }
+    }
+
+    /**
+     * `record()`, with the order's refunds to itself.
+     *
+     * @param array<int|string, mixed> $qty
+     * @param array<int|string, mixed> $feesTyped
+     */
+    private static function recordAlone(
+        int $orderId,
+        array $qty,
+        string $shippingTyped,
+        string $amountTyped,
+        bool $restock,
+        string $reason,
+        string $by,
+        array $feesTyped
     ): ?string {
         $order = Order::find($orderId);
         if ($order === null) {
@@ -360,8 +398,22 @@ final class Refund
                 : min((int) $line['amount'], (int) ($left['taxLines'][$i] ?? 0));
         }
 
-        $restocked = $restock && !empty($order['stock_reduced']) && $chosen !== [];
-        $refundId  = self::write($order, $items, $chosen, $amount, $shipping, $taxLines, $reason, $restocked, true, $by, $fees);
+        // AND EVERYTHING ELSE THAT IS LEFT, named or not: every item, the
+        // delivery and each fee, as moving the order to Refunded records it.
+        // Only the items chosen go back on the shelf.
+        $lines = $chosen;
+        if ($completes) {
+            [$lines, $shipping, $fees] = self::everythingLeft($order, $items, $left);
+        }
+
+        // A CARD ORDER'S REFUND IS MADE AT STRIPE FIRST: refused, nothing below happens.
+        $why = Stripe::refundFirst($order, $amount, count(self::forOrder($orderId)) + 1);
+        if ($why !== null) {
+            return $why;
+        }
+
+        $toShelf  = $restock && !empty($order['stock_reduced']) ? $chosen : [];
+        $refundId = self::write($order, $items, $lines, $amount, $shipping, $taxLines, $reason, $toShelf, false, $by, $fees);
 
         self::afterRecording($order, $refundId, $by);
 
@@ -370,12 +422,26 @@ final class Refund
         // ticked, and the rest stays with the customer. Cleared first, so the
         // status change does not put back goods the owner chose not to.
         if ($completes && (string) $order['status'] !== 'refunded') {
-            $stmt = Database::getInstance()->prepare('UPDATE orders SET stock_reduced = 0 WHERE id = :id');
-            $stmt->execute([':id' => $orderId]);
+            Order::settleStock($orderId);
             Order::setStatus($orderId, 'refunded', $by);
         }
 
         return null;
+    }
+
+    /**
+     * Whatever is left of a card order, refunded at Stripe before the order is
+     * moved to Refunded by its status (`Order::setStatus()`): null when Stripe
+     * made it or there is nothing to ask Stripe, else why not, and the order
+     * stays as it was.
+     *
+     * @param array<string, mixed> $order
+     */
+    public static function remainderFirst(array $order): ?string
+    {
+        $left = self::left($order);
+
+        return $left['amount'] > 0 ? Stripe::refundFirst($order, $left['amount'], count(self::forOrder((int) $order['id'])) + 1) : null;
     }
 
     /**
@@ -395,22 +461,47 @@ final class Refund
         }
 
         $items = Order::items($orderId);
-        $qty   = [];
-        foreach ($items as $item) {
-            $q = (int) $item['quantity'] - (int) $item['refunded_qty'];
-            if ($q > 0) {
-                $qty[(int) $item['id']] = $q;
-            }
-        }
+        [$qty, $shipping, $fees] = self::everythingLeft($order, $items, $left);
         $taxLines = [];
         foreach (Totals::ofOrder($order)['taxLines'] as $i => $line) {
             $taxLines[] = ['label' => (string) $line['label'], 'rate' => (int) $line['rate'],
                            'amount' => (int) ($left['taxLines'][$i] ?? 0)];
         }
 
-        $refundId = self::write($order, $items, $qty, $left['amount'], $left['shipping'], $taxLines, '', $restocked, false, $by,
-            array_filter($left['fees']));
+        $refundId = self::write($order, $items, $qty, $left['amount'], $shipping, $taxLines, '', [], $restocked, $by, $fees);
         self::afterRecording($order, $refundId, $by);
+    }
+
+    /**
+     * What a refund of all that is left gives back besides its tax: every
+     * item not refunded already, then the delivery and each fee, within the
+     * money there is for them. An amount refunded earlier with nothing named
+     * may have been part of either.
+     *
+     * @param  array<string, mixed>       $order
+     * @param  list<array<string, mixed>> $items
+     * @param  array{amount: int, shipping: int, fees: array<int, int>, taxLines: array<int, int>} $left `left()`
+     * @return array{0: array<int, int>, 1: int, 2: array<int, int>} order_items.id => how many, the delivery, order_fees.id => how much
+     */
+    private static function everythingLeft(array $order, array $items, array $left): array
+    {
+        $qty = [];
+        foreach ($items as $item) {
+            $q = (int) $item['quantity'] - (int) $item['refunded_qty'];
+            if ($q > 0) {
+                $qty[(int) $item['id']] = $q;
+            }
+        }
+        $money    = max(0, $left['amount'] - (empty($order['tax_inclusive']) ? (int) array_sum($left['taxLines']) : 0));
+        $shipping = min($left['shipping'], $money);
+        $money   -= $shipping;
+        $fees     = [];
+        foreach (array_filter($left['fees']) as $id => $most) {
+            $fees[$id] = min($most, $money);
+            $money    -= $fees[$id];
+        }
+
+        return [$qty, $shipping, array_filter($fees)];
     }
 
     /**
@@ -446,12 +537,14 @@ final class Refund
     }
 
     /**
-     * The refund's rows, its lines' counts and, when it says so, the shelf:
-     * all of it or none of it.
+     * The refund's rows, its lines' counts and what goes on the shelf: all of
+     * it or none of it.
      *
-     * @param array<int, int> $qty
+     * @param array<int, int> $qty     order_items.id => how many it refunds
      * @param list<array{label: string, rate: int, amount: int}> $taxLines in the order's own order
-     * @param array<int, int> $fees order_fees.id => how much of it
+     * @param array<int, int> $toShelf order_items.id => how many to put back
+     * @param bool            $putBack the change of status has already put its goods back
+     * @param array<int, int> $fees    order_fees.id => how much of it
      */
     private static function write(
         array $order,
@@ -461,11 +554,22 @@ final class Refund
         int $shipping,
         array $taxLines,
         string $reason,
-        bool $restocked,
-        bool $restockLines,
+        array $toShelf,
+        bool $putBack,
         string $by,
         array $fees = []
     ): int {
+        // BACK ON THE SHELF, line by line: of those refunded, the ones the
+        // count took. Nothing goes back for a line sold while it was not
+        // counted, and the refund says it put goods back only when it did.
+        $shelf = [];
+        foreach ($items as $item) {
+            $back = min((int) ($toShelf[(int) $item['id']] ?? 0), (int) $item['counted_qty']);
+            if ($back > 0) {
+                $shelf[(int) $item['id']] = ['post_id' => $item['post_id'], 'variation_id' => $item['variation_id'], 'counted_qty' => $back];
+            }
+        }
+
         $db  = Database::getInstance();
         $own = !$db->inTransaction();
         if ($own) {
@@ -483,27 +587,24 @@ final class Refund
                 ':f' => (int) array_sum($fees),
                 ':t' => (int) array_sum(array_column($taxLines, 'amount')),
                 ':r' => mb_substr(trim($reason), 0, 255),
-                ':k' => $restocked ? 1 : 0,
+                ':k' => $putBack || $shelf !== [] ? 1 : 0,
                 ':b' => mb_substr($by, 0, 120),
             ]);
             $refundId = (int) $db->lastInsertId();
 
             $line  = $db->prepare('INSERT INTO order_refund_items (refund_id, order_item_id, quantity, amount) VALUES (:r, :i, :q, :a)');
             $count = $db->prepare(
-                'UPDATE order_items SET refunded_qty = refunded_qty + :q, restocked_qty = restocked_qty + :k WHERE id = :i'
+                'UPDATE order_items SET refunded_qty = refunded_qty + :q, restocked_qty = restocked_qty + :k,
+                        counted_qty = counted_qty - :c WHERE id = :i'
             );
-            $shelf = [];
             foreach ($items as $item) {
                 $q = (int) ($qty[(int) $item['id']] ?? 0);
                 if ($q <= 0) {
                     continue;
                 }
                 $line->execute([':r' => $refundId, ':i' => (int) $item['id'], ':q' => $q, ':a' => (int) $item['unit_price'] * $q]);
-                $back = $restocked && $restockLines ? $q : 0;
-                $count->execute([':q' => $q, ':k' => $back, ':i' => (int) $item['id']]);
-                if ($back > 0) {
-                    $shelf[] = ['post_id' => $item['post_id'], 'variation_id' => $item['variation_id'], 'quantity' => $back];
-                }
+                $back = (int) ($shelf[(int) $item['id']]['counted_qty'] ?? 0);
+                $count->execute([':q' => $q, ':k' => $back, ':c' => $back, ':i' => (int) $item['id']]);
             }
 
             $tax = $db->prepare(
@@ -563,6 +664,14 @@ final class Refund
         foreach ($refund['fees'] ?? [] as $fee) {
             $what[] = (string) $fee['name'];
         }
+        // NOTHING NAMED: what of it came off each item, as Sales by person and
+        // Reports count it.
+        if ($what === []) {
+            $names = array_column(Order::items((int) $order['id']), null, 'id');
+            foreach (array_filter(LineMoney::refundsOf((int) $order['id'])[$refundId] ?? []) as $itemId => $money) {
+                $what[] = Money::format($money, (string) $order['currency']) . ' of ' . self::name($names[$itemId]);
+            }
+        }
         $reason = trim((string) $refund['reason']);
         Order::addNote(
             (int) $order['id'],
@@ -576,8 +685,8 @@ final class Refund
 
         OrderMail::refunded((int) $order['id'], $refund, $by);
 
-        // A CARD ORDER'S REFUND IS MADE AT STRIPE TOO, unless Stripe made it
-        // and this is its record (`Commerce\Stripe::refundRecorded()`).
-        Stripe::refundRecorded($order, $refund, $by);
+        // A CARD ORDER'S REFUND, MADE AT STRIPE BEFORE IT WAS WRITTEN: its note
+        // (`Commerce\Stripe::refundNoted()`).
+        Stripe::refundNoted($order, $refund);
     }
 }

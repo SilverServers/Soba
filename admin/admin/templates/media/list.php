@@ -355,8 +355,12 @@ ob_start();
                                   //
                                   // THE TILE IS A SQUARE FRAME, so it is cut
                                   // about the picture's focal point, as every
-                                  // frame is (`Media::positionStyle()`). ?>
-                            <img src="<?= h($url) ?>" alt="<?= h((string) ($file['alt_text'] ?? '')) ?>"
+                                  // frame is (`Media::positionStyle()`), and the
+                                  // browser is given the picture's smaller copies
+                                  // to fill it from (`.media-grid--library`'s
+                                  // 160px track).
+                                  [$tileSet, $tileSizes] = \Cms\Media\Sizes::square($file, 160); ?>
+                            <img src="<?= h($url) ?>"<?= $tileSet !== '' ? ' srcset="' . h($tileSet) . '" sizes="' . h($tileSizes) . '"' : '' ?> alt="<?= h((string) ($file['alt_text'] ?? '')) ?>"
                                  loading="lazy" width="<?= (int) ($file['width'] ?: 0) ?>"
                                  height="<?= (int) ($file['height'] ?: 0) ?>"<?= Media::positionStyle($file) ?>>
                         <?php else: ?>

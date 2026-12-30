@@ -95,17 +95,17 @@ $navRow = function (array $it, int $depth = 0) use (&$navRow): void {
           // already knows how to reach. ?>
     <?php $barTheme = \Cms\Ui\Theme::resolve($user ?? null); ?>
     <?php $barLogo = \Cms\Ui\Branding::barLogo($barTheme); ?>
-    <a class="nav-top__brand<?= $barLogo !== '' && \Cms\Ui\Branding::barLogoAlone($barTheme) ? ' nav-top__brand--mark-only' : '' ?>" href="<?= h(Url::admin()) ?>">
+    <a class="nav-top__brand<?= $barLogo !== '' && \Cms\Ui\Branding::barLogoAlone($barTheme) ? ' nav-top__brand--mark-only' : '' ?><?= $barLogo !== '' && \Cms\Ui\Branding::isWide($barLogo) ? ' nav-top__brand--wide' : '' ?>" href="<?= h(Url::admin()) ?>">
         <?php // The site's logo (the theme's own, else Settings → Branding's),
               // in the version for this bar's colour, and its Site title, as
               // the theme places them. ?>
         <?php if ($barLogo !== ''): ?>
             <img class="nav-top__brand-mark" src="<?= h($barLogo) ?>" alt="">
-        <?php else: ?>
-            <?php // WITH NO LOGO, A HOUSE in the name's place at a phone's
-                  // width (admin.css §2), the Site title kept for a screen reader. ?>
-            <?= icon('house', 'nav-top__brand-home icon icon--lg') ?>
         <?php endif; ?>
+        <?php // A HOUSE in the name's place at a phone's width (admin.css §2),
+              // with no logo or where the logo would be too small to read, the
+              // Site title kept for a screen reader. ?>
+        <?= icon('house', 'nav-top__brand-home icon icon--lg') ?>
         <span><?= h((string) \Cms\SEO\Head::globalTokens()['site_name']) ?></span>
         <?php if ($env !== ''): ?>
             <?php // NEUTRAL chip — the TEXT carries the meaning. Alert colours

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Cms\Commerce;
 
+use Cms\Site\Words as Phrases;
+
 /**
  * THE PROVINCES AND STATES A CHECKOUT ASKS FOR.
  *
@@ -104,8 +106,8 @@ final class Regions
         ],
     ];
 
-    /** What the country calls them, for a label: "Province", "State". */
-    private const WORDS = ['CA' => 'Province', 'US' => 'State'];
+    /** What the country calls them, for a label: "Province", "State" (`Site\Words`). */
+    private const WORDS = ['CA' => 'field_region_ca', 'US' => 'field_region_us'];
 
     /** @return array<string, string> code => name; empty for a country not listed */
     public static function of(string $country): array
@@ -122,7 +124,7 @@ final class Regions
     /** The field's label for this country — "Province", "State", or both words. */
     public static function word(string $country): string
     {
-        return self::WORDS[strtoupper(trim($country))] ?? 'Province or state';
+        return Phrases::label(self::WORDS[strtoupper(trim($country))] ?? 'field_region');
     }
 
     public static function isValid(string $country, string $code): bool

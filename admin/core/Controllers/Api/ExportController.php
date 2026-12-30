@@ -256,6 +256,7 @@ class ExportController
         return $entries;
     }
 
+    /** Every setting but the passwords that open on this site alone (`Import::KEPT_HERE`). */
     private function getSettings(): array
     {
         $pdo  = Database::getInstance();
@@ -266,7 +267,7 @@ class ExportController
         foreach ($rows as $row) {
             $settings[$row['option_key']] = $row['option_value'];
         }
-        return $settings;
+        return array_diff_key($settings, array_flip(\Cms\Content\Import::KEPT_HERE));
     }
 
     /**
@@ -302,7 +303,7 @@ class ExportController
 
         return [
             'pages'    => (int) $pdo->query("SELECT COUNT(*) FROM pages WHERE status != 'trash'")->fetchColumn(),
-            'settings' => (int) $pdo->query('SELECT COUNT(*) FROM options')->fetchColumn(),
+            'settings' => (int) $pdo->query("SELECT COUNT(*) FROM options WHERE option_key NOT IN ('" . implode("', '", \Cms\Content\Import::KEPT_HERE) . "')")->fetchColumn(),
             'types'    => $types,
         ];
     }

@@ -158,6 +158,23 @@ class BookingController
         $this->screen($this->booking($vars), null);
     }
 
+    /** GET /admin/bookings/{id}/documents/{sid} — one of its signed copies, as its PDF. */
+    public function document(array $vars = []): void
+    {
+        Auth::requireRole(self::ROLE);
+        $b         = $this->booking($vars);
+        $signature = \Cms\Documents\Signing::find((int) ($vars['sid'] ?? 0));
+        if ($signature === null || (int) $signature['booking_id'] !== (int) $b['id'] || ($bytes = \Cms\Documents\Signing::pdfBytes($signature)) === null) {
+            http_response_code(404);
+            require ROOT_PATH . '/admin/templates/404.php';
+            exit;
+        }
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: inline; filename="' . \Cms\Documents\Signing::fileName($signature) . '"');
+        \Cms\Http\Cache::noStore(true);
+        echo $bytes;
+    }
+
     public function confirm(array $vars = []): void
     {
         $b = $this->acting($vars);

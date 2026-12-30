@@ -15,6 +15,7 @@ use Cms\Security\TemporaryAccess;
 use Cms\Security\TwoStep;
 use Cms\Security\Usernames;
 use Cms\Models\User;
+use Cms\Ui\SecurityScreens;
 
 class UserController
 {
@@ -91,7 +92,7 @@ class UserController
         if ($password === '') {
             $errors[] = 'Password is required.';
         } else {
-            // THE PASSWORD RULE (Security → Login protection → Password
+            // THE PASSWORD RULE (Security → Signing in → Password
             // strength), which replaced a bare "at least 8 characters".
             $problems = PasswordPolicy::problems($password, [
                 'username' => $username, 'email' => $email, 'display_name' => $displayName,
@@ -460,19 +461,19 @@ class UserController
     /**
      * POST — RESTORE a suspended account: it can sign in again, and the
      * inactivity rule's clock starts over. From Users → Edit, or from the
-     * list on Security → Login protection → Inactive accounts (`back`).
+     * list on Security → People and access (`back`).
      */
     public function restore(array $vars = []): void
     {
         Auth::requireRole('admin');
         $targetId = (int) $vars['id'];
         $fromList = ($_POST['back'] ?? '') === 'inactive';
-        TwoStep::requireConfirmed($fromList ? '/admin/security/login-protection?tab=inactive' : '/admin/users/' . $targetId . '/edit');
+        TwoStep::requireConfirmed($fromList ? '/admin/' . SecurityScreens::path('inactive') : '/admin/users/' . $targetId . '/edit');
 
         Accounts::restore($targetId, (int) Auth::user()['id']);
 
         header('Location: ' . ($fromList
-            ? Url::admin('security/login-protection') . '?tab=inactive&restored=1'
+            ? SecurityScreens::href('inactive', 'restored=1')
             : ADMIN_URL . '/users/' . $targetId . '/edit?done=restored'), true, 303);
         exit;
     }

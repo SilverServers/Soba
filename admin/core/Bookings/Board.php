@@ -43,7 +43,7 @@ final class Board
             $at = (string) $row['starts_at'];
             $times[$at] ??= ['starts_at' => $at, 'label' => Schedule::timeName($at), 'at_once' => (int) ($plan['times'][$at] ?? $row['at_once']),
                              'scheduled' => isset($plan['times'][$at]), 'offerings' => [], 'bookings' => [], 'closed' => true, 'reason' => '',
-                             'started' => (bool) $row['started'], 'closed_here' => false];
+                             'started' => (bool) $row['started'], 'closed_here' => false, 'request' => false];
             $row['bookings'] = $bookings[(int) $row['id']] ?? [];
             $times[$at]['offerings'][] = $row;
             array_push($times[$at]['bookings'], ...$row['bookings']);
@@ -53,6 +53,21 @@ final class Board
                 $times[$at]['reason'] = (string) $row['note'];
             }
         }
+        // AND THE DAY'S REQUESTS (`Request`), each part of the day with the
+        // bookings asked for then: not a time of the schedule's, so there is
+        // nothing there to close, change or book.
+        foreach ($bookings as $list) {
+            foreach ($list as $b) {
+                $at = (string) $b['starts_at'];
+                if (Request::partOf($at) === null) {
+                    continue;
+                }
+                $times[$at] ??= ['starts_at' => $at, 'label' => Schedule::timeName($at), 'at_once' => 0, 'scheduled' => false, 'offerings' => [],
+                                 'bookings' => [], 'closed' => false, 'reason' => '', 'started' => false, 'closed_here' => false, 'request' => true];
+                $times[$at]['bookings'][] = $b;
+            }
+        }
+        ksort($times);
         // WHAT CLOSES THE DAY ITSELF: a closure of every offering, every time.
         $whole   = array_values(array_filter($plan['closures'], static fn (array $c): bool => $c['offering_id'] === null && $c['times'] === []));
         $reasons = array_values(array_unique(array_filter(array_map(static fn (array $c): string => trim((string) $c['reason']), $whole))));

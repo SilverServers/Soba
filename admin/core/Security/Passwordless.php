@@ -13,7 +13,7 @@ use PDO;
  * SIGNING IN WITHOUT A PASSWORD — a code by email, or a sign-in link.
  *
  * Both are OFF until an administrator switches them on (Security →
- * Passwordless). They are a convenience, not a protection, so they do not ship
+ * Signing in). They are a convenience, not a protection, so they do not ship
  * switched on as the protections do. Both depend on mail, and say so where
  * they are set: a development install sends none, and a site with no sending
  * server hands mail to the host's own program, which may not deliver it.

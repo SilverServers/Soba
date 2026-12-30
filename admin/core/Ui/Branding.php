@@ -152,6 +152,29 @@ final class Branding
         return self::logoFor(Theme::isDark(Theme::paint($theme)['nav']), $theme);
     }
 
+    /**
+     * Whether a logo is more than twice as wide as it is tall, by its address
+     * (`barLogo()`): one the narrowest phones have no room to show readably.
+     * The library has a picture's size, and an SVG says its own.
+     */
+    public static function isWide(string $address): bool
+    {
+        $path = str_starts_with($address, BASE_URL) ? substr($address, strlen(BASE_URL)) : $address;
+        $row  = ($id = Media::idAt($path)) !== null ? Media::find($id) : null;
+        if ($row === null) {
+            return false;
+        }
+        [$wide, $tall] = [(float) ($row['width'] ?? 0), (float) ($row['height'] ?? 0)];
+        if ($tall <= 0 && ($row['mime_type'] ?? '') === 'image/svg+xml') {
+            $head = (string) @file_get_contents(Media::getFilePath($row), false, null, 0, 4096);
+            if (preg_match('/<svg\b[^>]*\bviewBox\s*=\s*["\']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i', $head, $m) === 1) {
+                [$wide, $tall] = [(float) $m[1], (float) $m[2]];
+            }
+        }
+
+        return $tall > 0 && $wide / $tall > 2;
+    }
+
     /** Whether the top bar shows a theme's logo alone, without the Site title beside it. */
     public static function barLogoAlone(string $theme): bool
     {

@@ -46,7 +46,8 @@ final class Staff
      * Every time on a day, of one offering or all, as staff see them: each
      * with its offering's title, the people booked on it, and the places left
      * for staff (0 once it is closed or has started), with the booking moved
-     * or restored left out.
+     * or restored left out. A request's time (`Request`) is never one of them,
+     * but for the booking moved's own, where its party is changed.
      *
      * @return list<array<string, mixed>>
      */
@@ -57,10 +58,11 @@ final class Staff
         }
         Schedule::inStep();
         $stmt = Database::getInstance()->prepare(
-            'SELECT t.id FROM booking_times t JOIN posts p ON p.id = t.offering_id
-              WHERE t.day = ?' . ($offeringId !== null ? ' AND t.offering_id = ?' : '') . ' ORDER BY t.starts_at, p.title, t.id'
+            "SELECT t.id FROM booking_times t JOIN posts p ON p.id = t.offering_id
+              WHERE t.day = ? AND (t.status <> '" . Request::STATUS . "' OR t.id = (SELECT b.time_id FROM bookings b WHERE b.id = ?))"
+            . ($offeringId !== null ? ' AND t.offering_id = ?' : '') . ' ORDER BY t.starts_at, p.title, t.id'
         );
-        $stmt->execute($offeringId !== null ? [$day, $offeringId] : [$day]);
+        $stmt->execute($offeringId !== null ? [$day, (int) $except, $offeringId] : [$day, (int) $except]);
         $live  = Availability::liveOn($day, $except);
         $rules = Availability::rules();
         $now   = new \DateTimeImmutable('now', Dates::zone());
@@ -145,7 +147,7 @@ final class Staff
         if ($id !== null && $tell && $confirmed) {
             $b = Booking::find($id);
             if ($b !== null) {
-                BookingMail::confirmed($b, $by);
+                BookingMail::confirmed([$b], $by);
             }
         }
 
@@ -180,12 +182,33 @@ final class Staff
                 $moved = $time['id'] !== (int) $b['time_id'];
                 Database::getInstance()->prepare('UPDATE bookings SET time_id = ?, party = ?' . ($moved ? ', reminder_sent_at = NULL' : '') . ' WHERE id = ?')
                     ->execute([$time['id'], $party, $id]);
+                if ($moved && (int) ($b['order_item_id'] ?? 0) > 0) {
+                    self::nameTime((int) $b['order_item_id'], $time);
+                }
                 $said  = ($moved ? 'Moved from ' . self::when($b) . ' to ' . Book::when($time) : 'Changed')
                        . ((int) $b['party'] !== $party ? ($moved ? ', ' : ' ') . 'for ' . self::people($party) . ' instead of ' . (int) $b['party'] : '') . '.';
                 Booking::log($id, $said, $by);
                 self::logPast($id, $broken, $by);
                 Lifecycle::noteOrder($b, 'The booking for ' . (string) $b['title'] . ' at ' . self::when($b) . ': ' . lcfirst($said), $by);
             });
+    }
+
+    /**
+     * A BOOKING'S LINE ON ITS ORDER names its time (`Commerce\Checkout`), and
+     * the emails print it: moved, it names the new one.
+     *
+     * @param array<string, mixed> $time `Book::time()`
+     */
+    private static function nameTime(int $orderItemId, array $time): void
+    {
+        $pdo  = Database::getInstance();
+        $line = $pdo->prepare('SELECT name FROM order_items WHERE id = ?');
+        $line->execute([$orderItemId]);
+        $name = (string) $line->fetchColumn();
+        $at   = mb_strrpos($name, ' — ');
+        if ($at !== false) {
+            $pdo->prepare('UPDATE order_items SET name = ? WHERE id = ?')->execute([mb_substr($name, 0, $at) . ' — ' . Book::when($time), $orderItemId]);
+        }
     }
 
     /**
@@ -263,7 +286,7 @@ final class Staff
             return 'This booking has no email address.';
         }
 
-        return BookingMail::confirmed($b, $by) ? null : 'The email could not be sent. Check Settings → Email.';
+        return BookingMail::confirmed([$b], $by) ? null : 'The email could not be sent. Check Settings → Email.';
     }
 
     /**

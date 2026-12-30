@@ -14,7 +14,7 @@ use Cms\Update\Release;
 use PDO;
 
 /**
- * TELLING SOMEONE — Activity log › Notifications.
+ * TELLING SOMEONE — Security → Activity and alerts → Alerts.
  *
  * ── THE CHANNELS ────────────────────────────────────────────────────────────
  * Slack (an incoming-webhook address), a Webhook (any address, sent the JSON
@@ -48,7 +48,7 @@ use PDO;
  * Each channel keeps its last result — the HTTP status, or whether the mail was
  * handed over — for its card on the Notifications tab. A broken address shows
  * as broken instead of as silence. A failed delivery still moves the cursor:
- * the Activity log holds every event, and a dead endpoint is not hammered.
+ * the activity log holds every event, and a dead endpoint is not hammered.
  */
 final class Alerts
 {
@@ -461,13 +461,13 @@ final class Alerts
             . "\n\nThe latest:\n\n"
             . implode("\n", array_map(static fn (string $l): string => '  ' . $l, $latest))
             . ($total > self::LISTED ? "\n  … and " . ($total - self::LISTED) . ' more' : '')
-            // Where to look: the Activity log has the door's events; the core
-            // files are listed on Security → Files, not in the log's tabs.
+            // Where to look: the activity log has the door's events; the core
+            // files are listed on Security → Protection, not in the log's tabs.
             . "\n\n" . implode("\n", array_filter([
                 array_diff(array_keys($counts), ['files']) !== []
-                    ? 'Everything is in the Activity log: ' . rtrim(\Cms\Helpers\Url::admin('security/activity'), '/') : null,
+                    ? 'Everything is in Security → Activity and alerts: ' . rtrim(\Cms\Helpers\Url::admin('security/activity'), '/') : null,
                 isset($counts['files'])
-                    ? 'Every file is listed on Security → Files: ' . rtrim(\Cms\Helpers\Url::admin('security/files'), '/') : null,
+                    ? 'Every file is listed on Security → Protection → Core files: ' . \Cms\Helpers\Url::admin(\Cms\Ui\SecurityScreens::path('files')) : null,
             ])) . "\n";
 
         return ['subject' => $subject, 'text' => $text, 'counts' => $counts];
@@ -556,10 +556,11 @@ final class Alerts
 
             return Mailer::send($to, '[' . $site . '] ' . $message['subject'], $message['text'])
                 ? 'Handed to ' . match (Mailer::transport()) {
-                    'log'   => 'the mail log (admin/logs/' . \Cms\Mail\MailLog::FILE . ')',
-                    'brevo' => 'Brevo',
-                    'smtp'  => trim((string) Option::get('smtp_host', '')),
-                    default => "this host's own mail",
+                    'log'       => 'the mail log (admin/logs/' . \Cms\Mail\MailLog::FILE . ')',
+                    'brevo'     => 'Brevo',
+                    'microsoft' => 'Microsoft 365',
+                    'smtp'      => (string) Mailer::smtp()?->host,
+                    default     => "this host's own mail",
                 } . ' for ' . count($to) . (count($to) === 1 ? ' address' : ' addresses')
                 : 'The mail could not be sent (Settings → Email).';
         }

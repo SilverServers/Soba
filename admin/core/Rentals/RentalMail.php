@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Cms\Rentals;
 
 use Cms\Commerce\Money;
+use Cms\Commerce\OrderMail;
 use Cms\Documents\Signing;
 use Cms\Helpers\Url;
 use Cms\Mail\Emails;
 use Cms\Mail\Mailer;
+use Cms\Models\Order;
 use Cms\SEO\Head;
+use Cms\Site\Words;
 
 /**
  * A RENTAL'S EMAILS TO ITS RENTER, each worded on Settings → Email as the
@@ -20,10 +23,19 @@ use Cms\SEO\Head;
  * signing. Each one's sending is on the rental's history. A delivered rental
  * is never sent to a pickup: its deposit is taken on delivery.
  *
+ * AN ORDER THAT IS ITS RENTALS ALONE SENDS NONE OF ITS OWN (`OrderMail::
+ * alone()`), so the emails that stand in for them carry what it comes to and
+ * how it is paid: the request, an estimate until it is confirmed; what
+ * confirms it; the receipt; and the reminder of the pickup while the fee is
+ * still to be taken. In an order with anything else in it, that is the
+ * order's to say.
+ *
  *   rental-confirmed         paid online and confirmed
  *   rental-request-received  a reservation request, waiting on staff
  *   rental-request-confirmed a request staff confirmed
  *   rental-request-declined  a request staff declined
+ *   rental-paid              the fee of one reserved, taken in person: a receipt
+ *   rental-moved             moved to other days (`Move`), when Email the renter is ticked
  *   rental-pickup-reminder   the day before pickup
  *   rental-return-reminder   the day it is due back
  *   rental-deposit-released  returned in good order, the deposit let go
@@ -40,8 +52,8 @@ use Cms\SEO\Head;
  */
 final class RentalMail
 {
-    public const KEYS = ['rental-confirmed', 'rental-request-received', 'rental-request-confirmed', 'rental-request-declined',
-        'rental-pickup-reminder', 'rental-return-reminder', 'rental-deposit-released', 'rental-deposit-kept', 'rental-deposit-refunded', 'rental-signed', 'rental-delivery-fee', 'rental-agreement', 'rental-charges'];
+    public const KEYS = ['rental-confirmed', 'rental-request-received', 'rental-request-confirmed', 'rental-request-declined', 'rental-paid',
+        'rental-moved', 'rental-pickup-reminder', 'rental-return-reminder', 'rental-deposit-released', 'rental-deposit-kept', 'rental-deposit-refunded', 'rental-signed', 'rental-delivery-fee', 'rental-agreement', 'rental-charges'];
 
     /** @param array<string, mixed> $rental */
     public static function confirmed(array $rental): bool
@@ -65,6 +77,25 @@ final class RentalMail
     public static function reservationDeclined(array $rental, string $reason = ''): bool
     {
         return self::send($rental, 'rental-request-declined', 'that the request was declined', [], ['reason' => $reason]);
+    }
+
+    /** The receipt of a rental paid after it was asked for, as at the counter. @param array<string, mixed> $rental */
+    public static function paid(array $rental): bool
+    {
+        return self::send($rental, 'rental-paid', 'a receipt for the fee');
+    }
+
+    /**
+     * Moved to other days: the new ones, the ones it had, and what to sign again.
+     *
+     * @param array<string, mixed> $rental as it now stands
+     * @param string               $was    its days before, in words
+     */
+    public static function moved(array $rental, string $was): bool
+    {
+        $sign = array_column(\Cms\Documents\Documents::againFor((int) $rental['id']), 'title');
+
+        return self::send($rental, 'rental-moved', 'the new days', [], ['was' => $was, 'sign' => implode(', ', $sign)]);
     }
 
     /** @param array<string, mixed> $rental */
@@ -184,11 +215,22 @@ final class RentalMail
      * it, its middle the rental's own facts.
      *
      * @param array<string, mixed>           $rental
-     * @param array<string, string>          $extra `reason` for a decline, `stage` for an agreement
+     * @param array<string, string>          $extra `reason` for a decline, `stage` for an agreement, `was` and `sign` for a move
      * @param list<array<string, mixed>>|null $lines its lines, else read (`Mail\Samples` gives its own)
      * @return array{subject: string, heading: string, text: string}
      */
     public static function compose(string $key, array $rental, array $extra = [], ?array $lines = null): array
+    {
+        return Words::plainly(static fn (): array => self::composed($key, $rental, $extra, $lines));
+    }
+
+    /**
+     * @param array<string, mixed>            $rental
+     * @param array<string, string>           $extra
+     * @param list<array<string, mixed>>|null $lines
+     * @return array{subject: string, heading: string, text: string}
+     */
+    private static function composed(string $key, array $rental, array $extra, ?array $lines): array
     {
         if (!in_array($key, self::KEYS, true)) {
             throw new \InvalidArgumentException('Not one of a rental\'s emails: ' . $key);
@@ -203,8 +245,14 @@ final class RentalMail
             'rental-request-received' => 'We will confirm it or say why we cannot, by email. Nothing has been charged: the fee and the deposit are taken '
                 . (!empty($rental['delivery']) ? 'on delivery.' : 'when you pick up.'),
             'rental-request-declined' => ($extra['reason'] ?? '') !== '' ? 'Why: ' . $extra['reason'] : '',
+            'rental-paid' => '',
+            'rental-moved' => 'It was ' . ($extra['was'] ?? '') . '.' . "\n\n"
+                . ((string) $rental['status'] === 'requested' ? 'We will confirm it or say why we cannot, by email.' : self::nextSteps($rental))
+                . (($extra['sign'] ?? '') !== '' ? "\n\n" . 'What you signed was for the days it had, so please sign again for the new ones, on your rental\'s page or '
+                    . (!empty($rental['delivery']) ? 'on delivery: ' : 'at pickup: ') . $extra['sign'] . '.' : ''),
             'rental-pickup-reminder' => self::pickupWords($rental),
-            'rental-return-reminder' => 'Please bring ' . (count($lines) === 1 ? 'it' : 'them') . ' back today' . (!empty($rental['delivery']) ? ', or have them ready for collection' : '') . '.',
+            'rental-return-reminder' => 'Please bring ' . (count($lines) === 1 ? 'it' : 'them') . ' back today'
+                . (($by = Times::dueTime((string) $rental['return_on'])) !== '' ? ' ' . $by : '') . (!empty($rental['delivery']) ? ', or have them ready for collection' : '') . '.',
             'rental-deposit-released' => 'Everything came back in good order, so the deposit of ' . Money::format($deposit) . ' was released'
                 . ((string) $rental['deposit_how'] === 'hold' ? ': the hold on your card is let go, and nothing was charged.' : '.'),
             'rental-deposit-kept' => Money::format((int) $rental['deposit_kept']) . ' of the deposit of ' . Money::format($deposit) . ' was kept for damage. Why: '
@@ -222,43 +270,71 @@ final class RentalMail
         // for; the time is in the next steps where they are said.
         $told   = in_array($key, ['rental-confirmed', 'rental-request-received', 'rental-request-confirmed'], true)
             ? Questions::text(Questions::details($rental, $key === 'rental-request-received')) : '';
-        $middle = 'Rental #' . (int) $rental['id'] . "\n" . $what . ($told !== '' ? "\n\n" . $told : '') . ($next !== '' ? "\n\n" . $next : '')
+        // WHAT IT COMES TO, its lines each with their days, in place of the days alone.
+        $money  = self::money($key, $rental);
+        $middle = 'Rental #' . (int) $rental['id'] . ($money !== '' ? "\n\n" . $money : "\n" . $what) . ($told !== '' ? "\n\n" . $told : '') . ($next !== '' ? "\n\n" . $next : '')
             . "\n\n" . 'Your rental\'s page:' . "\n" . $page;
         $site   = (string) (Head::globalTokens()['site_name'] ?? '');
         $name   = trim((string) $rental['name']);
         $filled = Emails::fill($key, ['site' => $site, 'name' => $name, 'first name' => Emails::firstName($name), 'rental' => '#' . (int) $rental['id'],
-            'pickup' => Basket::dayWords((string) $rental['pickup_on']), 'return' => Basket::dayWords((string) $rental['return_on'])]);
+            'pickup' => Basket::dayWords((string) $rental['pickup_on']), 'return' => Basket::dayWords((string) $rental['return_on']),
+            'due by' => Times::dueTime((string) $rental['return_on'])]);
 
-        return ['subject' => $filled['subject'], 'heading' => $filled['heading'], 'text' => Emails::text($filled, $middle, $site)];
+        return ['subject' => $filled['subject'], 'heading' => $filled['heading'], 'text' => Emails::text($filled, $middle, $money !== '' ? OrderMail::footer() : $site)];
+    }
+
+    /**
+     * WHAT THE RENTAL COMES TO AND HOW IT IS PAID (`OrderMail::money()`), on
+     * the emails an order of rentals alone sends in place of its own; '' on
+     * the others, and when the order has more in it and says so itself. The
+     * order is the rental's, or a preview's own (`order` and `items`).
+     *
+     * @param array<string, mixed> $rental
+     */
+    private static function money(string $key, array $rental): string
+    {
+        if (!in_array($key, ['rental-confirmed', 'rental-request-received', 'rental-request-confirmed', 'rental-paid', 'rental-pickup-reminder'], true)) {
+            return '';
+        }
+        $order = $rental['order'] ?? null;
+        if (!is_array($order)) {
+            $id    = (int) ($rental['order_id'] ?? 0);
+            $order = $id > 0 && OrderMail::alone($id) === 'rentals' ? Order::find($id) : null;
+        }
+        if ($order === null || ($key === 'rental-pickup-reminder' && in_array((string) $order['status'], Order::PAID, true))) {
+            return '';
+        }
+        // A REQUEST'S NEXT STEPS SAY THE FEE IS TAKEN IN PERSON ALREADY.
+        $unpaid = $key === 'rental-request-received' ? ''
+            : 'The fee is taken in person ' . (!empty($rental['delivery']) ? 'on delivery.' : 'at pickup.');
+
+        return OrderMail::money($order, is_array($rental['items'] ?? null) ? $rental['items'] : null, $unpaid, $key === 'rental-request-received');
     }
 
     /**
      * WHAT HAPPENS NEXT, for a confirmed rental: the pickup or the delivery,
-     * the deposit and how it is taken, and the return. A delivery names its
-     * fee once staff have quoted one, and says it is to come only until then;
-     * its deposit is taken on delivery, where a pickup's is taken at pickup.
+     * the deposit and how it is taken, while it is still to be, and the
+     * return, each with its time (`Times::ofRental()`). A delivery names its
+     * fee once it is quoted, and says it is to come only until then; its
+     * deposit is taken on delivery, where a pickup's is taken at pickup.
      *
      * @param array<string, mixed> $rental
      */
     public static function nextSteps(array $rental): string
     {
-        $deposit   = (int) $rental['deposit_total'];
+        $deposit   = Deposit::toTake($rental);
         $delivered = !empty($rental['delivery']);
         $fee       = self::feeWords($rental);
+        $times     = Times::ofRental($rental);
         $steps     = [];
         $steps[]   = $delivered
-            ? 'Delivery on ' . Basket::dayWords((string) $rental['pickup_on']) . ' to the address you gave' . ($fee !== '' ? '. ' . $fee : '; we will tell you its fee.')
-            : 'Pickup on ' . Basket::dayWords((string) $rental['pickup_on'])
-                . ((string) ($rental['pickup_time'] ?? '') !== '' ? ' at ' . Availability::timeName((string) $rental['pickup_time']) : '') . '. Bring photo ID.';
+            ? Words::label('rental_next_delivery' . ($fee !== '' ? '' : '_fee'), ['day' => Basket::dayWords((string) $rental['pickup_on']), 'fee' => $fee])
+            : Words::label('rental_next_pickup', ['when' => $times['pickup_words']]);
         if ($deposit > 0) {
-            $when    = $delivered ? 'On delivery' : 'At pickup';
-            $steps[] = match ((string) $rental['deposit_how']) {
-                'hold'   => $when . ' you approve a hold of ' . Money::format($deposit) . ' on your card for the deposit, from your phone. Nothing is charged, and it is released when everything is back in good order.',
-                'charge' => $when . ' the deposit of ' . Money::format($deposit) . ' is charged to your card, from your phone, and refunded when everything is back in good order.',
-                default  => 'The deposit of ' . Money::format($deposit) . ' is taken in person ' . ($delivered ? 'on delivery.' : 'at pickup.'),
-            };
+            $how     = in_array((string) $rental['deposit_how'], ['hold', 'charge'], true) ? (string) $rental['deposit_how'] : 'person';
+            $steps[] = Words::label('rental_next_' . $how . ($delivered ? '_delivery' : ''), ['amount' => Money::format($deposit)]);
         }
-        $steps[] = 'Return on ' . Basket::dayWords((string) $rental['return_on']) . '.';
+        $steps[] = $times['back_words'] . '.';
 
         return implode("\n", $steps);
     }
@@ -277,14 +353,14 @@ final class RentalMail
             return '';
         }
 
-        return (int) $fee === 0 ? 'Delivery is at no charge.' : 'The delivery fee is ' . Money::format((int) $fee) . ', paid in person.';
+        return (int) $fee === 0 ? Words::label('rental_fee_none') : Words::label('rental_fee', ['amount' => Money::format((int) $fee)]);
     }
 
     /** @param array<string, mixed> $rental */
     private static function pickupWords(array $rental): string
     {
         $words = self::nextSteps($rental);
-        if ((int) $rental['deposit_total'] > 0 && in_array((string) $rental['deposit_how'], ['hold', 'charge'], true)) {
+        if (Deposit::toTake($rental) > 0 && in_array((string) $rental['deposit_how'], ['hold', 'charge'], true)) {
             $words .= "\n\n" . 'Approve the deposit from your phone, here or from the code '
                 . (!empty($rental['delivery']) ? 'shown to you on delivery:' : 'at the counter:') . "\n" . Deposit::approvalUrl($rental);
         }
@@ -300,6 +376,12 @@ final class RentalMail
      */
     public static function alert(array $rental): bool
     {
+        return Words::plainly(static fn (): bool => self::alerted($rental));
+    }
+
+    /** @param array<string, mixed> $rental */
+    private static function alerted(array $rental): bool
+    {
         $to = trim(Settings::get('alert_email'));
         $to = $to !== '' ? $to : Mailer::adminAddress();
         if ($to === '' || filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
@@ -310,12 +392,17 @@ final class RentalMail
         $lines = Rental::lines((int) $rental['id']);
         $site  = (string) (Head::globalTokens()['site_name'] ?? '');
         $name  = trim((string) $rental['name']) !== '' ? trim((string) $rental['name']) : 'Rental #' . (int) $rental['id'];
+        // THE ONLY EMAIL STAFF GET OF AN ORDER OF RENTALS ALONE: what it comes
+        // to is on it, and what its renter wrote at the checkout.
+        $money = self::money('rental-request-received', $rental);
+        $note  = $money !== '' ? trim((string) (Order::find((int) $rental['order_id'])['customer_note'] ?? '')) : '';
         $body  = 'A reservation request waits for you to confirm or decline it.' . "\n\n"
-               . implode("\n", array_map(static fn (array $l): string => $l['title'] . ' × ' . (int) $l['quantity'] . ', '
-                   . Basket::spanWords((string) $l['pickup_on'], (string) $l['return_on']), $lines)) . "\n"
+               . ($money !== '' ? $money . "\n" : implode("\n", array_map(static fn (array $l): string => $l['title'] . ' × ' . (int) $l['quantity'] . ', '
+                   . Basket::spanWords((string) $l['pickup_on'], (string) $l['return_on']), $lines))) . "\n"
                . $name . "\n" . implode(' · ', array_filter([trim((string) $rental['email']), trim((string) $rental['phone'])])) . "\n"
                . (!empty($rental['delivery']) ? 'Delivery to: ' . trim((string) $rental['delivery_address']) . "\n" : '')
                . (($told = Questions::text(Questions::details($rental))) !== '' ? $told . "\n" : '')
+               . ($note !== '' ? "\n" . 'THEIR NOTES' . "\n" . $note . "\n" : '')
                . "\n" . 'Confirm it: ' . Alert::url($rental, 'confirm') . "\n"
                . 'Decline it: ' . Alert::url($rental, 'decline') . "\n"
                . 'Each link asks before it does anything, works for 72 hours, and stops working once the rental changes.' . "\n\n"

@@ -6,6 +6,7 @@ namespace Cms\Security;
 
 use Cms\Database\Database;
 use Cms\Models\Option;
+use Cms\Site\Words;
 use PDO;
 
 /**
@@ -51,9 +52,6 @@ final class Throttle
         self::ESCALATE_HOURS_KEY => '24',
         self::MESSAGE_KEY        => '',
     ];
-
-    /** The message when none is set. `{time}` becomes "20 minutes", "24 hours". */
-    public const DEFAULT_MESSAGE = 'Too many failed attempts. Try again in {time}.';
 
     /** Older failures never count, however many there were. */
     public const WINDOW_HOURS = 12;
@@ -405,22 +403,26 @@ final class Throttle
     /** What the sign-in page says to a locked-out address. */
     public static function message(array $lockout): string
     {
+        $time    = self::duration(self::minutesLeft($lockout));
         $message = self::settings()['message'];
-        if ($message === '') {
-            $message = self::DEFAULT_MESSAGE;
-        }
 
-        return str_replace('{time}', self::duration(self::minutesLeft($lockout)), $message);
+        return $message !== '' ? str_replace('{time}', $time, $message) : Words::label('sign_in_locked', ['time' => $time]);
+    }
+
+    /** That message when none is set, `{time}` left in it, as the box for one shows it. */
+    public static function defaultMessage(): string
+    {
+        return Words::plainly(static fn (): string => Words::label('sign_in_locked'));
     }
 
     /** "1 minute", "20 minutes", "2 hours", "24 hours" — rounded UP. */
     public static function duration(int $minutes): string
     {
         if ($minutes < 90) {
-            return $minutes === 1 ? '1 minute' : $minutes . ' minutes';
+            return Words::label($minutes === 1 ? 'minutes_one' : 'minutes_many', ['n' => $minutes]);
         }
         $hours = (int) ceil($minutes / 60);
 
-        return $hours === 1 ? '1 hour' : $hours . ' hours';
+        return Words::label($hours === 1 ? 'hours_one' : 'hours_many', ['n' => $hours]);
     }
 }

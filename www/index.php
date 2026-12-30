@@ -29,6 +29,7 @@ use Cms\Controllers\Admin\MenuController as AdminMenuController;
 use Cms\Controllers\Admin\ColumnController;
 use Cms\Controllers\Admin\GalleryController;
 use Cms\Controllers\Admin\FormController as AdminFormController;
+use Cms\Controllers\Admin\TicketController;
 use Cms\Controllers\Api\ExportController;
 use Cms\Controllers\Api\MenuController as ApiMenuController;
 use Cms\Controllers\Api\MediaController as ApiMediaController;
@@ -133,8 +134,8 @@ $parsedUrl = parse_url($config['base_url']);
 defined('BASE_URL')  || define('BASE_URL', rtrim($config['base_url'], '/'));
 defined('BASE_PATH') || define('BASE_PATH', $parsedUrl['path'] ?? '');
 
-// THE ADMIN LIVES AT /admin. Hiding it is one setting: Security → Login
-// protection → Sign-in address (`Security\LoginUrl`). A fixed admin
+// THE ADMIN LIVES AT /admin. Hiding it is one setting: Security → Signing
+// in → Sign-in address (`Security\LoginUrl`). A fixed admin
 // address in config.php (`admin_url_slug`) is no longer read; the updater
 // moves an install that had one onto the setting.
 define('ADMIN_URL_SLUG', 'admin');
@@ -175,6 +176,9 @@ session_set_cookie_params([
 if (isset($config['session_name']) && $config['session_name'] !== '') {
     session_name((string) $config['session_name']);
 }
+// …AND KEPT THAT LONG: PHP's own limit, and its folder shared with every other
+// site on the server, would end one sooner (`Security\Session::keepFor()`).
+\Cms\Security\Session::keepFor($sessionLifetime);
 
 // A SITE'S OWN TOOL (`Site\Tools`: admin/config/admin-tools.php, its entry in
 // admin/site/tools/) is handed over here, with the database and the session
@@ -182,25 +186,45 @@ if (isset($config['session_name']) && $config['session_name'] !== '') {
 // its own `icon()`. For any other address this returns at once.
 \Cms\Site\Tools::dispatch();
 
+// THE CUSTOMERS' TICKET PAGES (`Tickets\Portal`): every address on the host
+// name Tickets → Settings names, or under /ticket/ on a site that takes
+// tickets, is answered there and ends, with no session. Any other request
+// returns at once, having read nothing unless it came on another host name
+// than the site's.
+\Cms\Tickets\Portal::dispatch();
+
+// AN ADD-ON'S PUBLIC PAGE (`Addons\Addons`: an active add-on's `'public'`
+// address) is handed over here too, for the same reason: every address under
+// it goes to the add-on's entry, which draws its own page. For any other
+// address this returns at once.
+\Cms\Addons\Addons::dispatchPublic();
+
 // A SESSION ONLY WHERE ONE IS NEEDED (`Security\Session`).
 // The admin and the sign-in page, wherever it has moved, start one up
 // front; a visitor who already carries the cookie resumes theirs — a signed-in
 // editor previewing a draft, an unlocked page, a cart; anything else starts one
 // only when it needs one (`Session::ensure()`). An anonymous visitor to a
 // public page gets no session and no cookie: nothing for them to carry, no
-// write per hit, and a page a cache may keep.
+// write per hit, and a page a cache may keep. Nor does one at an admin address
+// once the sign-in page has moved: with no cookie they are not signed in, and a
+// session would say the address is there (`Security\LoginUrl::hidesAdmin()`).
 $sessionPath = '/' . ltrim((string) (strtok((string) ($_SERVER['REQUEST_URI'] ?? '/'), '?') ?: '/'), '/');
 if (BASE_PATH !== '' && str_starts_with($sessionPath, rtrim(BASE_PATH, '/'))) {
     $sessionPath = '/' . ltrim(substr($sessionPath, strlen(rtrim(BASE_PATH, '/'))), '/');
 }
 $sessionPath = $sessionPath === '/' ? '/' : rtrim($sessionPath, '/');
 \Cms\Security\Session::begin(
-    $sessionPath === '/' . ADMIN_URL_SLUG || str_starts_with($sessionPath, '/' . ADMIN_URL_SLUG . '/')
+    (!\Cms\Security\LoginUrl::enabled()
+        && ($sessionPath === '/' . ADMIN_URL_SLUG || str_starts_with($sessionPath, '/' . ADMIN_URL_SLUG . '/')))
     || (\Cms\Security\LoginUrl::enabled() && $sessionPath === \Cms\Security\LoginUrl::path())
 );
-// A PUBLIC PAGE ANSWERED TO A SIGNED-IN ACCOUNT may carry its way into the
-// admin (`Site\EditBar`), so no browser or proxy keeps it for anyone else.
-\Cms\Site\EditBar::begin();
+// A PUBLIC PAGE ANSWERED TO A SIGNED-IN ACCOUNT may show what a visitor's
+// does not (a private page, a scheduled entry, an unfinished product), so no
+// browser or proxy keeps it for anyone else.
+if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()
+    && \Cms\Auth\Auth::check() && \Cms\Site\Google::isPublic()) {
+    \Cms\Http\Cache::noStore(true);
+}
 // AND ONE ANSWERED TO A MEMBER may name them (`Members\Session`).
 \Cms\Members\Session::begin();
 
@@ -296,6 +320,8 @@ $router->addRoute('POST', '/cart/book',               [ShopController::class, 'b
 // A BOOKING'S OWN PAGE, and its calendar file once it is confirmed, by its token.
 $router->addRoute('GET',  '/booking/{token:[a-f0-9]{32}}',              [\Cms\Controllers\Public\BookingController::class, 'show']);
 $router->addRoute('GET',  '/booking/{token:[a-f0-9]{32}}/calendar.ics', [\Cms\Controllers\Public\BookingController::class, 'calendar']);
+// A BOOKING'S SIGNED COPIES, by its token (`Documents\Signing`).
+$router->addRoute('GET',  '/booking/{token:[a-f0-9]{32}}/documents/{sid:\d+}', [\Cms\Controllers\Public\BookingController::class, 'document']);
 // A REQUEST CONFIRMED OR DECLINED FROM STAFF'S EMAIL, with no sign-in (`Bookings\Alert`).
 $router->addRoute('GET',  '/booking/act/{token:[0-9a-z.]+}', [\Cms\Controllers\Public\BookingActController::class, 'show']);
 $router->addRoute('POST', '/booking/act/{token:[0-9a-z.]+}', [\Cms\Controllers\Public\BookingActController::class, 'act']);
@@ -307,6 +333,8 @@ $router->addRoute('GET',  '/cart/rent/quote',         [ShopController::class, 'q
 // A RENTAL'S OWN PAGE, its deposit's approval and its signed copies, by its token (`Rentals\*`).
 $router->addRoute('GET',  '/rental/{token:[a-f0-9]{32}}',                     [\Cms\Controllers\Public\RentalController::class, 'show']);
 $router->addRoute('GET',  '/rental/{token:[a-f0-9]{32}}/deposit',             [\Cms\Controllers\Public\RentalController::class, 'deposit']);
+$router->addRoute('GET',  '/rental/{token:[a-f0-9]{32}}/sign',                [\Cms\Controllers\Public\RentalController::class, 'sign']);
+$router->addRoute('POST', '/rental/{token:[a-f0-9]{32}}/sign',                [\Cms\Controllers\Public\RentalController::class, 'sign']);
 $router->addRoute('GET',  '/rental/{token:[a-f0-9]{32}}/documents/{sid:\d+}', [\Cms\Controllers\Public\RentalController::class, 'document']);
 $router->addRoute('GET',  '/rental/{token:[a-f0-9]{32}}/agreements/{aid:\d+}', [\Cms\Controllers\Public\RentalController::class, 'agreement']);
 // A RESERVATION REQUEST CONFIRMED OR DECLINED FROM STAFF'S EMAIL, with no sign-in (`Rentals\Alert`).
@@ -323,6 +351,8 @@ $router->addRoute('POST', '/account/leave',                    [\Cms\Controllers
 use Cms\Controllers\Public\MemberController;
 $router->addRoute('GET',  '/account/sign-in',                    [MemberController::class, 'signInPage']);
 $router->addRoute('POST', '/account/sign-in',                    [MemberController::class, 'signIn']);
+$router->addRoute('POST', '/account/passkey/options',            [MemberController::class, 'passkeyOptions']);
+$router->addRoute('POST', '/account/passkey',                    [MemberController::class, 'passkey']);
 $router->addRoute('POST', '/account/sign-out',                   [MemberController::class, 'signOut']);
 $router->addRoute('GET',  '/account/join',                       [MemberController::class, 'joinPage']);
 $router->addRoute('POST', '/account/join',                       [MemberController::class, 'join']);
@@ -336,6 +366,9 @@ $router->addRoute('GET',  '/account/purchases',                  [MemberControll
 $router->addRoute('GET',  '/account/settings',                   [MemberController::class, 'settingsPage']);
 $router->addRoute('POST', '/account/settings/details',           [MemberController::class, 'saveDetails']);
 $router->addRoute('POST', '/account/settings/password',          [MemberController::class, 'savePassword']);
+$router->addRoute('POST', '/account/settings/passkeys/options',  [MemberController::class, 'passkeyMake']);
+$router->addRoute('POST', '/account/settings/passkeys',          [MemberController::class, 'addPasskey']);
+$router->addRoute('POST', '/account/settings/passkeys/{id:\d+}/remove', [MemberController::class, 'removePasskey']);
 $router->addRoute('POST', '/account/delete',                     [MemberController::class, 'delete']);
 $router->addRoute('POST', '/account/keep',                       [MemberController::class, 'keep']);
 $router->addRoute('POST', '/account/courses/start',              [MemberController::class, 'startCourse']);
@@ -358,7 +391,7 @@ $router->addRoute('GET',  '/order/{key:[a-f0-9]+}',   [ShopController::class, 'o
 // -----------------------------------------------------------------------
 // Admin — auth
 //
-// THE SIGN-IN PAGE LIVES WHERE THE SETTING SAYS (Security → Login protection,
+// THE SIGN-IN PAGE LIVES WHERE THE SETTING SAYS (Security → Signing in,
 // `Security\LoginUrl`). /admin/login always has a route, because it is the
 // page while it has not moved and the not-found page once it has — and that
 // decision is made per request by `legacyLogin()`, not by leaving the address
@@ -410,7 +443,6 @@ $router->addRoute('POST', '/admin/pages/new',              [PageController::clas
 $router->addRoute('GET',  '/admin/pages/trash',            [PageController::class, 'showTrash']);
 $router->addRoute('GET',  '/admin/pages/{id:\d+}/edit',    [PageController::class, 'showEdit']);
 $router->addRoute('POST', '/admin/pages/{id:\d+}/edit',    [PageController::class, 'handleUpdate']);
-$router->addRoute('POST', '/admin/pages/{id:\d+}/copy',    [PageController::class, 'handleCopy']);
 // Its version in the second language (`Content\Translation`).
 $router->addRoute('POST', '/admin/pages/{id:\d+}/translate', [PageController::class, 'handleTranslate']);
 $router->addRoute('POST', '/admin/pages/{id:\d+}/share',   [PageController::class, 'handleShare']);
@@ -536,11 +568,25 @@ $router->addRoute('POST', '/admin/forms/spam/empty',                           [
 $router->addRoute('POST', '/admin/forms/spam/settings',                        [AdminFormController::class, 'handleSpamSettings']);
 $router->addRoute('GET',  '/admin/forms/{id:\d+}/edit',                        [AdminFormController::class, 'showEdit']);
 $router->addRoute('POST', '/admin/forms/{id:\d+}/edit',                        [AdminFormController::class, 'handleUpdate']);
-$router->addRoute('POST', '/admin/forms/{id:\d+}/copy',                        [AdminFormController::class, 'handleCopy']);
 $router->addRoute('POST', '/admin/forms/{id:\d+}/delete',                      [AdminFormController::class, 'handleDelete']);
 $router->addRoute('GET',  '/admin/forms/{id:\d+}/submissions',                 [AdminFormController::class, 'submissions']);
 $router->addRoute('GET',  '/admin/forms/{id:\d+}/submissions.csv',             [AdminFormController::class, 'exportCsv']);
 $router->addRoute('POST', '/admin/forms/{id:\d+}/mark-all-read',              [AdminFormController::class, 'handleMarkAllRead']);
+
+// SUPPORT TICKETS (`Tickets\Tickets`): the pool, a ticket, New ticket and Settings.
+$router->addRoute('GET',  '/admin/tickets',                                    [TicketController::class, 'index']);
+$router->addRoute('POST', '/admin/tickets/bulk',                               [TicketController::class, 'handleBulk']);
+$router->addRoute('GET',  '/admin/tickets/new',                                [TicketController::class, 'showCreate']);
+$router->addRoute('POST', '/admin/tickets/new',                                [TicketController::class, 'handleCreate']);
+$router->addRoute('GET',  '/admin/tickets/settings',                           [TicketController::class, 'settings']);
+$router->addRoute('POST', '/admin/tickets/settings',                           [TicketController::class, 'handleSettings']);
+$router->addRoute('POST', '/admin/tickets/settings/check-mail',                [TicketController::class, 'handleCheckMail']);
+$router->addRoute('POST', '/admin/tickets/upload',                             [TicketController::class, 'handleUpload']);
+$router->addRoute('GET',  '/admin/tickets/{number:\d+}',                       [TicketController::class, 'show']);
+$router->addRoute('POST', '/admin/tickets/{number:\d+}/reply',                 [TicketController::class, 'handleReply']);
+$router->addRoute('POST', '/admin/tickets/{number:\d+}/update',                [TicketController::class, 'handleUpdate']);
+$router->addRoute('POST', '/admin/tickets/{number:\d+}/unread',                [TicketController::class, 'handleUnread']);
+$router->addRoute('POST', '/admin/tickets/{number:\d+}/delete',                [TicketController::class, 'handleDelete']);
 
 // -----------------------------------------------------------------------
 // Admin — Appearance
@@ -625,6 +671,12 @@ $router->addRoute('POST', '/admin/tools/system-health/samples', [ToolsController
 $router->addRoute('POST', '/admin/tools/system-health/addresses', [ToolsController::class, 'replaceAddresses']);
 // Every email the site sent, and what came of it (`Mail\Sent`).
 $router->addRoute('GET', '/admin/tools/email-log', [\Cms\Controllers\Admin\EmailLogController::class, 'index']);
+// Tools → Add-ons (`Addons\Addons`): the list, a row's Activate, Deactivate and
+// Delete, and any of the three for several at once.
+$router->addRoute('GET',  '/admin/tools/addons',      [\Cms\Controllers\Admin\AddonsController::class, 'index']);
+$router->addRoute('POST', '/admin/tools/addons/bulk', [\Cms\Controllers\Admin\AddonsController::class, 'bulk']);
+$router->addRoute('POST', '/admin/tools/addons/{name:[a-z][a-z0-9-]{0,49}}/{action:activate|deactivate|delete}',
+    [\Cms\Controllers\Admin\AddonsController::class, 'act']);
 
 // Redirects — a tool of its own, not a tab on Settings → SEO;
 // `RedirectsController`'s header has the reasoning. The old address,
@@ -671,26 +723,18 @@ $router->addRoute('GET',  '/admin/tools/static-copy/{id:[0-9a-f-]+}/download', [
 // -----------------------------------------------------------------------
 use Cms\Controllers\Admin\SecurityController;
 $router->addRoute('GET',  '/admin/security',                          [SecurityController::class, 'overview']);
-$router->addRoute('GET',  '/admin/security/login-protection',         [SecurityController::class, 'loginProtection']);
-$router->addRoute('POST', '/admin/security/login-protection',         [SecurityController::class, 'saveLoginProtection']);
 $router->addRoute('GET',  '/admin/security/activity',                 [SecurityController::class, 'activity']);
+$router->addRoute('POST', '/admin/security/activity/alerts',          [SecurityController::class, 'saveAlerts']);
+$router->addRoute('POST', '/admin/security/activity/alerts/test',     [SecurityController::class, 'testAlert']);
 $router->addRoute('POST', '/admin/security/lockouts/{id:\d+}/lift',   [SecurityController::class, 'lift']);
-$router->addRoute('POST', '/admin/security/notifications',            [SecurityController::class, 'saveNotifications']);
-$router->addRoute('POST', '/admin/security/notifications/test',       [SecurityController::class, 'testNotification']);
 $router->addRoute('POST', '/admin/security/passwords/reset-all',     [SecurityController::class, 'resetAllPasswords']);
-$router->addRoute('GET',  '/admin/security/two-step',                 [SecurityController::class, 'twoStep']);
-$router->addRoute('POST', '/admin/security/two-step',                 [SecurityController::class, 'saveTwoStep']);
-// Signing in without a password (`Security\Passwordless`).
-$router->addRoute('GET',  '/admin/security/passwordless',             [SecurityController::class, 'passwordless']);
-$router->addRoute('POST', '/admin/security/passwordless',             [SecurityController::class, 'savePasswordless']);
-$router->addRoute('GET',  '/admin/security/temporary-access',         [SecurityController::class, 'temporaryAccess']);
-$router->addRoute('POST', '/admin/security/temporary-access',         [SecurityController::class, 'saveTemporaryAccess']);
-$router->addRoute('GET',  '/admin/security/https',                    [SecurityController::class, 'https']);
-$router->addRoute('POST', '/admin/security/https',                    [SecurityController::class, 'saveHttps']);
-$router->addRoute('GET',  '/admin/security/blocking',                 [SecurityController::class, 'blocking']);
-$router->addRoute('POST', '/admin/security/blocking',                 [SecurityController::class, 'saveBlocking']);
-// The CMS's own files against what shipped (`Security\FileCheck`).
-$router->addRoute('GET',  '/admin/security/files',                    [SecurityController::class, 'files']);
+// The three screens of settings, and each section at its own address (`Ui\SecurityScreens`).
+$router->addRoute('GET',  '/admin/security/{screen:signing-in|protection|access}[/{section:[a-z-]+}]', [SecurityController::class, 'show']);
+$router->addRoute('POST', '/admin/security/{screen:signing-in|protection|access}/{section:[a-z-]+}',   [SecurityController::class, 'save']);
+// The addresses these settings had before: a bookmark, or a link in an email already sent.
+foreach (array_keys(\Cms\Ui\SecurityScreens::MOVED) as $was) {
+    $router->addRoute('GET', '/admin/security/' . $was, [SecurityController::class, 'moved']);
+}
 
 // -----------------------------------------------------------------------
 // Admin — Settings
@@ -705,6 +749,9 @@ $router->addRoute('GET',  '/admin/settings/permalinks', [SettingsController::cla
 // `SettingsController::showPermalinks()` — because the router does not read
 // one. The slash has readers: `Url::page()`, and the 301 in `Url::settle()`.
 $router->addRoute('POST', '/admin/settings/permalinks', [SettingsController::class, 'handlePermalinks']);
+// AN ADOBE FONTS WEB PROJECT'S ID, and nothing else (`Site\AdobeFonts`).
+$router->addRoute('GET',  '/admin/settings/fonts',      [SettingsController::class, 'showFonts']);
+$router->addRoute('POST', '/admin/settings/fonts',      [SettingsController::class, 'handleFonts']);
 // THE THEME'S OWN WORDS, in each language the site has (`Site\Words`).
 $router->addRoute('GET',  '/admin/settings/branding',   [SettingsController::class, 'showBranding']);
 $router->addRoute('POST', '/admin/settings/branding',   [SettingsController::class, 'handleBranding']);
@@ -728,6 +775,7 @@ $router->addRoute('GET',  '/admin/settings/business',   [\Cms\Controllers\Admin\
 $router->addRoute('POST', '/admin/settings/business',   [\Cms\Controllers\Admin\BusinessController::class, 'save']);
 $router->addRoute('GET',  '/admin/settings/commerce',   [SettingsController::class, 'showCommerce']);
 $router->addRoute('POST', '/admin/settings/commerce',   [SettingsController::class, 'handleCommerce']);
+$router->addRoute('POST', '/admin/settings/commerce/stripe', [SettingsController::class, 'checkStripe']);
 $router->addRoute('GET',  '/admin/settings/api',                       [\Cms\Controllers\Admin\ApiSettingsController::class, 'show']);
 $router->addRoute('POST', '/admin/settings/api/keys',                  [\Cms\Controllers\Admin\ApiSettingsController::class, 'makeKey']);
 $router->addRoute('POST', '/admin/settings/api/keys/{id:\d+}/revoke',  [\Cms\Controllers\Admin\ApiSettingsController::class, 'revokeKey']);
@@ -914,7 +962,6 @@ foreach (Registry::all() as $contentTypeKey => $contentType) {
     $router->addRoute('GET',  "/admin/{$s}/{id:\\d+}/edit",   [ContentTypeController::class, 'showEdit',      $contentTypeKey]);
     $router->addRoute('POST', "/admin/{$s}/{id:\\d+}/edit",   [ContentTypeController::class, 'handleUpdate',  $contentTypeKey]);
     $router->addRoute('POST', "/admin/{$s}/{id:\\d+}/trash",  [ContentTypeController::class, 'handleTrash',   $contentTypeKey]);
-    $router->addRoute('POST', "/admin/{$s}/{id:\\d+}/copy",   [ContentTypeController::class, 'handleCopy',    $contentTypeKey]);
     // Its version in the second language (`Content\Translation`).
     $router->addRoute('POST', "/admin/{$s}/{id:\\d+}/translate", [ContentTypeController::class, 'handleTranslate', $contentTypeKey]);
     // A link that shows an entry not yet on the site (`Content\\Share`).
@@ -928,6 +975,8 @@ foreach (Registry::all() as $contentTypeKey => $contentType) {
     // saved, one to the trash, and their order within one parent.
     $router->addRoute('POST', "/admin/{$s}/rows",             [ContentTypeController::class, 'handleRowCreate', $contentTypeKey]);
     $router->addRoute('POST', "/admin/{$s}/order",            [ContentTypeController::class, 'handleOrder',     $contentTypeKey]);
+    // ITS FEED READ AT ONCE: Check now, on its list (`Content\FeedImport`).
+    $router->addRoute('POST', "/admin/{$s}/feed",             [ContentTypeController::class, 'handleFeedCheck', $contentTypeKey]);
     $router->addRoute('POST', "/admin/{$s}/{id:\\d+}/row",    [ContentTypeController::class, 'handleRowSave',   $contentTypeKey]);
     $router->addRoute('POST', "/admin/{$s}/{id:\\d+}/row/trash", [ContentTypeController::class, 'handleRowTrash', $contentTypeKey]);
     // A LESSON TO ANOTHER MODULE OF ITS COURSE (`Content\Courses`).
@@ -946,6 +995,7 @@ $router->addRoute('GET',  '/admin/members/{id:\d+}',           [\Cms\Controllers
 $router->addRoute('POST', '/admin/members/{id:\d+}',           [\Cms\Controllers\Admin\MemberController::class, 'update']);
 $router->addRoute('POST', '/admin/members/{id:\d+}/link',      [\Cms\Controllers\Admin\MemberController::class, 'sendLink']);
 $router->addRoute('POST', '/admin/members/{id:\d+}/sign-out',  [\Cms\Controllers\Admin\MemberController::class, 'signOut']);
+$router->addRoute('POST', '/admin/members/{id:\d+}/passkeys/{pid:\d+}/remove', [\Cms\Controllers\Admin\MemberController::class, 'removePasskey']);
 $router->addRoute('POST', '/admin/members/{id:\d+}/suspend',   [\Cms\Controllers\Admin\MemberController::class, 'suspend']);
 $router->addRoute('POST', '/admin/members/{id:\d+}/restore',   [\Cms\Controllers\Admin\MemberController::class, 'restore']);
 $router->addRoute('POST', '/admin/members/{id:\d+}/lift',      [\Cms\Controllers\Admin\MemberController::class, 'lift']);
@@ -978,6 +1028,7 @@ $router->addRoute('GET',  '/admin/bookings/new',                [AdminBookingCon
 $router->addRoute('POST', '/admin/bookings/new',                [AdminBookingController::class, 'store']);
 $router->addRoute('POST', '/admin/bookings/new/time',           [AdminBookingController::class, 'addTime']);
 $router->addRoute('GET',  '/admin/bookings/{id:\d+}',           [AdminBookingController::class, 'show']);
+$router->addRoute('GET',  '/admin/bookings/{id:\d+}/documents/{sid:\d+}', [AdminBookingController::class, 'document']);
 $router->addRoute('POST', '/admin/bookings/{id:\d+}/confirm',   [AdminBookingController::class, 'confirm']);
 $router->addRoute('POST', '/admin/bookings/{id:\d+}/decline',   [AdminBookingController::class, 'decline']);
 $router->addRoute('POST', '/admin/bookings/{id:\d+}/cancel',    [AdminBookingController::class, 'cancel']);
@@ -1019,6 +1070,8 @@ foreach (['confirm', 'decline', 'checkout', 'checkin', 'charges', 'card', 'depos
 $router->addRoute('GET',  '/admin/rentals/units/{id:\d+}/service', [\Cms\Controllers\Admin\RentalUnitController::class, 'show']);
 $router->addRoute('POST', '/admin/rentals/units/service',           [\Cms\Controllers\Admin\RentalUnitController::class, 'out']);
 $router->addRoute('POST', '/admin/rentals/outages/{id:\d+}/back',   [\Cms\Controllers\Admin\RentalUnitController::class, 'back']);
+$router->addRoute('GET',  '/admin/rentals/{id:\d+}/move',   [AdminRentalController::class, 'move']);
+$router->addRoute('POST', '/admin/rentals/{id:\d+}/move',   [AdminRentalController::class, 'moved']);
 $router->addRoute('GET',  '/admin/rentals/{id:\d+}/sign',   [AdminRentalController::class, 'sign']);
 $router->addRoute('POST', '/admin/rentals/{id:\d+}/sign',   [AdminRentalController::class, 'signed']);
 $router->addRoute('GET',  '/admin/rentals/{id:\d+}/documents/{sid:\d+}', [AdminRentalController::class, 'document']);
@@ -1183,6 +1236,9 @@ if ($redirect !== null) {
 // is the owner's to frame and cache as they like; the admin is not. `Door`
 // holds the list, because a site's own tools (`Site\Tools`) leave before this
 // point and must send the same one.
+//
+// Not to somebody the admin is hidden from (`LoginUrl::hidesAdmin()`): they are
+// about to be given a missing page, and it has a missing page's headers.
 // ----------------------------------------------------------------
 
 // Every admin route is written literally as `/admin/…` (the slug changes
@@ -1207,7 +1263,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($isAdminPath($requestPath) || str_
 }
 
 \Cms\Security\Door::everywhere();
-if ($isAdminPath($requestPath) || $requestPath === \Cms\Security\LoginUrl::path()) {
+if ($requestPath === \Cms\Security\LoginUrl::path()
+    || ($isAdminPath($requestPath) && !\Cms\Security\LoginUrl::hidesAdmin())) {
     \Cms\Security\Door::adminHeaders();
     // Before the form token or the router. The public site is not affected.
     \Cms\Security\Door::checkAddress();
@@ -1308,6 +1365,10 @@ if (!$exporting) {
     \Cms\Site\Tasks::onVisit();
     // And a shop webhook that failed, sent again when its next try is due (`Commerce\Webhooks`).
     \Cms\Commerce\Webhooks::onVisit();
+    // And the support tickets' mailbox, its customers' replies filed (`Tickets\Mailbox`).
+    \Cms\Tickets\Mailbox::onVisit();
+    // And the posts of a type that brings them in from a feed, read when due (`Content\FeedImport`).
+    \Cms\Content\FeedImport::onVisit();
     // A visit through a proxy config.php does not name, noted for System
     // health (`ClientIp::noteUnnamed()`): free unless one comes.
     \Cms\Security\ClientIp::noteUnnamed($_SERVER);
@@ -1379,14 +1440,13 @@ switch ($result[0]) {
         break;
 
     case Dispatcher::METHOD_NOT_ALLOWED:
-        // "Method not allowed" says the address exists. Signed out, with the
-        // sign-in page moved, an admin address says nothing of the kind.
+        // "Method not allowed" says the address exists, and naming what it
+        // takes says more. Signed out, with the sign-in page moved, an admin
+        // address answers as any missing page's does.
         if ($isAdminPath($requestPath) && !\Cms\Auth\Auth::check() && \Cms\Security\LoginUrl::enabled()) {
             \Cms\Security\LoginUrl::turnAway();
         }
 
-        http_response_code(405);
-        header('Allow: ' . implode(', ', $result[1]));
-        echo '405 Method Not Allowed';
+        \Cms\Helpers\Template::methodNotAllowed($result[1]);
         break;
 }

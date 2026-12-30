@@ -546,7 +546,11 @@
                     var img = tile.querySelector('img');
                     if (img) {
                         img.alt = current.alt || '';
-                        if (img.getAttribute('src') !== current.url) { img.src = current.url; }
+                        if (img.getAttribute('src') !== current.url) {
+                            // Its smaller copies are at new addresses too, or gone where the file is private now.
+                            if (data && data.srcset) { img.srcset = data.srcset; } else { img.removeAttribute('srcset'); }
+                            img.src = current.url;
+                        }
                         // The tile is a frame too: cut about the point just saved.
                         img.style.objectPosition = current.focus ? current.focus.x + '% ' + current.focus.y + '%' : '';
                     }

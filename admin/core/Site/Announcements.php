@@ -7,6 +7,8 @@ namespace Cms\Site;
 use Cms\ContentType\Registry;
 use Cms\Database\Database;
 use Cms\Helpers\Asset;
+use Cms\Helpers\LogNote;
+use Cms\Helpers\Theme;
 use Cms\Helpers\Url;
 use Cms\Models\Meta;
 use Cms\Models\Post;
@@ -24,7 +26,10 @@ use PDO;
  * WHERE THEY PRINT. `base.php` and the 404 page print `body()` straight after
  * `<body>`, as `Google::body()` is printed; a whole-page theme does the same,
  * and prints `slot('sidebar')` wherever it has a place of that name. Each
- * prints on public pages only, `body()` once a request.
+ * prints on public pages only, `body()` once a request. Their stylesheet is
+ * `head()`'s, on a page that may show one: `SEO\Head::render()` and the 404
+ * page print it before the theme's, so a theme's rule for the same class wins.
+ * A page whose head printed none gets it beside them.
  *
  * WHAT THE SCRIPT DOES (`www/assets/js/announcements.js`). Every one that
  * may show on the page is printed hidden, newest first; the script shows the
@@ -40,7 +45,9 @@ use PDO;
  * still to come.
  *
  * A theme restyles them by their classes (`www/assets/css/announcements.css`)
- * or draws its own from `forPath()`.
+ * or draws its own from `forPath()`, and says which of them a page takes
+ * (`waysOn()`): a page playing a live video is never covered by a pop-up,
+ * whatever the announcement says.
  */
 final class Announcements
 {
@@ -54,6 +61,9 @@ final class Announcements
         'slot'    => 'In a place the theme has',
     ];
 
+    /** One shown each way, as a sentence names it (`themeSays()`). */
+    private const ONE = ['banner' => 'a banner', 'modal' => 'a pop-up', 'slidein' => 'a slide-in', 'slot' => 'one in a slot'];
+
     /** The tones, and their words: each is the colour of an edge, never a background. */
     public const TONES = ['info' => 'Information', 'success' => 'Good news', 'warning' => 'Notice', 'alert' => 'Urgent'];
 
@@ -66,6 +76,10 @@ final class Announcements
     /** @var list<array<string, mixed>>|null this request's announcements, read once */
     private static ?array $live = null;
 
+    /** @var array<string, list<string>>|null the theme's say, `themeWays()`, read once */
+    private static ?array $ways = null;
+
+    private static bool $styled   = false;
     private static bool $assets   = false;
     private static bool $bodyDone = false;
 
@@ -133,15 +147,17 @@ final class Announcements
     }
 
     /**
-     * The address that previews one: the first page its Shows on names, or
-     * the front page, asking for it by its id.
+     * The address that previews one: the first page its Shows on names and the
+     * theme lets it show on, or the front page, asking for it by its id.
      */
-    public static function previewUrl(int $id, string $showOn = ''): string
+    public static function previewUrl(int $id, string $showOn = '', string $placement = 'banner'): string
     {
-        $at = '/';
+        $placement = isset(self::PLACEMENTS[$placement]) ? $placement : 'banner';
+        $at        = '/';
         foreach (preg_split('/\R/', $showOn) ?: [] as $line) {
             $line = trim($line);
-            if ($line !== '' && !str_contains($line, '*') && preg_match('#^([a-z][a-z0-9+.-]*:|//)#i', $line) !== 1) {
+            if ($line !== '' && !str_contains($line, '*') && preg_match('#^([a-z][a-z0-9+.-]*:|//)#i', $line) !== 1
+                && in_array($placement, self::waysOn($line), true)) {
                 $at = '/' . ltrim($line, '/');
                 break;
             }
@@ -186,14 +202,108 @@ final class Announcements
 
     /**
      * The announcements that show on this address: those whose Shows on names
-     * it, or names nothing, and whose Never on does not.
+     * it, or names nothing, whose Never on does not, and which show in a way
+     * the theme lets the page take.
      *
      * @return list<array<string, mixed>>
      */
     public static function forPath(string $path): array
     {
-        return array_values(array_filter(self::live(), static fn (array $a): bool =>
-            ($a['show_on'] === '' || self::matches($path, $a['show_on'])) && !self::matches($path, $a['never_on'])));
+        $live = self::live();
+        $ways = $live === [] ? [] : self::waysOn($path);
+
+        return array_values(array_filter($live, static fn (array $a): bool => in_array($a['placement'], $ways, true)
+            && ($a['show_on'] === '' || self::matches($path, $a['show_on'])) && !self::matches($path, $a['never_on'])));
+    }
+
+    /**
+     * THE WAYS A PAGE TAKES ONE, of `PLACEMENTS`. The theme has the last word:
+     * its theme.json names them by the page's address, written as Shows on
+     * writes it, with an empty list for none at all:
+     *
+     *     "announcements": {"/live": ["banner", "slidein"], "/checkout": []}
+     *
+     * A page it does not name takes them all; one that two of its addresses
+     * match takes what both allow. A translation takes what its page takes in
+     * the site's own language, named there once.
+     *
+     * @return list<string>
+     */
+    public static function waysOn(string $path): array
+    {
+        $ways = array_keys(self::PLACEMENTS);
+        $said = self::themeWays();
+        if ($said === []) {
+            return $ways;
+        }
+        $at = [$path];
+        if (Language::drawn() !== '' && self::normal($path) === self::normal(Google::path())) {
+            $at[] = (string) (\Cms\SEO\Head::alternates()[Language::own()] ?? $path);
+        }
+        foreach ($said as $address => $takes) {
+            foreach ($at as $one) {
+                if (self::matches($one, (string) $address)) {
+                    $ways = array_values(array_intersect($ways, $takes));
+                    break;
+                }
+            }
+        }
+
+        return $ways;
+    }
+
+    /**
+     * What theme.json says, each way checked against `PLACEMENTS`: address =>
+     * ways. One that is not a way is said in the log, at most hourly, and left
+     * out, so a misspelt one shows less on the page and never more.
+     *
+     * @return array<string, list<string>>
+     */
+    private static function themeWays(): array
+    {
+        if (self::$ways !== null) {
+            return self::$ways;
+        }
+        $out = [];
+        $bad = [];
+        foreach ((array) (Theme::active()['announcements'] ?? []) as $address => $ways) {
+            if (!is_array($ways) || trim((string) $address) === '') {
+                $bad[] = '"' . $address . '" does not name a page and a list of ways';
+                continue;
+            }
+            $out[(string) $address] = [];
+            foreach ($ways as $way) {
+                if (is_string($way) && isset(self::PLACEMENTS[$way])) {
+                    $out[(string) $address][] = $way;
+                } else {
+                    $bad[] = '"' . (is_scalar($way) ? (string) $way : gettype($way)) . '" (for ' . $address . ') is not one of '
+                        . implode(', ', array_keys(self::PLACEMENTS));
+                }
+            }
+        }
+        if ($bad !== []) {
+            LogNote::hourly('announcements_noted', 'Theme announcements left out: ' . implode('; ', $bad) . '.');
+        }
+
+        return self::$ways = $out;
+    }
+
+    /**
+     * The pages the theme limits, as a sentence for an announcement's screen;
+     * '' when it limits none.
+     */
+    public static function themeSays(): string
+    {
+        $said = [];
+        foreach (self::themeWays() as $address => $ways) {
+            $names  = array_map(static fn (string $way): string => self::ONE[$way], array_values(array_unique($ways)));
+            $last   = array_pop($names);
+            $said[] = '/' . ltrim((string) $address, '/') . ' takes '
+                . ($last === null ? 'none' : ($names === [] ? $last : implode(', ', $names) . ' or ' . $last) . ' only');
+        }
+        $end = array_pop($said);
+
+        return $end === null ? '' : 'This site\'s theme limits some pages: ' . ($said === [] ? $end : implode(', ', $said) . ', and ' . $end) . '.';
     }
 
     /**
@@ -230,6 +340,25 @@ final class Announcements
     }
 
     /**
+     * THEIR STYLESHEET, FOR THE HEAD, once a request: on a public page that
+     * may show one, before the theme's own (`SEO\Head::render()`). Linked in
+     * the body it came last, and a theme's rule for a banner lost to it.
+     */
+    public static function head(?string $path = null): string
+    {
+        if (self::$styled || !Google::isPublic()) {
+            return '';
+        }
+        $path  ??= Google::path();
+        $preview = self::previewed();
+        if (self::forPath($path) === [] && ($preview === null || !in_array($preview['placement'], self::waysOn($path), true))) {
+            return '';
+        }
+
+        return self::stylesheet() . "\n";
+    }
+
+    /**
      * A PAGE'S ANNOUNCEMENTS, for straight after `<body>`: every banner,
      * pop-up and slide-in that may show on it (a slot's are `slot()`'s), each
      * hidden until the script shows it, and the script and stylesheet. Once
@@ -242,10 +371,13 @@ final class Announcements
         }
         self::$bodyDone = true;
 
-        // THE ONE PREVIEWED comes first in its place, and only once.
+        // THE ONE PREVIEWED comes first in its place, and only once, where the
+        // theme lets it show at all.
+        $path  ??= Google::path();
         $preview = self::previewed();
-        $html    = $preview !== null && $preview['placement'] !== 'slot' ? self::markup($preview) : '';
-        foreach (self::forPath($path ?? Google::path()) as $a) {
+        $html    = $preview !== null && $preview['placement'] !== 'slot' && in_array($preview['placement'], self::waysOn($path), true)
+            ? self::markup($preview) : '';
+        foreach (self::forPath($path) as $a) {
             if ($a['placement'] !== 'slot' && $a['id'] !== ($preview['id'] ?? null)) {
                 $html .= self::markup($a);
             }
@@ -263,9 +395,11 @@ final class Announcements
         if (!Google::isPublic()) {
             return '';
         }
+        $path  ??= Google::path();
         $preview = self::previewed();
-        $html    = $preview !== null && $preview['placement'] === 'slot' && $preview['slot'] === $name ? self::markup($preview) : '';
-        foreach (self::forPath($path ?? Google::path()) as $a) {
+        $html    = $preview !== null && $preview['placement'] === 'slot' && $preview['slot'] === $name && in_array('slot', self::waysOn($path), true)
+            ? self::markup($preview) : '';
+        foreach (self::forPath($path) as $a) {
             if ($a['placement'] === 'slot' && $a['slot'] === $name && $a['id'] !== ($preview['id'] ?? null)) {
                 $html .= self::markup($a);
             }
@@ -278,6 +412,8 @@ final class Announcements
     public static function reset(): void
     {
         self::$live     = null;
+        self::$ways     = null;
+        self::$styled   = false;
         self::$assets   = false;
         self::$bodyDone = false;
     }
@@ -318,17 +454,27 @@ final class Announcements
             : '<div class="' . $class . '" role="region"' . $named . $data . ' hidden>' . $inner . '</div>';
     }
 
-    /** The stylesheet and the script, once a page. */
+    /** Their stylesheet's link, once a page. */
+    private static function stylesheet(): string
+    {
+        if (self::$styled) {
+            return '';
+        }
+        self::$styled = true;
+
+        return '<link rel="stylesheet" href="' . htmlspecialchars(Asset::sitePath('assets/css/announcements.css'), ENT_QUOTES, 'UTF-8') . '">';
+    }
+
+    /** The script, once a page, and the stylesheet where the head did not print it. */
     private static function assets(): string
     {
         if (self::$assets) {
             return '';
         }
         self::$assets = true;
-        $at = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 
-        return '<link rel="stylesheet" href="' . $at(Asset::sitePath('assets/css/announcements.css')) . '">'
-             . '<script src="' . $at(Asset::sitePath('assets/js/announcements.js')) . '" defer></script>';
+        return self::stylesheet()
+             . '<script src="' . htmlspecialchars(Asset::sitePath('assets/js/announcements.js'), ENT_QUOTES, 'UTF-8') . '" defer></script>';
     }
 
     /**

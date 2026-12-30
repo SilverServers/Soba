@@ -6,6 +6,7 @@ use Cms\Commerce\Countries;
 use Cms\Commerce\Money;
 use Cms\Models\Order;
 use Cms\Security\Csrf;
+use Cms\Site\Words;
 
 /**
  * /account — A CUSTOMER'S ORDERS, OR THE WAY IN (`Commerce\CustomerAccount`).
@@ -14,9 +15,6 @@ use Cms\Security\Csrf;
  * to it. Signed in: every order they have placed, each opening the page its
  * confirmation email links to, and the addresses their newest order went to,
  * which the next checkout starts from.
- *
- * Every sentence here is the system describing its own state or labelling its
- * own parts, and is marked so at its line.
  *
  * @var string|null                $email
  * @var list<array<string, mixed>> $orders
@@ -35,44 +33,44 @@ $address = static function (array $a, string $prefix): array {
 };
 ?>
 <div class="shop shop-account">
-    <h1 class="shop__title">Your orders</h1><?php /* audit-ok: the name of the page, which the system draws */ ?>
+    <h1 class="shop__title"><?= Words::say('orders_title') ?></h1>
 
     <?php if ($email === null): ?>
         <p class="shop__lede">
-            Type the email address you ordered with, and a link to sign in is sent to it. There is no password to remember.<?php /* audit-ok: the system saying how its own sign-in works */ ?>
+            <?= Words::say('orders_ask') ?>
         </p>
-        <form class="shop-panel shop-account__ask" method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('account')) ?>" data-account-ask><?php /* audit-ok: a route on this site */ ?>
+        <form class="shop-panel shop-account__ask" method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('account')) ?>" data-account-ask>
             <?= Csrf::field() ?>
             <div class="shop-field">
-                <label class="shop-field__label" for="account-email">Email address</label><?php /* audit-ok: a field's label */ ?>
+                <label class="shop-field__label" for="account-email"><?= Words::say('field_email') ?></label>
                 <input class="shop-field__input" type="email" id="account-email" name="email" required autocomplete="email">
             </div>
-            <button type="submit" class="shop-btn">Email me a link</button><?php /* audit-ok: the button names what it does */ ?>
+            <button type="submit" class="shop-btn"><?= Words::say('orders_send_link') ?></button>
         </form>
     <?php else: ?>
         <p class="shop__lede">
-            Signed in as <strong><?= htmlspecialchars($email) ?></strong>.<?php /* audit-ok: half a sentence around the customer's address */ ?>
+            <?= Words::html('orders_signed_in', ['email' => '<strong>' . htmlspecialchars($email) . '</strong>']) ?>
         </p>
 
         <section class="shop-panel" data-account-orders>
-            <h2 class="shop-panel__title">Orders</h2><?php /* audit-ok: a section heading */ ?>
+            <h2 class="shop-panel__title"><?= Words::say('orders') ?></h2>
             <?php if ($orders === []): ?>
-                <p>No orders with this address.</p><?php /* audit-ok: the system describing its own state */ ?>
+                <p><?= Words::say('orders_none') ?></p>
             <?php else: ?>
                 <table class="shop-table">
                     <thead>
                         <tr>
-                            <th scope="col">Order</th><?php /* audit-ok: a column header */ ?>
-                            <th scope="col">Date</th><?php /* audit-ok: a column header */ ?>
-                            <th scope="col">Status</th><?php /* audit-ok: a column header */ ?>
-                            <th scope="col" class="shop-table__num">Total</th><?php /* audit-ok: a column header */ ?>
+                            <th scope="col"><?= Words::say('col_order') ?></th>
+                            <th scope="col"><?= Words::say('col_date') ?></th>
+                            <th scope="col"><?= Words::say('col_status') ?></th>
+                            <th scope="col" class="shop-table__num"><?= Words::say('col_total') ?></th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php foreach ($orders as $o): ?>
                             <tr>
                                 <th scope="row" class="shop-table__name">
-                                    <a href="<?= htmlspecialchars(\Cms\Helpers\Url::page('order/' . (string) $o['order_key'])) ?>"><?= htmlspecialchars(Order::number($o)) ?></a><?php /* audit-ok: a route on this site, named by its number */ ?>
+                                    <a href="<?= htmlspecialchars(\Cms\Helpers\Url::page('order/' . (string) $o['order_key'])) ?>"><?= htmlspecialchars(Order::number($o)) ?></a>
                                 </th>
                                 <td><?= htmlspecialchars(\Cms\Helpers\Dates::short((string) $o['created_at'])) ?></td>
                                 <td><?= htmlspecialchars(Order::statusLabel((string) $o['status'])) ?></td>
@@ -87,13 +85,13 @@ $address = static function (array $a, string $prefix): array {
         <?php $billing = $address($last, 'billing'); $shipping = $address($last, 'shipping'); ?>
         <?php if ($billing !== [] || $shipping !== []): ?>
             <section class="shop-panel" data-account-addresses>
-                <h2 class="shop-panel__title">Your addresses</h2><?php /* audit-ok: a section heading */ ?>
-                <p class="shop-account__note">From your newest order: the next checkout starts with them.</p><?php /* audit-ok: the system describing what it does with them */ ?>
+                <h2 class="shop-panel__title"><?= Words::say('orders_addresses') ?></h2>
+                <p class="shop-account__note"><?= Words::say('orders_addresses_from') ?></p>
                 <div class="shop-account__places">
-                    <?php foreach (['Billing' => $billing, 'Delivery' => $shipping] as $title => $lines): ?>
+                    <?php foreach (['order_billing' => $billing, 'total_delivery' => $shipping] as $title => $lines): ?>
                         <?php if ($lines !== []): ?>
                             <div>
-                                <h3 class="shop-account__place-title"><?= htmlspecialchars($title) ?></h3><?php /* audit-ok: which address this is */ ?>
+                                <h3 class="shop-account__place-title"><?= Words::say($title) ?></h3>
                                 <address class="shop-address"><?= implode('<br>', array_map('htmlspecialchars', $lines)) ?></address>
                             </div>
                         <?php endif; ?>
@@ -108,14 +106,14 @@ $address = static function (array $a, string $prefix): array {
         <?php if (!empty($canKeep)): ?>
             <?php $keepErrors = is_array($keepErrors ?? null) ? $keepErrors : []; ?>
             <section class="shop-panel" data-account-keep>
-                <h2 class="shop-panel__title">Keep an account</h2><?php /* audit-ok: a section heading */ ?>
-                <p class="shop-account__note">Choose a password, and next time you can sign in with it rather than waiting for a link.</p><?php /* audit-ok: the system saying what an account does */ ?>
-                <form method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('account/keep')) ?>"><?php /* audit-ok: a route on this site */ ?>
+                <h2 class="shop-panel__title"><?= Words::say('orders_keep') ?></h2>
+                <p class="shop-account__note"><?= Words::say('orders_keep_why') ?></p>
+                <form method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('account/keep')) ?>">
                     <?= Csrf::field() ?>
-                    <?php foreach (['name' => ['Your name', 'text', 'name'], 'password' => ['Password', 'password', 'new-password']] as $key => [$label, $type, $auto]): /* audit-ok: fields' labels */ ?>
+                    <?php foreach (['name' => ['your_name', 'text', 'name'], 'password' => ['password', 'password', 'new-password']] as $key => [$label, $type, $auto]): ?>
                         <?php $message = (string) ($keepErrors[$key] ?? ''); ?>
                         <div class="shop-field<?= $message !== '' ? ' shop-field--error' : '' ?>">
-                            <label class="shop-field__label" for="account-keep-<?= htmlspecialchars($key) ?>"><?= htmlspecialchars($label) ?></label>
+                            <label class="shop-field__label" for="account-keep-<?= htmlspecialchars($key) ?>"><?= Words::say($label) ?></label>
                             <input class="shop-field__input" type="<?= htmlspecialchars($type) ?>" id="account-keep-<?= htmlspecialchars($key) ?>" name="<?= htmlspecialchars($key) ?>"
                                    autocomplete="<?= htmlspecialchars($auto) ?>" value="<?= $key === 'name' ? htmlspecialchars((string) ($keepErrors['name_value'] ?? '')) : '' ?>">
                             <?php if ($message !== ''): ?>
@@ -124,14 +122,14 @@ $address = static function (array $a, string $prefix): array {
                         </div>
                     <?php endforeach; ?>
                     <p class="shop-account__note"><?= htmlspecialchars(\Cms\Security\PasswordPolicy::summary()) ?></p>
-                    <button type="submit" class="shop-btn">Keep my account</button><?php /* audit-ok: the button names what it does */ ?>
+                    <button type="submit" class="shop-btn"><?= Words::say('orders_keep_button') ?></button>
                 </form>
             </section>
         <?php endif; ?>
 
-        <form method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('account/leave')) ?>" data-account-leave><?php /* audit-ok: a route on this site */ ?>
+        <form method="post" action="<?= htmlspecialchars(\Cms\Helpers\Url::page('account/leave')) ?>" data-account-leave>
             <?= Csrf::field() ?>
-            <button type="submit" class="shop-btn shop-btn--quiet">Sign out</button><?php /* audit-ok: the button names what it does */ ?>
+            <button type="submit" class="shop-btn shop-btn--quiet"><?= Words::say('sign_out') ?></button>
         </form>
     <?php endif; ?>
 </div>

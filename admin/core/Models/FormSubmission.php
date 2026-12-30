@@ -58,6 +58,27 @@ class FormSubmission
     }
 
     /**
+     * WHERE AN ANSWER LEADS on the submission's screen: an email address to
+     * write to it, a phone number to call it, a web address to open it. Only
+     * for a question of that kind, and only an answer that passes that kind's
+     * own check; '' for any other, which is shown as text. It was typed by
+     * anybody at all, so a web address goes to http or https and nothing else.
+     */
+    public static function linkFor(string $type, string $answer): string
+    {
+        $answer = trim($answer);
+
+        return match (true) {
+            $answer === ''    => '',
+            $type === 'email' => filter_var($answer, FILTER_VALIDATE_EMAIL) !== false
+                ? 'mailto:' . str_replace('%40', '@', rawurlencode($answer)) : '',
+            $type === 'tel'   => ($to = \Cms\ContentType\FieldDisplay::dialable($answer)) !== '' ? 'tel:' . $to : '',
+            $type === 'url'   => preg_match('~^https?://~i', $answer) === 1 && filter_var($answer, FILTER_VALIDATE_URL) !== false ? $answer : '',
+            default           => '',
+        };
+    }
+
+    /**
      * Find a single submission by ID. Decodes JSON.
      */
     public static function find(int $id): ?array
@@ -86,6 +107,8 @@ class FormSubmission
      *   is_read       true for a submission nobody needs to open (history)
      *   is_test       true for a test: one sent from the form's test address,
      *                 or a history import's test
+     *   quiz_score    a quiz's score, by points (`Forms\Quiz::mark()`)
+     *   quiz_result   the title of the quiz's result the taker was shown
      *   mail          what became of its emails, from a history import: one
      *                 record, or a list of them, each with `status` (a word:
      *                 delivered, pending, failed, suppressed, sent …), `note`
@@ -129,8 +152,8 @@ class FormSubmission
         // `id` is NULL unless one is given, and NULL takes the next number.
         $stmt = $pdo->prepare(
             'INSERT INTO form_submissions
-                (id, form_id, data, status, spam_reason, source_page, is_read, is_test, ip_address, user_agent, token_hash, submitted_at)
-             VALUES (:id, :fid, :data, :status, :reason, :page, :read, :test, :ip, :ua, :token, :at)'
+                (id, form_id, data, status, spam_reason, source_page, is_read, is_test, quiz_score, quiz_result, ip_address, user_agent, token_hash, submitted_at)
+             VALUES (:id, :fid, :data, :status, :reason, :page, :read, :test, :qscore, :qresult, :ip, :ua, :token, :at)'
         );
         try {
             self::insert($stmt, $id, $formId, $data, $status, $opts, $cut, $ipAddress, $at);
@@ -235,6 +258,8 @@ class FormSubmission
             ':page'   => $cut($opts['source_page'] ?? null, 500),
             ':read'   => !empty($opts['is_read']) ? 1 : 0,
             ':test'   => !empty($opts['is_test']) ? 1 : 0,
+            ':qscore' => is_int($opts['quiz_score'] ?? null) ? $opts['quiz_score'] : null,
+            ':qresult' => $cut($opts['quiz_result'] ?? null, 200),
             ':ip'     => $ipAddress !== null && $ipAddress !== '' ? mb_substr($ipAddress, 0, 45) : null,
             ':ua'     => $cut($opts['user_agent'] ?? null, 300),
             ':token'  => preg_match('/^[0-9a-f]{64}$/', (string) ($opts['token_hash'] ?? '')) === 1 ? $opts['token_hash'] : null,
@@ -339,15 +364,17 @@ class FormSubmission
      * reads the page's rows and nothing else.
      *
      * `$test`: true lists tests alone, false leaves them out, null both.
+     * `$result`: a quiz's result by its title as taken, '' those shown none,
+     * null every one (`scope()`).
      *
      * @return array{items: list<array<string, mixed>>, total: int}
      */
-    public static function page(string $status, ?int $formId, int $page, int $perPage, ?bool $test = null): array
+    public static function page(string $status, ?int $formId, int $page, int $perPage, ?bool $test = null, ?string $result = null): array
     {
         $pdo     = Database::getInstance();
         $perPage = max(1, min(999, $perPage));
         $page    = max(1, $page);
-        [$where, $args] = self::scope($status, $formId, $test);
+        [$where, $args] = self::scope($status, $formId, $test, $result);
 
         $ids = $pdo->prepare(
             "SELECT id FROM form_submissions WHERE $where
@@ -362,7 +389,7 @@ class FormSubmission
             $in   = implode(',', array_fill(0, count($idList), '?'));
             $rows = $pdo->prepare(
                 "SELECT s.id, s.form_id, s.data, s.status, s.spam_reason, s.source_page, s.is_read, s.is_test,
-                        s.ip_address, s.notified, s.submitted_at, f.title AS form_title
+                        s.quiz_score, s.quiz_result, s.ip_address, s.notified, s.submitted_at, f.title AS form_title
                  FROM form_submissions s JOIN forms f ON f.id = s.form_id
                  WHERE s.id IN ($in)
                  ORDER BY s.submitted_at DESC, s.id DESC"
@@ -374,13 +401,13 @@ class FormSubmission
             }
         }
 
-        return ['items' => $items, 'total' => self::count($status, $formId, $test)];
+        return ['items' => $items, 'total' => self::count($status, $formId, $test, $result)];
     }
 
-    /** How many a list holds; `$test` as `page()` reads it. */
-    public static function count(string $status, ?int $formId = null, ?bool $test = null): int
+    /** How many a list holds; `$test` and `$result` as `page()` reads them. */
+    public static function count(string $status, ?int $formId = null, ?bool $test = null, ?string $result = null): int
     {
-        [$where, $args] = self::scope($status, $formId, $test);
+        [$where, $args] = self::scope($status, $formId, $test, $result);
         $stmt = Database::getInstance()->prepare("SELECT COUNT(*) FROM form_submissions WHERE $where");
         $stmt->execute($args);
         return (int) $stmt->fetchColumn();
@@ -401,12 +428,32 @@ class FormSubmission
     }
 
     /**
-     * The WHERE for one list: a status, a form when the list has one, and
-     * tests alone or none when it asks.
+     * A quiz's received submissions by their result as taken: each title,
+     * with how many, then those shown none (title null), for the inbox's
+     * filter. From the index alone (`idx_form_submissions_quiz`).
+     *
+     * @return list<array{title: ?string, count: int}>
+     */
+    public static function quizResults(int $formId): array
+    {
+        $stmt = Database::getInstance()->prepare(
+            "SELECT quiz_result, COUNT(*) FROM form_submissions WHERE form_id = ? AND status = 'received'
+             GROUP BY quiz_result ORDER BY quiz_result IS NULL, quiz_result"
+        );
+        $stmt->execute([$formId]);
+
+        return array_map(static fn (array $r): array => ['title' => $r[0] === null ? null : (string) $r[0], 'count' => (int) $r[1]],
+            $stmt->fetchAll(PDO::FETCH_NUM));
+    }
+
+    /**
+     * The WHERE for one list: a status, a form when the list has one, tests
+     * alone or none when it asks, and one form's quiz result: a title as
+     * taken, or '' for those shown none.
      *
      * @return array{0: string, 1: list<int|string>}
      */
-    private static function scope(string $status, ?int $formId, ?bool $test = null): array
+    private static function scope(string $status, ?int $formId, ?bool $test = null, ?string $result = null): array
     {
         $status = $status === self::SPAM ? self::SPAM : self::RECEIVED;
         [$where, $args] = $formId !== null
@@ -415,6 +462,12 @@ class FormSubmission
         if ($test !== null) {
             $where .= ' AND is_test = ?';
             $args[]  = $test ? 1 : 0;
+        }
+        if ($result !== null && $formId !== null) {
+            $where .= $result === '' ? ' AND quiz_result IS NULL' : ' AND quiz_result = ?';
+            if ($result !== '') {
+                $args[] = $result;
+            }
         }
         return [$where, $args];
     }
@@ -432,14 +485,16 @@ class FormSubmission
      * one ended on (the time, then the id for a tie), on the same index a
      * list page uses, so the four-hundredth batch costs what the first did.
      *
+     * `$result`: one form's quiz result, as `page()` reads it.
+     *
      * @param callable(array<string, mixed>): void $each
      * @return int how many rows were handed over
      */
-    public static function eachReceived(?int $formId, callable $each, int $batch = 500): int
+    public static function eachReceived(?int $formId, callable $each, int $batch = 500, ?string $result = null): int
     {
         $pdo   = Database::getInstance();
         $batch = max(1, $batch);
-        [$where, $args] = self::scope(self::RECEIVED, $formId);
+        [$where, $args] = self::scope(self::RECEIVED, $formId, null, $result);
 
         $after = null;
         $count = 0;
@@ -451,7 +506,7 @@ class FormSubmission
                 array_push($bind, $after[0], $after[0], $after[1]);
             }
             $stmt = $pdo->prepare(
-                "SELECT id, form_id, data, source_page, ip_address, notified, is_test, submitted_at
+                "SELECT id, form_id, data, source_page, ip_address, notified, is_test, quiz_score, quiz_result, submitted_at
                  FROM form_submissions WHERE $where$more
                  ORDER BY submitted_at DESC, id DESC LIMIT " . $batch
             );

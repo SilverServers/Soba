@@ -12,6 +12,7 @@ use Cms\Helpers\Theme;
 use Cms\SEO\Head;
 use Cms\SEO\Schema;
 use Cms\SEO\Breadcrumbs;
+use Cms\Site\Words;
 use PDO;
 
 /**
@@ -230,9 +231,6 @@ class ContentTypeController
         $graph   = Schema::siteWide();
         $graph[] = Schema::breadcrumbList($breadcrumbItems);
 
-        // Edit {the type's entries}, its list in the admin (`Site\EditBar`).
-        \Cms\Site\EditBar::forList((string) $this->contentTypeKey);
-
         Head::set([
             'title'       => $title,
             'description' => $own['description'],
@@ -286,10 +284,10 @@ class ContentTypeController
 
     /** How a shop's list can be ordered, and the word for each. '' is the owner's own order. */
     private const SORTS = [
-        ''           => 'Featured',
-        'price'      => 'Price, low to high',
-        'price-desc' => 'Price, high to low',
-        'newest'     => 'Newest',
+        ''           => 'sort_featured',
+        'price'      => 'sort_price',
+        'price-desc' => 'sort_price_desc',
+        'newest'     => 'sort_newest',
     ];
 
     /**
@@ -321,7 +319,7 @@ class ContentTypeController
                 $query[(string) $taxKey] = $current;
             }
             $filters[(string) $taxKey] = [
-                'label'   => (string) ($tax['label_single'] ?? $tax['label'] ?? $taxKey),
+                'label'   => Words::taxonomyLabel($tax + ['key' => $taxKey], true),
                 'terms'   => $terms,
                 'current' => $current,
                 'id'      => $current !== '' ? $ids[$current] : 0,
@@ -332,7 +330,7 @@ class ContentTypeController
             'active'  => $query !== [],
             'query'   => $query !== [] ? '?' . http_build_query($query) : '',
             'sort'    => $sort,
-            'sorts'   => self::SORTS,
+            'sorts'   => array_map(static fn (string $phrase): string => Words::of($phrase), self::SORTS),
             'filters' => $filters,
         ];
     }

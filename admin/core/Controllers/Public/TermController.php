@@ -98,6 +98,7 @@ class TermController
         // links to its entry's page, and an entry whose type has none is data
         // for the site's own templates, not a page to list.
         [$paged, $pagedTypes] = Registry::withPagesSql('p');
+        $every  = $filed;
         $filed .= $paged;
         $params = array_merge($termIds, $pagedTypes);
 
@@ -107,6 +108,16 @@ class TermController
         $countStmt->execute($params);
         $total      = (int) $countStmt->fetchColumn();
         $totalPages = Paging::pages($total, $perPage);
+
+        // A PAGE THE THEME FILLS: its own template for this taxonomy can list
+        // entries that have no pages, so they count when the page is asked
+        // whether it is empty (`SEO\Sitemap::termRows()` asks the same).
+        $shows = $total > 0;
+        if (!$shows && Template::hasOwn('term', $this->taxonomyKey)) {
+            $any = $pdo->prepare("SELECT 1 FROM posts p WHERE $every AND " . \Cms\Models\Post::live('p') . ' LIMIT 1');
+            $any->execute($termIds);
+            $shows = $any->fetchColumn() !== false;
+        }
 
         // PAST THE LAST PAGE IS A 404 — the type archive's rule. Page 1 of an
         // empty term still answers (and is `noindex`, below): the term exists;
@@ -194,16 +205,13 @@ class TermController
             $title = Head::buildTitle($own, $tokens);
         }
 
-        // Edit this term, for a signed-in editor (`Site\EditBar`).
-        \Cms\Site\EditBar::forTerm($term + ['taxonomy_key' => $this->taxonomyKey]);
-
         Head::set([
             'title'       => $title,
             'description' => (string) ($term['description'] ?? ''),
             'canonical'   => $paged['canonical'],
             // A translated taxonomy's term page is in both languages, when it
             // lists something in this one; a later page, in its own.
-            'alternates'  => $page === 1 && $total > 0 && \Cms\Content\Translation::taxonomyTranslates((string) $taxonomy['key'])
+            'alternates'  => $page === 1 && $shows && \Cms\Content\Translation::taxonomyTranslates((string) $taxonomy['key'])
                 ? \Cms\Site\Language::versions(static fn (string $lang): string => \Cms\Helpers\Url::term($term, (string) $taxonomy['public_slug'], $lang)) : [],
             'prev'        => $paged['prev'],
             'next'        => $paged['next'],
@@ -213,7 +221,7 @@ class TermController
             // that ships fifty of those is fifty thin pages in an index. One
             // with entries asks for nothing of its own, and says what every
             // page does.
-            'robots'      => $total === 0 ? 'noindex, follow' : null,
+            'robots'      => $shows ? null : 'noindex, follow',
             'schema_json' => Schema::encode($graph),
             'feeds'       => array_values((array) ($taxonomy['content_types'] ?? [])),
         ]);

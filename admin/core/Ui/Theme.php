@@ -89,6 +89,9 @@ final class Theme
     /** The option listing the shipped themes the site deleted: a JSON list of their keys. */
     public const REMOVED_KEY = 'admin_themes_removed';
 
+    /** What a theme paints a button with where that is not its accent: at rest, and under the pointer. */
+    public const SOLID = ['--accent-solid', '--accent-solid-hover'];
+
     /** A site theme's key: its file name, plain enough for an attribute and a path. */
     private const KEY = '/^[a-z0-9][a-z0-9-]{0,40}$/';
 
@@ -316,6 +319,110 @@ final class Theme
     public static function stylesheet(string $key): ?string
     {
         return self::get($key)['key'] === $key ? self::get($key)['href'] : null;
+    }
+
+    /**
+     * WHAT A PAGE PRINTS AFTER A THEME'S OWN STYLESHEET so that its buttons
+     * keep to its own accent, or '' when nothing needs saying. The site's
+     * version of a green theme has the CMS's solid green beneath it, and a
+     * copy of one has it in its own file: wherever a rule of the stylesheet
+     * names another accent, for the page, the bar or any part of either, the
+     * green is taken off again there, and the button is that accent's.
+     */
+    public static function ownAccent(string $key): string
+    {
+        $key  = (string) self::get($key)['key'];
+        $file = (defined('PUBLIC_PATH') ? PUBLIC_PATH : '') . '/' . self::SITE_DIR . '/' . $key . '.css';
+
+        return is_file($file) ? self::withoutGreen($key, (string) file_get_contents($file)) : '';
+    }
+
+    /** The rules `ownAccent()` gives for a stylesheet under a key; public for `admin/bin/admin-theme.php`'s self-test. */
+    public static function withoutGreen(string $key, string $css): string
+    {
+        if (!isset(self::shippedTokens($key)['root']['--accent-solid']) && !str_contains($css, '--accent-solid')) {
+            return '';
+        }
+        $out = '';
+        foreach (ThemeFile::rules($css) as $rule) {
+            $off      = self::greenOff($rule['props']);
+            $selector = implode(', ', $rule['selectors']);
+            if ($off !== [] && !str_contains($selector, '<')) {
+                $out .= $selector . ' { ' . implode(' ', array_map(static fn (string $token): string => $token . ': initial;', $off)) . " }\n";
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * What a theme paints a button with, at rest and under the pointer, given
+     * its page's tokens: its solid colours, each null where it has none or
+     * where the one it has is the CMS's green beside another accent, and the
+     * button is the accent's.
+     *
+     * @param array<string, string> $tokens
+     * @return array{'--accent-solid': ?string, '--accent-solid-hover': ?string}
+     */
+    public static function solid(array $tokens): array
+    {
+        $off = self::greenOff($tokens);
+        $out = [];
+        foreach (self::SOLID as $token) {
+            $out[$token] = in_array($token, $off, true) ? null : ($tokens[$token] ?? null);
+        }
+
+        return $out;
+    }
+
+    /**
+     * THE SOLID GREEN, what the CMS's green themes paint a button with and
+     * anything else that has writing on it, since white does not read on their
+     * accent; and the accent it belongs to, with its pressed tones, the light
+     * themes' and the dark ones'. A site's own accent is its buttons' colour
+     * too (`solid()`, `ownAccent()`). Read from the token sheet, the one place
+     * these colours are written: each token's values across the themes the CMS
+     * ships that have a solid colour.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function green(): array
+    {
+        static $green = null;
+        if ($green === null) {
+            $green = array_fill_keys(['--accent', '--accent-strong', ...self::SOLID], []);
+            foreach (self::SHIPPED as $key) {
+                $root = self::shippedTokens($key)['root'];
+                foreach (isset($root['--accent-solid']) ? array_keys($green) : [] as $token) {
+                    $green[$token][] = (string) self::hex($root[$token] ?? '');
+                }
+            }
+            $green = array_map(static fn (array $values): array => array_values(array_unique($values)), $green);
+        }
+
+        return $green;
+    }
+
+    /**
+     * The solid colours a set of tokens takes off: the CMS's green, or one it
+     * does not set, beside an accent that is not the CMS's. A solid colour of
+     * its own always stands.
+     *
+     * @param array<string, string> $props
+     * @return list<string>
+     */
+    private static function greenOff(array $props): array
+    {
+        $other  = static fn (string $token): bool => isset($props[$token]) && !in_array(self::hex($props[$token]), self::green()[$token], true);
+        $accent = $other('--accent');
+        $off    = [];
+        foreach (['--accent-solid' => $accent, '--accent-solid-hover' => $accent || $other('--accent-strong')] as $token => $changed) {
+            if ($changed && (!isset($props[$token]) || in_array(self::hex($props[$token]), self::green()[$token], true))) {
+                $off[] = $token;
+            }
+        }
+
+        return $off;
     }
 
     /** Forget the site's themes, its options and config.php's list read this request: after one is written. */
@@ -557,7 +664,7 @@ final class Theme
             if (!in_array($want, $selectors, true)) {
                 continue;
             }
-            preg_match_all('/(--[a-z0-9-]+)\s*:\s*([^;]+);/i', $rule[2], $props, PREG_SET_ORDER);
+            preg_match_all('/(--[a-z0-9-]+)\s*:\s*([^;]+);/i', $rule[2] . ';', $props, PREG_SET_ORDER);
             $out = [];
             foreach ($props as $p) {
                 $out[strtolower($p[1])] = trim($p[2]);

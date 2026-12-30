@@ -10,6 +10,7 @@ use Cms\Helpers\Template;
 use Cms\Security\Csrf;
 use Cms\Security\Session;
 use Cms\SEO\Head;
+use Cms\Site\Words;
 
 /**
  * /account — A CUSTOMER'S ORDERS AND ADDRESSES, behind a link to their inbox
@@ -47,7 +48,7 @@ class AccountController
         $keepErrors = $_SESSION['account_keep_errors'] ?? [];
         unset($_SESSION['account_keep_errors']);
 
-        $this->render('shop/account.php', 'Your orders', compact('email', 'orders', 'last', 'canKeep', 'keepErrors'));
+        $this->render('shop/account.php', Words::of('orders_title'), compact('email', 'orders', 'last', 'canKeep', 'keepErrors'));
     }
 
     public function requestLink(array $vars = []): void
@@ -56,7 +57,7 @@ class AccountController
         CustomerAccount::sendLink((string) ($_POST['email'] ?? ''));
         // THE SAME SENTENCE WHATEVER WAS TYPED: the page never says who has
         // shopped here.
-        $this->notice('If that address has ordered here, a link to sign in is on its way to it.');
+        $this->notice(Words::of('account_said_link'));
         $this->redirect(BASE_URL . '/account');
     }
 
@@ -65,7 +66,7 @@ class AccountController
         $token = (string) ($vars['token'] ?? '');
         $good  = CustomerAccount::linkIsGood($token);
 
-        $this->render('shop/account-enter.php', 'Sign in', compact('token', 'good'));
+        $this->render('shop/account-enter.php', Words::of('sign_in'), compact('token', 'good'));
     }
 
     public function enter(array $vars = []): void
@@ -93,7 +94,7 @@ class AccountController
     {
         $this->requireCsrf();
         CustomerAccount::leave();
-        $this->notice('You are signed out.');
+        $this->notice(Words::of('account_said_out'));
         $this->redirect(BASE_URL . '/account');
     }
 

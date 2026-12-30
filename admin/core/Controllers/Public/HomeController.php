@@ -128,14 +128,21 @@ class HomeController
         // optional: an install with no `home` page gets the feed alone.
         $homeStmt = $pdo->prepare(
             "SELECT id, title, content FROM pages
-             WHERE slug = :slug AND " . \Cms\Models\Page::live() . " LIMIT 1"
+             WHERE slug = :slug AND " . \Cms\Models\Page::reachableSql() . " LIMIT 1"
         );
         // The one name for that page, which its address is written from too.
         $homeStmt->execute([':slug' => \Cms\Helpers\Url::FRONT_PAGE]);
         $intro = $homeStmt->fetch(PDO::FETCH_ASSOC) ?: null;
 
+        // THAT PAGE UNLISTED: this is its address, so its words are here, and
+        // search engines are asked to leave the front page out.
+        $unlisted = $intro !== null && \Cms\Models\Page::frontUnlisted();
+        if ($unlisted && !headers_sent()) {
+            header('X-Robots-Tag: noindex, nofollow');
+        }
+
         $navPages        = [];
-        $pageTitle       = 'Home';
+        $pageTitle       = \Cms\Site\Words::of('home');
 
         // SEO
         $tokens = Head::globalTokens();
@@ -179,7 +186,7 @@ class HomeController
             'og_type'     => 'website',
             'schema_json' => Schema::encode($graph),
             'feeds'       => \Cms\Content\Feed::types(),
-        ]);
+        ] + ($unlisted ? ['robots' => 'noindex, nofollow'] : []));
 
         ob_start();
         require Template::locate('home.php');

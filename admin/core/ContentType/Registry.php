@@ -121,6 +121,11 @@ class Registry
             // the text, or after the text; a field group's own Position wins —
             // migration 149, `fieldsPosition()`.
             'fields_position'  => '',
+            // POSTS BROUGHT IN FROM A FEED — migration 181, `Content\FeedImport`:
+            // ['from' => a publication's address or a feed's own, 'status' =>
+            // 'published' or 'private'], what each new post arrives as. NULL
+            // brings in nothing.
+            'feed'             => null,
             'nav_parent'   => null,   // string CT key to nest under, or null for top-level
             'nav_items'    => [],     // custom sidebar sub-items: [['label', 'slug'|'url', 'page_key'?, 'icon'?, 'role'?]], 'role' the least role that sees it
         ], $definition, ['key' => $key]); // key is always overwritten to match $key

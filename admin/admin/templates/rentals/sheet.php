@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 use Cms\Helpers\Url;
 use Cms\Rentals\Availability;
+use Cms\Rentals\Times;
 use Cms\Ui\RentalStatus;
 
 /**
  * THE DAY SHEET (`Controllers\Admin\RentalController::sheet()`): a day's
  * pickups and deliveries, in the order of their pickup times, and its
- * returns, each with the renter, a phone to tap, its items and units and a
- * pickup's time; on paper too.
+ * returns, each with the renter, a phone to tap, its items and units, a
+ * pickup's time and the time a return is due back by (`Rentals\Times`); on
+ * paper too.
  *
  * @var string               $day
  * @var array<string, mixed> $sheet `Rentals\Board::sheet()`
@@ -18,8 +20,9 @@ use Cms\Ui\RentalStatus;
 
 $row = static function (array $r, bool $out = false): string {
     $items = implode(', ', array_map(static fn (array $l): string => $l['title'] . ' ' . implode(', ', array_map(static fn (array $u): string => (string) $u['number'], $l['units'])), $r['lines']));
-    // A PICKUP'S TIME, as the renter gave it.
-    $items = ($out && (string) ($r['pickup_time'] ?? '') !== '' ? Availability::timeName((string) $r['pickup_time']) . ' · ' : '') . $items;
+    // A PICKUP'S TIME, as the renter gave it; a return's, the time it is due back by.
+    $at    = $out ? ((string) ($r['pickup_time'] ?? '') !== '' ? Availability::timeName((string) $r['pickup_time']) : '') : ucfirst(Times::dueTime((string) $r['return_on']));
+    $items = ($at !== '' ? $at . ' · ' : '') . $items;
     return '<div class="list__row" data-sheet-rental="' . (int) $r['id'] . '"><div class="entry-list__main">'
         . '<a class="list__row-link list__row-title" href="' . h(Url::admin('rentals/' . (int) $r['id'])) . '">' . h((string) $r['name']) . '</a>'
         . '<div class="list__row-sub">' . h($items) . (!empty($r['delivery']) ? ' · delivery: ' . h((string) $r['delivery_address']) : '') . '</div></div>'

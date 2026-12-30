@@ -121,12 +121,63 @@ namespace Cms\Helpers {
 
 namespace Cms\Site {
 
+    use Cms\Export\Receiver\Handler;
+
     /**
-     * The theme's words (`Helpers\Dates` asks them how a page writes its
-     * months): a copy's handler writes a date in an email as PHP does.
+     * THE SITE'S PHRASES, as the export wrote them down in each of its
+     * languages (`Export\Forms::words()`), said in the language of the page
+     * the form is on. A date in an email is written as PHP writes it.
      */
     final class Words
     {
+        /** @param array<string, string|int> $fill */
+        public static function of(string $key, array $fill = []): string
+        {
+            return self::fill(self::word($key, Handler::language() === 'second'), $fill);
+        }
+
+        /** @param array<string, string|int> $fill */
+        public static function say(string $key, array $fill = []): string
+        {
+            return htmlspecialchars(self::of($key, $fill), ENT_QUOTES, 'UTF-8');
+        }
+
+        /** @param array<string, string|int> $fill */
+        public static function label(string $key, array $fill = []): string
+        {
+            return self::of($key, $fill);
+        }
+
+        /** @param array<string, string|int> $fill what is filled in is HTML already */
+        public static function html(string $key, array $fill = []): string
+        {
+            return self::fill(htmlspecialchars(self::of($key), ENT_QUOTES, 'UTF-8'), $fill);
+        }
+
+        public static function word(string $key, bool $second): string
+        {
+            $words = Handler::config()['words'] ?? [];
+
+            return (string) ($words[$second ? 'second' : 'own'][$key] ?? $words['own'][$key] ?? '');
+        }
+
+        /** @return array{0: string, 1: string} */
+        public static function about(string $key): array
+        {
+            return [(string) (Handler::config()['words']['english'][$key] ?? ''), ''];
+        }
+
+        /** @param array<string, string|int> $fill */
+        private static function fill(string $phrase, array $fill): string
+        {
+            $swap = [];
+            foreach ($fill as $name => $value) {
+                $swap['{' . $name . '}'] = (string) $value;
+            }
+
+            return $swap === [] ? $phrase : strtr($phrase, $swap);
+        }
+
         public static function dateFormat(string $format, \DateTimeInterface $at): string
         {
             return $format;

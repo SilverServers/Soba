@@ -9,7 +9,7 @@ use Cms\Forms\Captcha;
 use Cms\Models\Option;
 
 /**
- * THE SIGN-IN PAGE'S CAPTCHA — Security → Blocking → CAPTCHA, on the sign-in
+ * THE SIGN-IN PAGE'S CAPTCHA — Security → Protection → CAPTCHA, on the sign-in
  * and lost-password forms.
  *
  * ── THE BUILT-IN QUESTION, AND ONLY THAT, ON THE SIGN-IN PAGE ───────────────

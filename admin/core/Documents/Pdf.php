@@ -31,10 +31,15 @@ use InvalidArgumentException;
  * English, French, Spanish, German and the other Western European languages,
  * with curly quotes, dashes, the euro sign, the ellipsis and the bullet.
  *
- * A character outside it, in another script or an emoji, prints as "?", and
- * lossy() says so, so a caller can tell before the document goes out. Printing
- * another script needs a font embedded in the file, and the only fonts the CMS
- * ships are WOFF2, which PHP cannot unpack without the Brotli extension. A
+ * A character outside it, in another script or an emoji, prints as its Unicode
+ * number in brackets, [U+2192] for an arrow, so nothing is lost and nothing
+ * passes for something else: missing() names such characters before a document
+ * is written, and lossy() says that one was. A value drawn as a picture where
+ * its text was typed, a name in Chinese by the browser it was typed in, prints
+ * as that picture (draws()), with its text behind it for a reader and for a
+ * search. Printing another script itself needs a font embedded in the file,
+ * and the only fonts the CMS ships are WOFF2, which PHP cannot unpack without
+ * the Brotli extension. A
  * space or hyphen with a twin inside Windows-1252 prints as the twin (the
  * narrow no-break space French puts before a colon is a no-break space), and
  * characters that print as nothing, a soft hyphen or a zero-width space, are
@@ -85,6 +90,16 @@ final class Pdf
      * memory.
      */
     private const MAX_PIXELS = 4_000_000;
+
+    /**
+     * A drawn line of text (`draws()`): `signature.js` draws it 68 pixels tall,
+     * at four pixels to the point, its letters standing on the 48th.
+     */
+    private const DRAWN_SCALE    = 0.25;
+    private const DRAWN_BASELINE = 48;
+
+    /** What stands for a typed value that could be neither printed nor drawn. */
+    public const KEPT = 'Kept as typed with the signing record';
 
     /**
      * Helvetica's advance widths, in thousandths of the type size, for the
@@ -151,8 +166,13 @@ final class Pdf
         0x2010 => 0x2D, 0x2011 => 0x2D, 0x2212 => 0x2D,
     ];
 
-    /** Characters that print as nothing: soft hyphen, zero-width space and joiners, word joiner, byte order mark. */
-    private const INVISIBLE = [0x00AD => true, 0x200B => true, 0x200C => true, 0x200D => true, 0x2060 => true, 0xFEFF => true];
+    /**
+     * Characters that print as nothing: soft hyphen, zero-width space and
+     * joiners, the marks of a direction, word joiner, the two that choose a
+     * sign's look (text or emoji), byte order mark.
+     */
+    private const INVISIBLE = [0x00AD => true, 0x200B => true, 0x200C => true, 0x200D => true, 0x200E => true, 0x200F => true, 0x2060 => true,
+        0xFE0E => true, 0xFE0F => true, 0xFEFF => true];
 
     /** @var list<list<string>> each page's drawing, in order */
     private array $pages = [];
@@ -167,6 +187,9 @@ final class Pdf
     private float $y = self::TOP;
 
     private bool $lossy = false;
+
+    /** @var array<string, string|null> values given as pictures, by their text; null for one with none (`draws()`) */
+    private array $drawnValues = [];
 
     /** The title as the footer prints it. */
     private string $footerTitle;
@@ -188,6 +211,44 @@ final class Pdf
     ) {
         $this->created     = $created !== null ? DateTimeImmutable::createFromInterface($created) : new DateTimeImmutable();
         $this->footerTitle = str_replace("\n", ' ', $this->encode($title));
+    }
+
+    /** Whether every character of a text can be printed. */
+    public static function prints(string $text): bool
+    {
+        return self::missing($text) === [];
+    }
+
+    /**
+     * The characters of a text that cannot be printed, each once, in the order
+     * they come.
+     *
+     * @return list<string>
+     */
+    public static function missing(string $text): array
+    {
+        $missing = [];
+        self::bytes($text, $missing);
+
+        return array_map(static fn (int $cp): string => mb_chr($cp, 'UTF-8') ?: "\u{FFFD}", array_keys($missing));
+    }
+
+    /**
+     * Values to print as pictures wherever they are a field's whole value or a
+     * mark's initials: text => PNG bytes, a line of text as `signature.js`
+     * draws one. Null for one there is no picture of: `KEPT` stands for it.
+     *
+     * @param array<string|int, string|null> $pictures
+     */
+    public function draws(array $pictures): self
+    {
+        foreach ($pictures as $text => $png) {
+            if (!self::prints((string) $text)) {
+                $this->drawnValues[trim((string) $text)] = $png;
+            }
+        }
+
+        return $this;
     }
 
     /** A title, in bold at 16 pt, kept on a page with the first lines of what follows. */
@@ -236,7 +297,10 @@ final class Pdf
         $widest = 0.0;
         foreach ($pairs as $label => $value) {
             $label  = $this->encode((string) $label);
-            $rows[] = [$label, $this->encode((string) $value)];
+            $typed  = trim((string) $value);
+            $known  = array_key_exists($typed, $this->drawnValues);
+            $png    = $this->drawnValues[$typed] ?? null;
+            $rows[] = [$label, $png !== null ? '' : $this->encode($known ? self::KEPT : (string) $value), $png !== null ? $typed : null];
             foreach (explode("\n", $label) as $part) {
                 $widest = max($widest, self::width($part, true, self::BODY));
             }
@@ -248,7 +312,7 @@ final class Pdf
         $valueX     = self::MARGIN + $labelWidth + self::COLUMN_GAP;
         $valueWidth = self::LINE - $labelWidth - self::COLUMN_GAP;
 
-        foreach ($rows as [$label, $value]) {
+        foreach ($rows as [$label, $value, $drawn]) {
             $left  = $this->wrap($label, true, self::BODY, $labelWidth);
             $right = $this->wrap($value, false, self::BODY, $valueWidth);
             $count = max(count($left), count($right));
@@ -257,7 +321,12 @@ final class Pdf
                 $this->room(self::BODY_LEADING);
                 $baseline = $this->baseline(self::BODY, self::BODY_LEADING);
                 $this->draw(self::text($left[$i] ?? '', true, self::BODY, self::MARGIN, $baseline));
-                $this->draw(self::text($right[$i] ?? '', false, self::BODY, $valueX, $baseline));
+                if ($drawn !== null && $i === 0) {
+                    // BESIDE ITS LABEL'S FIRST LINE, and after it for a reader.
+                    $this->drawnText($drawn, $valueX, $baseline, $valueWidth);
+                } else {
+                    $this->draw(self::text($right[$i] ?? '', false, self::BODY, $valueX, $baseline));
+                }
                 $this->y -= self::BODY_LEADING;
             }
             $this->gap(self::ROW_GAP);
@@ -278,6 +347,56 @@ final class Pdf
      * @throws InvalidArgumentException when the bytes are not a picture GD reads, or one too large to decode
      */
     public function image(string $pngBytes, float $widthPt, string $caption = ''): self
+    {
+        [$name, $w, $h] = $this->picture($pngBytes);
+
+        $lines  = trim($caption) === '' ? [] : $this->wrap($this->encode($caption), false, self::CAPTION, self::LINE);
+        $under  = $lines === [] ? 0.0 : 4.0 + count($lines) * self::CAPTION_LEADING;
+        $width  = min(max($widthPt, 1.0), self::LINE);
+        $height = $width * $h / $w;
+        $most   = max(self::TOP - self::MARGIN - $under, 72.0);
+        if ($height > $most) {
+            $width  *= $most / $height;
+            $height  = $most;
+        }
+        $this->room($height + $under);
+        $this->draw('q ' . self::num($width) . ' 0 0 ' . self::num($height) . ' ' . self::num(self::MARGIN) . ' '
+            . self::num($this->y - $height) . ' cm ' . $name . ' Do Q');
+        $this->drawn[count($this->pages) - 1][] = count($this->images);
+        $this->y -= $height;
+        if ($lines !== []) {
+            $this->y -= 4.0;
+            $this->lines($lines, false, self::CAPTION, self::CAPTION_LEADING);
+        }
+        $this->gap(self::PARAGRAPH_GAP);
+
+        return $this;
+    }
+
+    /**
+     * A drawn line of text at ($x, $baseline) on the current page, no wider
+     * than $most, with the text itself behind it: what a reader says and a
+     * search finds.
+     */
+    private function drawnText(string $text, float $x, float $baseline, float $most, bool $centred = false): void
+    {
+        [$name, $w, $h] = $this->picture((string) $this->drawnValues[$text]);
+        $scale = min(self::DRAWN_SCALE, $most / $w);
+        $width = $w * $scale;
+        $x    += $centred ? ($most - $width) / 2 : 0.0;
+        $this->draw('/Span << /ActualText ' . self::textString($text) . ' >> BDC q ' . self::num($width) . ' 0 0 ' . self::num($h * $scale) . ' ' . self::num($x) . ' '
+            . self::num($baseline - ($h - self::DRAWN_BASELINE) * $scale) . ' cm ' . $name . ' Do Q EMC');
+        $this->drawn[count($this->pages) - 1][] = count($this->images);
+    }
+
+    /**
+     * A picture's pixels taken into the file: the name it is drawn by, and its
+     * size in pixels.
+     *
+     * @return array{0: string, 1: int, 2: int}
+     * @throws InvalidArgumentException when the bytes are not a picture GD reads, or one too large to decode
+     */
+    private function picture(string $pngBytes): array
     {
         if ($pngBytes === '') {
             throw new InvalidArgumentException('The picture could not be read.');
@@ -321,29 +440,8 @@ final class Pdf
 
         // A picture with no transparency in it needs no mask.
         $this->images[] = ['width' => $w, 'height' => $h, 'rgb' => $rgb, 'alpha' => $clear ? $alpha : null];
-        $name           = '/Im' . count($this->images);
 
-        $lines  = trim($caption) === '' ? [] : $this->wrap($this->encode($caption), false, self::CAPTION, self::LINE);
-        $under  = $lines === [] ? 0.0 : 4.0 + count($lines) * self::CAPTION_LEADING;
-        $width  = min(max($widthPt, 1.0), self::LINE);
-        $height = $width * $h / $w;
-        $most   = max(self::TOP - self::MARGIN - $under, 72.0);
-        if ($height > $most) {
-            $width  *= $most / $height;
-            $height  = $most;
-        }
-        $this->room($height + $under);
-        $this->draw('q ' . self::num($width) . ' 0 0 ' . self::num($height) . ' ' . self::num(self::MARGIN) . ' '
-            . self::num($this->y - $height) . ' cm ' . $name . ' Do Q');
-        $this->drawn[count($this->pages) - 1][] = count($this->images);
-        $this->y -= $height;
-        if ($lines !== []) {
-            $this->y -= 4.0;
-            $this->lines($lines, false, self::CAPTION, self::CAPTION_LEADING);
-        }
-        $this->gap(self::PARAGRAPH_GAP);
-
-        return $this;
+        return ['/Im' . count($this->images), $w, $h];
     }
 
     /** A thin line across the page. */
@@ -366,14 +464,24 @@ final class Pdf
     public function initials(string $label, string $initials): self
     {
         $box   = 64.0;
+        $typed = trim($initials);
+        $drawn = ($this->drawnValues[$typed] ?? null) !== null;
+        if (!$drawn && array_key_exists($typed, $this->drawnValues)) {
+            // TOO NARROW A BOX FOR WHY: it is said with the mark's words.
+            $label   .= ' (' . lcfirst(self::KEPT) . ')';
+            $initials = '';
+        }
         $words = $this->wrap($this->encode($label), false, self::BODY, self::LINE - $box - self::COLUMN_GAP);
         $tall  = max(22.0, count($words) * self::BODY_LEADING + 8.0);
         $this->gap(self::ROW_GAP);
         $this->room($tall);
         $top = $this->y;
         $this->draw('q 0.75 w 0.3 G ' . self::num(self::MARGIN) . ' ' . self::num($top - $tall) . ' ' . self::num($box) . ' ' . self::num($tall) . ' re S Q');
-        $mark  = $this->encode($initials);
+        $mark  = $drawn ? '' : $this->encode($initials);
         $this->y = $top - ($tall - self::BODY_LEADING) / 2;
+        if ($drawn) {
+            $this->drawnText($typed, self::MARGIN + 4.0, $this->baseline(self::BODY, self::BODY_LEADING), $box - 8.0, true);
+        }
         $this->draw(self::text($mark, true, self::BODY, self::MARGIN + ($box - self::width($mark, true, self::BODY)) / 2, $this->baseline(self::BODY, self::BODY_LEADING)));
         $this->y = $top - ($tall - count($words) * self::BODY_LEADING) / 2;
         foreach ($words as $line) {
@@ -386,7 +494,7 @@ final class Pdf
         return $this;
     }
 
-    /** Whether a character could not be printed and became "?", in the title or the text so far. */
+    /** Whether a character could not be printed and stands as its number, in the title or the text so far. */
     public function lossy(): bool
     {
         return $this->lossy;
@@ -611,15 +719,31 @@ final class Pdf
 
     /**
      * UTF-8 as Windows-1252, the bytes the fonts print, with line breaks as
-     * "\n" and a tab as a space. A character it does not have becomes "?" and
-     * marks the document lossy; so do bytes that are not UTF-8.
+     * "\n" and a tab as a space. A character it does not have becomes its
+     * number in brackets and marks the document lossy.
      */
     private function encode(string $text): string
     {
-        if (!mb_check_encoding($text, 'UTF-8')) {
-            $text        = mb_scrub($text, 'UTF-8');
-            $this->lossy = true;
-        }
+        $missing     = [];
+        $bytes       = self::bytes($text, $missing);
+        $this->lossy = $this->lossy || $missing !== [];
+
+        return $bytes;
+    }
+
+    /**
+     * `encode()`'s work, with the code points it has no letter for. Those in a
+     * row share their brackets: [U+9673 U+5927].
+     *
+     * @param array<int, true> $missing filled in, by code point
+     */
+    private static function bytes(string $text, array &$missing): string
+    {
+        // Bytes that are not UTF-8 stand as U+FFFD, the sign for one that could not be read.
+        $was = mb_substitute_character();
+        mb_substitute_character(0xFFFD);
+        $text = mb_scrub($text, 'UTF-8');
+        mb_substitute_character($was);
         // A letter typed as a base and an accent (é as e and ´) is joined into
         // the one letter Windows-1252 has, where the extension that can is there.
         if (class_exists(\Normalizer::class)) {
@@ -628,28 +752,30 @@ final class Pdf
                 $text = $joined;
             }
         }
-        $text = str_replace(["\r\n", "\r"], "\n", $text);
-        $out  = '';
+        $text  = str_replace(["\r\n", "\r"], "\n", $text);
+        $out   = '';
+        $row   = [];   // the numbers of those it has no letter for, in a row
+        $close = static fn (array $row): string => $row !== [] ? '[' . implode(' ', $row) . ']' : '';
         foreach (unpack('N*', mb_convert_encoding($text, 'UTF-32BE', 'UTF-8')) ?: [] as $cp) {
-            if ($cp === 0x0A) {
-                $out .= "\n";
-            } elseif ($cp === 0x09) {
-                $out .= ' ';
-            } elseif ($cp < 0x20 || ($cp >= 0x7F && $cp < 0xA0) || isset(self::INVISIBLE[$cp])) {
-                continue;
-            } elseif ($cp <= 0xFF) {
-                $out .= chr($cp);
-            } elseif (isset(self::CP1252[$cp])) {
-                $out .= chr(self::CP1252[$cp]);
-            } elseif (isset(self::TWINS[$cp])) {
-                $out .= chr(self::TWINS[$cp]);
-            } else {
-                $out        .= '?';
-                $this->lossy = true;
+            $byte = match (true) {
+                $cp === 0x0A => "\n",
+                $cp === 0x09 => ' ',
+                $cp < 0x20, $cp >= 0x7F && $cp < 0xA0, isset(self::INVISIBLE[$cp]) => '',
+                $cp <= 0xFF => chr($cp),
+                isset(self::CP1252[$cp]) => chr(self::CP1252[$cp]),
+                isset(self::TWINS[$cp])  => chr(self::TWINS[$cp]),
+                default => null,
+            };
+            if ($byte === null) {
+                $row[]        = sprintf('U+%04X', $cp);
+                $missing[$cp] = true;
+            } elseif ($byte !== '') {
+                $out .= $close($row) . $byte;
+                $row  = [];
             }
         }
 
-        return $out;
+        return $out . $close($row);
     }
 
     /** A Windows-1252 string's width in thousandths of the type size. */

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Cms\Site\Words;
+
 /**
  * A COURSE'S OUTLINE — its modules, each with its lessons, as
  * `Content\Courses::outline()` gives them: on the course's page and beside a
@@ -17,11 +19,11 @@ declare(strict_types=1);
  */
 
 $current ??= null;
-$minutesWords = static fn (int $m): string => $m === 1 ? '1 minute' : $m . ' minutes';
+$minutesWords = static fn (int $m): string => Words::many('minutes', $m);
 ?>
-<nav class="course-outline" aria-label="<?= htmlspecialchars(($outline['label'] ?? 'Course') . ' contents') ?>" data-course-outline><?php /* audit-ok: the outline's name for screen readers */ ?>
+<nav class="course-outline" aria-label="<?= Words::say('course_contents', ['course' => (string) ($outline['label'] ?? \Cms\Content\Courses::label())]) ?>" data-course-outline>
     <p class="course-outline__totals" data-course-totals>
-        <?= (int) $outline['lessons'] ?> <?= (int) $outline['lessons'] === 1 ? 'lesson' : 'lessons' ?><?php /* audit-ok: a count and its noun */ ?>
+        <?= htmlspecialchars(Words::many('lessons', (int) $outline['lessons'])) ?>
         <?php if ((int) $outline['minutes'] > 0): ?> · <?= htmlspecialchars($minutesWords((int) $outline['minutes'])) ?><?php endif; ?>
     </p>
     <?php foreach ($outline['modules'] as $module): ?>
@@ -39,12 +41,12 @@ $minutesWords = static fn (int $m): string => $m === 1 ? '1 minute' : $m . ' min
                             <span<?= $current === $item['id'] ? ' aria-current="page"' : '' ?>><?= htmlspecialchars((string) $item['title']) ?></span>
                         <?php endif; ?>
                         <?php if (!empty($item['done'])): ?>
-                            <span class="course-outline__tag" data-course-done>Done</span><?php /* audit-ok: the system saying the member marked it done */ ?>
+                            <span class="course-outline__tag" data-course-done><?= Words::say('lesson_done_tag') ?></span>
                         <?php endif; ?>
                         <?php if ($item['free_preview']): ?>
-                            <span class="course-outline__tag" data-course-free>Free preview</span><?php /* audit-ok: the tick's own name, which the system draws */ ?>
+                            <span class="course-outline__tag" data-course-free><?= Words::say('lesson_free') ?></span>
                         <?php elseif (!$item['open']): ?>
-                            <span class="u-visually-hidden">(for the <?= htmlspecialchars($outline['noun'] ?? 'course') ?>'s members)</span><?php /* audit-ok: the system saying why this is not a link */ ?>
+                            <span class="u-visually-hidden"><?= Words::say('lesson_locked', ['course' => (string) ($outline['noun'] ?? \Cms\Content\Courses::noun())]) ?></span>
                         <?php endif; ?>
                         <?php if ((int) $item['minutes'] > 0): ?>
                             <span class="course-outline__minutes"><?= htmlspecialchars($minutesWords((int) $item['minutes'])) ?></span>
@@ -56,7 +58,7 @@ $minutesWords = static fn (int $m): string => $m === 1 ? '1 minute' : $m . ' min
     <?php endforeach; ?>
     <?php if (($outline['files'] ?? []) !== []): ?>
         <section class="course-outline__files" data-course-files>
-            <h3 class="course-outline__module-title">Files</h3><?php /* audit-ok: a section heading */ ?>
+            <h3 class="course-outline__module-title"><?= Words::say('course_files') ?></h3>
             <ul>
                 <?php foreach ($outline['files'] as $file): ?>
                     <li><a href="<?= htmlspecialchars((string) $file['url']) ?>"><?= htmlspecialchars((string) $file['title']) ?></a> <span class="course-outline__minutes"><?= htmlspecialchars((string) $file['size_words']) ?></span></li>

@@ -9,6 +9,8 @@ use Cms\Forms\Embed;
 use Cms\Forms\FieldTypes;
 use Cms\Forms\Sources;
 use Cms\Helpers\Url;
+use Cms\Site\Language;
+use Cms\Site\Words;
 use PDO;
 use RuntimeException;
 
@@ -45,7 +47,7 @@ final class Forms
      */
     public const CARRIED = [
         'Forms/Answers.php', 'Forms/Captcha.php', 'Forms/Embed.php', 'Forms/FieldTypes.php', 'Forms/Guard.php',
-        'Forms/Logic.php', 'Forms/Notify.php', 'Forms/Preview.php', 'Forms/Upload.php',
+        'Forms/Logic.php', 'Forms/Messages.php', 'Forms/Notify.php', 'Forms/Preview.php', 'Forms/Quiz.php', 'Forms/Upload.php',
         'Helpers/Dates.php', 'Http/Cache.php', 'Media/Optimizer.php', 'Security/ClientIp.php',
         // How Guard and ClientIp read the copy's own config/config.php.
         'Site/ConfigFile.php',
@@ -91,7 +93,7 @@ final class Forms
     /** Where a form in the copy posts, and asks for its fresh token. */
     public static function action(int $formId): string
     {
-        return Url::path(self::FOLDER . '/send.php') . '?form=' . $formId;
+        return Url::path(self::FOLDER . '/send.php') . '?form=' . $formId . (Language::drawn() !== '' ? '&lang=' . Language::drawn() : '');
     }
 
     /**
@@ -135,7 +137,7 @@ final class Forms
     public static function noscript(string $words): string
     {
         $words = trim($words);
-        return '<noscript><p class="cms-form__instead">Sending this form needs JavaScript.'
+        return '<noscript><p class="cms-form__instead">' . Words::say('form_noscript')
              . ($words !== '' ? ' ' . htmlspecialchars($words, ENT_QUOTES, 'UTF-8') : '') . '</p></noscript>';
     }
 
@@ -174,6 +176,8 @@ final class Forms
             'base_path'  => rtrim((string) (parse_url($address, PHP_URL_PATH) ?? ''), '/'),
             'site_name'  => self::siteName($address),
             'options'    => self::options(),
+            'language'   => ['second' => Language::second(), 'prefix' => Language::prefix()],
+            'words'      => self::words(),
             'smtp'       => self::smtp(),
         ];
         self::write($dir . '/config/config.php', "<?php\n\n"
@@ -255,6 +259,35 @@ final class Forms
         ];
     }
 
+    /** The phrases a form is answered with, below: what it asks for by its start, and one more. */
+    private const PHRASES = '/^(?:(?:form|captcha|number)_|list_or$)/';
+
+    /**
+     * THE PHRASES THE CARRIED CLASSES SAY (`Site\Words`), as this site words
+     * them: in its own language, in its second when it has one, and the English
+     * that ships, which `Forms\Messages` knows a form was made with.
+     *
+     * @return array{own: array<string, string>, second: array<string, string>, english: array<string, string>}
+     */
+    private static function words(): array
+    {
+        $out = ['own' => [], 'second' => [], 'english' => []];
+        foreach (\Cms\Site\BuiltInWords::GROUPS as $phrases) {
+            foreach (array_keys($phrases) as $key) {
+                if (preg_match(self::PHRASES, $key) !== 1) {
+                    continue;
+                }
+                $out['own'][$key]     = Words::word($key, false);
+                $out['english'][$key] = Words::about($key)[0];
+                if (Language::second() !== '') {
+                    $out['second'][$key] = Words::word($key, true);
+                }
+            }
+        }
+
+        return $out;
+    }
+
     /** The settings the carried classes read, from the site's. */
     private static function options(): array
     {
@@ -274,16 +307,16 @@ final class Forms
         return $out;
     }
 
-    /** The site's SMTP server, for somebody to finish by hand — never its password. */
+    /** The site's SMTP server (`Mail\Smtp`), for somebody to finish by hand — never its password. */
     private static function smtp(): array
     {
-        $get = static fn (string $k, string $d = ''): string => (string) (\Cms\Models\Option::get($k, $d) ?? $d);
+        $smtp = \Cms\Mail\Mailer::smtp();
         return [
-            'host'       => $get('smtp_host'),
-            'port'       => (int) $get('smtp_port', '587'),
-            'username'   => $get('smtp_username'),
+            'host'       => $smtp->host ?? '',
+            'port'       => $smtp->port ?? 587,
+            'username'   => $smtp->username ?? '',
             'password'   => '',
-            'encryption' => $get('smtp_encryption', 'tls'),
+            'encryption' => $smtp->encryption ?? 'tls',
         ];
     }
 

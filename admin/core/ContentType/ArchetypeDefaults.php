@@ -294,6 +294,18 @@ class ArchetypeDefaults
                     'min'          => '1',
                     'width'        => 'half',
                 ],
+                // BOOKED BY REQUEST: the field is the switch. Blank, it is booked
+                // at its times from the schedule; a number, it is asked for on a
+                // day at least that many days ahead and a morning or afternoon,
+                // and staff confirm each (`Bookings\Request`).
+                [
+                    'key'          => 'booking_request_days',
+                    'label'        => 'Booked by request, days ahead',
+                    'type'         => 'number',
+                    'min'          => '0',
+                    'width'        => 'half',
+                    'instructions' => 'Blank: booked at its times. A number: asked for on a day at least that many days ahead, morning or afternoon, and confirmed by you.',
+                ],
             ],
 
             // ── AN ITEM RENTED BY THE DAY (`Rentals\*`) ─────────────────────
@@ -435,7 +447,7 @@ class ArchetypeDefaults
                     'label'        => 'Its button says',
                     'type'         => 'text',
                     'width'        => 'half',
-                    'instructions' => 'Left blank, Read more (Settings → Words).',
+                    'instructions' => 'Left blank, Read more (Settings → Site text).',
                     'logic'        => ['action' => 'show', 'match' => 'all',
                                        'rules' => [['field' => 'announcement_link', 'op' => 'not_empty', 'value' => '']]],
                 ],

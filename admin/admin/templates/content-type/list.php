@@ -100,6 +100,9 @@ use Cms\Ui\Status;
  * @var array<string, mixed>|null             $group        what the list is grouped by (`StaffView::groupBy()`), or null
  * @var array<int, string>                    $groupOf      each row's value in it, '' for none
  * @var array<string, mixed>|null             $bulkReport
+ * @var array{from: string, status: string, by: ?int}|null $feed  where its posts come from (`Content\FeedImport::of()`), null for none or for a role below editor
+ * @var array<string, mixed>|null             $feedRead     its feed's last read (`FeedImport::state()`)
+ * @var array{type: string, error: string, came: int}|null $feedChecked  what Check now just did, once
  * @var int                                   $trashedCount
  * @var array<string, mixed>                  $user
  */
@@ -223,6 +226,75 @@ ob_start();
                 </div>
             </div>
         <?php endif; ?>
+    <?php endif; ?>
+
+    <?php // POSTS BROUGHT IN FROM A FEED (`Content\FeedImport`), for a type that
+          // names one: where from, its last read, what came in and anything
+          // that went wrong, with Check now, which reads it at once. What Check
+          // now just did is said once, as a flash; an error is said by the
+          // alert, which stays while the last read failed. ?>
+    <?php if ($feed !== null): ?>
+        <?php if ($feedChecked !== null && $feedChecked['error'] === ''): ?>
+            <div class="flashes">
+                <div class="flash flash--success" data-feed-checked>
+                    <?= h($feedChecked['came'] === 0 ? 'Nothing new came in.' : $feedChecked['came'] . ' new post' . ($feedChecked['came'] === 1 ? '' : 's') . ' came in.') ?>
+                </div>
+            </div>
+        <?php endif; ?>
+        <?php if ($feedRead !== null && (string) ($feedRead['error'] ?? '') !== ''): ?>
+            <div class="alert alert--danger alert--compact" data-feed-error>
+                <?= icon('triangle-exclamation', 'alert__icon icon', '', 15) ?>
+                <div>
+                    <p class="alert__title">Its feed could not be read</p>
+                    <p class="alert__text"><?= h((string) $feedRead['error']) ?></p>
+                </div>
+            </div>
+        <?php endif; ?>
+        <div class="form-card" data-feed>
+            <div class="form-card__section">
+                <div class="panel-head">
+                    <?= panel_title('Brought in from a feed', 'feed-in') ?>
+                    <form class="form-inline" method="post" action="<?= h(Url::admin($adminSlug . '/feed')) ?>">
+                        <?= Csrf::field() ?>
+                        <button type="submit" class="btn btn--sm" data-feed-check>Check now</button>
+                    </form>
+                </div>
+                <div class="kv-list">
+                    <div class="kv-list__row">
+                        <span class="kv-list__key">From</span>
+                        <span class="kv-list__val" data-feed-from><?= h($feed['from']) ?></span>
+                    </div>
+                    <div class="kv-list__row">
+                        <span class="kv-list__key">Last read</span>
+                        <span class="kv-list__val" data-feed-last><?= h($feedRead === null ? 'Not read yet.' : \Cms\Content\FeedImport::lastRead($feedRead)) ?></span>
+                    </div>
+                    <?php if ($feedRead !== null && ((array) ($feedRead['came'] ?? []) !== [] || (array) ($feedRead['skipped'] ?? []) !== [])): ?>
+                        <?php // Each a link to its entry; those that came without
+                              // their picture named after them, once for each
+                              // reason, and then each post not brought in, and why. ?>
+                        <?php $noPicture = [];
+                        foreach ((array) ($feedRead['came'] ?? []) as $came) {
+                            if (isset($came['picture'])) {
+                                $noPicture[(string) $came['picture']][] = '“' . (string) ($came['title'] ?? '') . '”';
+                            }
+                        } ?>
+                        <div class="kv-list__row">
+                            <span class="kv-list__key">What came in</span>
+                            <div class="kv-list__val" data-feed-came>
+                                <?php foreach (array_values((array) ($feedRead['came'] ?? [])) as $i => $came): ?><?= $i > 0 ? ', ' : '' ?><a class="link" href="<?= h(Url::admin($adminSlug . '/' . (int) ($came['id'] ?? 0) . '/edit')) ?>"><?= h((string) ($came['title'] ?? '')) ?></a><?php endforeach; ?>
+                                <?php foreach ($noPicture as $why => $titles): ?>
+                                    <p class="form-help" data-feed-no-picture>Came without a picture: <?= h(implode(', ', $titles)) ?>. <?= h((string) $why) ?></p>
+                                <?php endforeach; ?>
+                                <?php foreach ((array) ($feedRead['skipped'] ?? []) as $skip): ?>
+                                    <p class="form-help" data-feed-skipped>“<?= h((string) ($skip['title'] ?? '')) ?>” was not brought in: <?= h((string) ($skip['why'] ?? '')) ?>.</p>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <p class="form-help">Read at most once an hour, on the site's timetable. New posts arrive <?= h(\Cms\Content\FeedImport::STATUSES[$feed['status']] ?? 'Private, for review') ?>, and each links to the post it came from.</p>
+            </div>
+        </div>
     <?php endif; ?>
 
     <?php if ($allCount === 0): ?>
@@ -608,7 +680,7 @@ ob_start();
                       && \Cms\ContentType\ArchetypeDefaults::isHandOrdered($contentType['archetypes'] ?? [])): ?>
             <p class="form-help" data-arrange-parent>Choose one <?= h(strtolower((string) $parentType['label_single'])) ?> above to arrange its <?= h(strtolower($label)) ?> by dragging.</p>
         <?php endif; ?>
-        <div class="list entry-list entry-list--select entry-list--copy<?= $showBulk ? '' : ' entry-list--no-bulk' ?><?= $showMeta ? '' : ' entry-list--no-meta' ?><?= $arrange !== null ? ' entry-list--arrange' : '' ?>"<?= $arrange !== null ? ' data-arrange="' . h($arrange['url']) . '"' . ($arrange['parent'] > 0 ? ' data-arrange-parent="' . (int) $arrange['parent'] . '"' : '') : '' ?> id="entry-list"<?= $listColumns !== [] ? ' style="--entry-cols: ' . h(implode(' ', array_map([\Cms\ContentType\ListColumns::class, 'track'], $listColumns))) . '"' : '' ?>>
+        <div class="list entry-list entry-list--fit entry-list--copy<?= $showBulk ? '' : ' entry-list--no-bulk' ?><?= $showMeta ? '' : ' entry-list--no-meta' ?><?= $arrange !== null ? ' entry-list--arrange' : '' ?>"<?= $arrange !== null ? ' data-arrange="' . h($arrange['url']) . '"' . ($arrange['parent'] > 0 ? ' data-arrange-parent="' . (int) $arrange['parent'] . '"' : '') : '' ?> id="entry-list"<?= $listColumns !== [] ? ' style="' . h(\Cms\ContentType\ListColumns::style($listColumns)) . '"' : '' ?>>
             <?php // THE HEADING ROW — the redirects list's precedent (`.rd-list__head`):
                   // a `.list__row` itself, so each label sits on the grid of the
                   // cells it names and cannot drift from them. It carries the
@@ -835,13 +907,9 @@ ob_start();
                             <button type="button" class="icon-btn" data-arrange-down aria-label="Down one" data-tip="Down one"><?= icon('arrow-down', 'icon icon--sm') ?></button>
                         <?php endif; ?>
                         <a class="btn btn--sm" href="<?= h($editUrl) ?>">Edit</a>
-                        <?php // AN ENTRY COPIED to start the next one: Private;
-                              // a product's with no codes and no stock of its
-                              // own yet. ?>
-                        <form class="form-inline" method="post" action="<?= h(Url::admin($adminSlug . '/' . $id . '/copy')) ?>">
-                            <?= Csrf::field() ?>
-                            <button type="submit" class="link link--xs">Copy</button>
-                        </form>
+                        <?php // THE NEXT ONE STARTED FROM THIS (`Content\Copy`): the
+                              // new entry's screen, filled in, nothing saved. ?>
+                        <a class="link link--xs" href="<?= h(Url::admin($adminSlug . '/new') . '?copy=' . $id) ?>">Copy</a>
                         <form class="form-inline" method="post"
                               action="<?= h(Url::admin($adminSlug . '/' . $id . '/trash')) ?>"
                               data-confirm="Move &ldquo;<?= h((string) $post['title']) ?>&rdquo; to the trash?"

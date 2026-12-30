@@ -162,6 +162,9 @@ try {
             echo "  applying {$id}\n";
         });
         $left = $migrator->pending();
+        foreach ($migrator->addonFailures() as $name => $why) {
+            echo "  add-on {$name} is deactivated: {$why}\n";
+        }
         echo 'Applied ' . count($ran) . '. Pending now: ' . count($left) . ".\n";
         $code = $left === [] ? 0 : 1;
     }
@@ -181,9 +184,6 @@ try {
         fwrite(STDERR, "This site's first account is already set up; --admin-user and --admin-email name only a new site's.\n");
     }
     if ($first !== null) {
-        if ($adminEmail !== null) {
-            \Cms\Models\Option::set('admin_email', $adminEmail);
-        }
         // What LoginUrl needs to build the address, as security.php gives it.
         defined('ROOT_PATH') || define('ROOT_PATH', $admin);
         defined('BASE_URL') || define('BASE_URL', rtrim((string) ($settings['base_url'] ?? ''), '/'));

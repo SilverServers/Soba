@@ -8,6 +8,7 @@ use Cms\Content\Courses;
 use Cms\Members\Access;
 use Cms\Members\Member;
 use Cms\Models\Order;
+use Cms\Site\Words as Phrases;
 
 /**
  * TURNING A CART AND A FORM INTO AN ORDER — and refusing to, when it should.
@@ -86,6 +87,20 @@ final class Checkout
         'shipping_name', 'shipping_line1',
     ];
 
+    /** Each field's label, as the site says it (`Site\Words`); `FIELDS` names them in English. */
+    private const LABELS = [
+        'email' => 'field_email', 'phone' => 'field_phone', 'name' => 'field_full_name', 'line1' => 'field_address', 'line2' => 'field_address_2',
+        'city'  => 'field_city', 'region' => 'field_region', 'post' => 'field_postcode', 'country' => 'field_country',
+    ];
+
+    /** A field's label in the language of the page: 'billing_city', 'shipping_city', 'email'. */
+    public static function label(string $key): string
+    {
+        $which = self::LABELS[(string) preg_replace('/^(?:billing|shipping)_/', '', $key)] ?? null;
+
+        return $which === null ? $key : Phrases::of($which);
+    }
+
     /** The same shape again for a separate delivery address. None required. */
     public const SHIPPING_FIELDS = [
         'shipping_name'    => 'Full name',
@@ -120,11 +135,17 @@ final class Checkout
         // is what the order keeps and what decides its tax; anywhere else
         // keeps the free-text box, posted under its own name so the hidden
         // one of the two never overwrites the other.
-        foreach (['billing', 'shipping'] as $who) {
+        $out['rental_delivery_country'] = trim((string) ($post['rental_delivery_country'] ?? ''));
+        foreach (['billing', 'shipping', 'rental_delivery'] as $who) {
             $country = strtoupper($out[$who . '_country']);
             $out[$who . '_region'] = Regions::listed($country)
                 ? Regions::code($country, (string) ($post[$who . '_region'] ?? ''))
                 : trim((string) ($post[$who . '_region_text'] ?? ''));
+        }
+        // A RENTAL'S DELIVERY STARTS AT THE SHOP'S OWN PLACE, and stays there on
+        // a form that does not ask for one (`Rentals\Checkout::asksPlace()`).
+        if (!isset($post['rental_delivery_country'])) {
+            ['country' => $out['rental_delivery_country'], 'region' => $out['rental_delivery_region']] = TaxRates::home();
         }
 
         // DELIVERED OR COLLECTED. Anything but "pickup" is delivery, which is
@@ -156,7 +177,7 @@ final class Checkout
 
     /**
      * The page a customer agrees to at the checkout — Settings → Shop's choice,
-     * if it still exists and is published.
+     * if it still exists and a visitor can read it: published, or Unlisted.
      *
      * @return array{id: int, title: string, url: string}|null
      */
@@ -164,7 +185,7 @@ final class Checkout
     {
         $id = (int) (\Cms\Models\Option::get('commerce_terms_page', '0') ?? 0);
         $page = $id > 0 ? \Cms\Models\Page::find($id) : null;
-        if ($page === null || (string) ($page['status'] ?? '') !== 'published' || \Cms\Models\Post::hasEnded($page)) {
+        if ($page === null || !\Cms\Models\Post::reachable($page)) {
             return null;
         }
 
@@ -194,15 +215,42 @@ final class Checkout
     }
 
     /**
-     * Where this order is taxed: where the shop is, for an order collected
-     * there; otherwise where it is delivered (`deliveryPlace()`).
+     * Where this order is taxed: with a rental or a booking in it, where that
+     * happens (`taxesHere()`), whoever it is for: the shop's own place, or
+     * where a rental is delivered (`Rentals\Checkout::taxPlace()`). Otherwise
+     * where the shop is, for an order collected there, or where it is
+     * delivered (`deliveryPlace()`).
      *
      * @param  array<string, string> $form from `readForm()`
      * @return array{country: string, region: string}|null
      */
     public static function taxPlace(array $form): ?array
     {
+        if (self::taxesHere()) {
+            return \Cms\Rentals\Checkout::taxPlace($form);
+        }
+
         return self::method($form) === Shipping::PICKUP ? TaxRates::home() : self::deliveryPlace($form);
+    }
+
+    /** Whether a line of the basket is a rental or a booking: used at the shop, or where a rental is delivered. */
+    private static function isHere(array $line): bool
+    {
+        return isset($line['rental']) || ($line['time'] ?? null) !== null;
+    }
+
+    /**
+     * Whether the basket is taxed by where its rentals and bookings happen:
+     * with any in it, once the shop has said where it is. Rates that go by
+     * province charge nothing for a shop with none set (Settings → Shop), so
+     * until it is, the billing address decides, as it does for everything else.
+     */
+    public static function taxesHere(): bool
+    {
+        $home = TaxRates::home();
+
+        return ($home['region'] !== '' || !TaxRates::dependOnRegion(TaxRates::all(), $home['country']))
+            && array_filter(Cart::items(), self::isHere(...)) !== [];
     }
 
     /**
@@ -255,6 +303,29 @@ final class Checkout
     public static function asksStreet(): bool
     {
         return Cart::hasDeliverable() || (\Cms\Rentals\Settings::asksStreet() && \Cms\Rentals\Basket::stored() !== []);
+    }
+
+    /** The billing country and its province, asked where something needs them (`asksPlace()`). */
+    public const PLACE_FIELDS = ['billing_region', 'billing_country'];
+
+    /**
+     * Whether the checkout asks for a country and a province. They decide the
+     * tax and the delivery of everything but a rental or a booking, which are
+     * taxed where they happen: a basket of those alone is asked for them only
+     * with a street address, with a rental in it when Settings → Rentals says
+     * to, or when the shop has not said where it is (`taxesHere()`).
+     */
+    public static function asksPlace(): bool
+    {
+        return self::asksStreet() || (\Cms\Rentals\Settings::asksPlace() && \Cms\Rentals\Basket::stored() !== []) || !self::taxesHere()
+            || array_filter(Cart::items(), static fn (array $line): bool => !self::isHere($line)) !== [];
+    }
+
+    /** Whether the checkout asks this basket for one of `FIELDS`. */
+    public static function asks(string $key): bool
+    {
+        return (!in_array($key, self::STREET_FIELDS, true) || self::asksStreet())
+            && (!in_array($key, self::PLACE_FIELDS, true) || self::asksPlace());
     }
 
     /**
@@ -312,7 +383,7 @@ final class Checkout
         // checkout that validates an address before noticing there is nothing
         // to buy has told the customer to fix the wrong thing.
         if (Cart::isEmpty()) {
-            $errors['cart'] = 'There is nothing in your basket.';
+            $errors['cart'] = Phrases::of('checkout_basket_empty');
 
             return $errors;
         }
@@ -321,27 +392,25 @@ final class Checkout
         // The order is theirs, and the course too once it is paid; one they
         // can open already is not bought again. Called what its type calls it.
         if (($course = self::accountNeeded()) !== null) {
-            $errors['cart'] = Courses::aNoun((string) $course['post_type']) . ' is opened with an account: sign in, or make one, to buy '
-                . (string) $course['title'] . '.';
+            $errors['cart'] = Phrases::of('checkout_course_account', ['thing' => Courses::aNoun((string) $course['post_type']), 'title' => (string) $course['title']]);
 
             return $errors;
         }
         foreach (Cart::items() as $line) {
             $product = $line['product'];
             if (Courses::isCourseType((string) $product['post_type']) && Access::has((int) Member::currentId(), (int) $product['id'])) {
-                $errors['cart'] = 'You can open ' . $product['title'] . ' already: take it out of your basket.';
+                $errors['cart'] = Phrases::of('checkout_course_open', ['title' => (string) $product['title']]);
 
                 return $errors;
             }
         }
 
-        $street = self::asksStreet();
-        foreach (self::FIELDS as $key => [$label]) {
-            if (!$street && in_array($key, self::STREET_FIELDS, true)) {
+        foreach (array_keys(self::FIELDS) as $key) {
+            if (!self::asks($key)) {
                 continue;
             }
             if (self::requires($key) && ($form[$key] ?? '') === '') {
-                $errors[$key] = $label . ' is required.';
+                $errors[$key] = Phrases::of('field_required', ['field' => self::label($key)]);
             }
         }
 
@@ -350,23 +419,22 @@ final class Checkout
         $bookings = count(array_filter(Cart::items(), static fn (array $l): bool => $l['time'] !== null));
         if ($bookings > 0 && ($form['email'] ?? '') !== ''
             && \Cms\Bookings\Booking::waiting((string) $form['email'], (string) ($form['phone'] ?? '')) + $bookings > \Cms\Bookings\Booking::MOST_WAITING) {
-            $errors['email'] = 'There are bookings waiting for this email or telephone already: at most '
-                . \Cms\Bookings\Booking::MOST_WAITING . ' can wait to be paid for or confirmed at once.';
+            $errors['email'] = Phrases::of('book_most_waiting', ['n' => \Cms\Bookings\Booking::MOST_WAITING]);
         }
 
         $email = $form['email'] ?? '';
         if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $errors['email'] = 'That does not look like an email address.';
+            $errors['email'] = Phrases::of('email_wrong');
         }
 
         $country = $form['billing_country'] ?? '';
         if ($country !== '' && !Countries::isValid($country)) {
-            $errors['billing_country'] = 'Please choose a country.';
+            $errors['billing_country'] = Phrases::of('choose_country_please');
         }
         // REQUIRED WHERE IT DECIDES THE TAX: a Canadian or American address
         // without its province cannot be charged the right rate.
-        if (Regions::listed($country) && ($form['billing_region'] ?? '') === '') {
-            $errors['billing_region'] = 'Please choose a ' . strtolower(Regions::word($country)) . '.';
+        if (self::asksPlace() && Regions::listed($country) && ($form['billing_region'] ?? '') === '') {
+            $errors['billing_region'] = Phrases::of('choose_region_' . strtolower($country));
         }
 
         // A DELIVERY ADDRESS THAT IS HALF FILLED IN IS THE DANGEROUS ONE. Left
@@ -376,16 +444,15 @@ final class Checkout
         if (($form['ship_elsewhere'] ?? '') === '1') {
             foreach (['shipping_name', 'shipping_line1', 'shipping_city', 'shipping_post', 'shipping_country'] as $key) {
                 if (($form[$key] ?? '') === '') {
-                    $errors[$key] = self::SHIPPING_FIELDS[$key] . ' is required for the delivery address.';
+                    $errors[$key] = Phrases::of('field_required_delivery', ['field' => self::label($key)]);
                 }
             }
             $sc = $form['shipping_country'] ?? '';
             if ($sc !== '' && !Countries::isValid($sc)) {
-                $errors['shipping_country'] = 'Please choose a country.';
+                $errors['shipping_country'] = Phrases::of('choose_country_please');
             }
             if (Regions::listed($sc) && ($form['shipping_region'] ?? '') === '') {
-                $errors['shipping_region'] = 'Please choose a ' . strtolower(Regions::word($sc))
-                                           . ' for the delivery address.';
+                $errors['shipping_region'] = Phrases::of('choose_region_' . strtolower($sc) . '_delivery');
             }
         }
 
@@ -393,7 +460,7 @@ final class Checkout
         if (Cart::hasDeliverable()) {
             $place = self::deliveryPlace($form);
             if (($form['delivery_method'] ?? '') === Shipping::PICKUP && !Shipping::pickup()) {
-                $errors['delivery_method'] = 'Collecting an order is not offered. Please choose delivery.';
+                $errors['delivery_method'] = Phrases::of('checkout_no_collect');
             } elseif (self::method($form) === Shipping::DELIVERY && $place !== null
                       && !Shipping::deliversTo($place['country'], $place['region'])) {
                 $errors['delivery_method'] = Shipping::notDelivered($place['country'], $place['region']);
@@ -403,7 +470,7 @@ final class Checkout
         // ── THE SHOP'S TERMS, AGREED TO ─────────────────────────────────────
         $terms = self::termsPage();
         if ($terms !== null && ($form['accept_terms'] ?? '') !== '1') {
-            $errors['accept_terms'] = 'Please tick to agree to the ' . $terms['title'] . '.';
+            $errors['accept_terms'] = Phrases::of('checkout_terms_tick', ['terms' => $terms['title']]);
         }
 
         // ── A CODE THIS CUSTOMER HAS ALREADY SPENT ──────────────────────────
@@ -414,31 +481,32 @@ final class Checkout
             $coupon = Coupon::find($code);
             if ($coupon !== null && (int) ($coupon['per_customer'] ?? 0) > 0
                 && Coupon::usedBy($code, (string) $form['email']) >= (int) $coupon['per_customer']) {
-                $errors['coupon'] = 'You have already used the code ' . $code . '. Remove it from your basket to go on.';
+                $errors['coupon'] = Phrases::of('coupon_used_checkout', ['code' => $code]);
             }
         }
 
         $method = $form['payment_method'] ?? '';
         // A BASKET WITH RENTALS IS PAID ONE OF TWO WAYS (`Rentals\Checkout::method()`):
         // a reservation request in person, the rest by card on Stripe's page.
+        // And the documents its rentals and bookings are signed with, and a rental's terms and delivery.
         $rentalMethod = \Cms\Rentals\Checkout::method(Cart::items());
-        foreach ($rentalMethod !== null ? \Cms\Rentals\Checkout::problems(Cart::items(), $form) : [] as $field => $problem) {
+        foreach (\Cms\Rentals\Checkout::problems(Cart::items(), $form) as $field => $problem) {
             $errors[$field] = $problem;
         }
         if ($rentalMethod !== null && $method === $rentalMethod) {
             // the method the basket's rentals ask for, whatever is ticked
         } elseif ($method === '') {
-            $errors['payment_method'] = 'Please choose how you would like to pay.';
+            $errors['payment_method'] = Phrases::of('checkout_choose_payment');
         } elseif (!PaymentMethods::isEnabled($method)) {
             // NOT "invalid". A method that was enabled when the page rendered
             // and disabled before it was submitted is not the customer's
             // mistake, and there is no useful difference to them between that
             // and a hand-made POST.
-            $errors['payment_method'] = 'That payment method is not available. Please choose another.';
+            $errors['payment_method'] = Phrases::of('checkout_payment_gone');
         }
 
         if (PaymentMethods::enabled() === [] && $method !== PaymentMethods::IN_PERSON) {
-            $errors['payment_method'] = 'This shop is not currently taking payment.';
+            $errors['payment_method'] = Phrases::of('checkout_no_payment_short');
         }
 
         return $errors;
@@ -505,22 +573,6 @@ final class Checkout
             ];
         }
 
-        // ── THE STOCK COMES OFF THE SHELF BEFORE THE ORDER IS WRITTEN ──────
-        // In that order because an order that exists without its stock reserved
-        // is an oversell nobody notices, whereas stock taken for an order that
-        // then fails to write is put straight back below.
-        //
-        // `takeForOrder()` is all-or-nothing: a basket of three where the third
-        // ran out must not leave the first two reserved. The database decides —
-        // see `Stock`'s header on why "read then write" is a race.
-        $names = array_map(static fn (array $l): string => (string) $l['name'], $lines);
-        $stock = StockLog::during('sold', null, 'Customer', static fn (): array => Stock::takeForOrder($lines, $names));
-        if (!$stock['ok']) {
-            self::$lastError = $stock['short'] . ' sold out while you were checking out.';
-
-            return null;
-        }
-
         $method = (string) $form['payment_method'];
         $fields = $form;
 
@@ -564,6 +616,37 @@ final class Checkout
         // ── AND THE RENTALS' FEES, each its own line (`Rentals\Fees`) ─────────
         $fields['fees'] = \Cms\Rentals\Fees::forLines(\Cms\Rentals\Fees::linesOf($items));
 
+        // ── AND THE CODE, with what it is measured on ───────────────────────
+        $code   = Cart::coupon();
+        $coupon = $code !== '' ? Coupon::find($code) : null;
+        $subtotalNow = Cart::subtotal();
+        $cartLines   = Coupon::cartLines();
+        $usedBy      = $coupon !== null ? Coupon::usedBy((string) $coupon['code'], (string) ($form['email'] ?? '')) : 0;
+
+        // ── THE STOCK COMES OFF THE SHELF BEFORE THE ORDER IS WRITTEN ──────
+        // In that order because an order that exists without its stock reserved
+        // is an oversell nobody notices, whereas stock taken for an order that
+        // then fails to write is put straight back below.
+        //
+        // `takeForOrder()` is all-or-nothing: a basket of three where the third
+        // ran out must not leave the first two reserved. The database decides —
+        // see `Stock`'s header on why "read then write" is a race.
+        //
+        // AND AFTER THE BASKET HAS BEEN READ FOR THE LAST TIME. It never offers
+        // more than the shelf has, so the last of something, once this order has
+        // taken it, is gone from the basket too: read after that, the order was
+        // written with no code, no delivery and no address to send it to.
+        $names = array_map(static fn (array $l): string => (string) $l['name'], $lines);
+        $stock = StockLog::during('sold', null, 'Customer', static fn (): array => Stock::takeForOrder($lines, $names));
+        if (!$stock['ok']) {
+            self::$lastError = $stock['short'] !== '' ? Phrases::of('stock_sold_out', ['title' => $stock['short']]) : Phrases::of('stock_sold_out_any');
+
+            return null;
+        }
+        // EACH LINE WITH WHAT CAME OFF THE SHELF FOR IT, kept on the order and
+        // all that goes back if the order is not written.
+        $lines = Stock::counted($lines, $stock['taken']);
+
         // ── THE CODE IS SPENT BEFORE THE ORDER IS WRITTEN ──────────────────
         // Same order and the same reason as the stock above: a code counted
         // against an order that then fails to write is a use nobody can get
@@ -577,11 +660,6 @@ final class Checkout
         // before they agree to it rather than after.
         $fields['coupon_code']     = '';
         $fields['coupon_redeemed'] = 0;
-        $code   = Cart::coupon();
-        $coupon = $code !== '' ? Coupon::find($code) : null;
-        $subtotalNow = Cart::subtotal();
-        $cartLines   = Coupon::cartLines();
-        $usedBy      = $coupon !== null ? Coupon::usedBy((string) $coupon['code'], (string) ($form['email'] ?? '')) : 0;
 
         // SPENT WHEN IT DOES ANYTHING — money off, or free delivery.
         if ($coupon !== null && Coupon::applies($coupon, $subtotalNow, $cartLines, $usedBy)) {
@@ -590,15 +668,18 @@ final class Checkout
                 // option, which a list of products and counts alone lost, and
                 // an option's units went back to its product, or nowhere.
                 StockLog::during('cancelled', null, 'Customer', static fn () => Stock::giveForOrder($lines));
-                self::$lastError = 'The code ' . $code
-                    . ' ran out while you were checking out. Your basket is '
-                    . 'unchanged — the discount no longer applies.';
+                self::$lastError = Phrases::of('coupon_ran_out', ['code' => $code]);
                 Cart::clearCoupon();
 
                 return null;
             }
 
             $fields['discount_total']  = Coupon::discountOn($coupon, $subtotalNow, null, $cartLines, $usedBy);
+            // THE LINES IT CAME OFF, so each keeps its own part of it
+            // (`Order::place()`) and what was paid for one is known.
+            foreach (array_values(Coupon::linesOf($items)) as $i => $line) {
+                $lines[$i]['reached'] = Coupon::reaches($coupon, $line);
+            }
             $fields['coupon_code']     = (string) $coupon['code'];
             $fields['coupon_redeemed'] = 1;
         } elseif ($code !== '') {
@@ -665,7 +746,7 @@ final class Checkout
                     'phone'            => (string) ($form['phone'] ?? ''),
                     'member_id'        => $fields['member_id'],
                     'delivery'         => ($form['rental_delivery'] ?? '') === '1',
-                    'delivery_address' => (string) ($form['rental_delivery_address'] ?? ''),
+                    'delivery_address' => \Cms\Rentals\Checkout::deliveryAddress($form),
                     'delivery_notes'   => (string) ($form['rental_delivery_notes'] ?? ''),
                     // WHAT ITS AGREEMENT NEEDS, as Settings → Rentals asks it (`Rentals\Checkout::problems()`).
                     'address'          => \Cms\Rentals\Settings::asksStreet() ? self::streetOf($form) : null,

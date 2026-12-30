@@ -105,7 +105,7 @@ final class ProductSheet
                 implode(', ', array_map(
                     static fn (int $m): string => \Cms\Models\Media::getUrl($m),
                     array_values(array_filter(array_merge([(int) ($post['featured_image_id'] ?? 0)],
-                        array_map('intval', explode(',', (string) ($meta[Product::GALLERY] ?? '')))), static fn (int $m): bool => $m > 0))
+                        Product::galleryIds((string) ($meta[Product::GALLERY] ?? ''))), static fn (int $m): bool => $m > 0))
                 )),
                 '',
             ];
@@ -463,7 +463,7 @@ final class ProductSheet
                 }
                 if ($urls === [] || $ids !== []) {
                     $fields['featured_image_id'] = $ids[0] ?? null;
-                    $meta[Product::GALLERY]      = implode(',', array_slice($ids, 1));
+                    $meta[Product::GALLERY]      = Product::galleryRows(array_slice($ids, 1));
                 }
             }
 

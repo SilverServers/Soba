@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 use Cms\Helpers\Url;
-use Cms\Rentals\Basket;
 use Cms\Rentals\Rental;
+use Cms\Rentals\Times;
 use Cms\Ui\RentalStatus;
 
 /**
@@ -76,7 +76,7 @@ ob_start();
                 <div class="list__row" data-rental-row="<?= (int) $r['id'] ?>">
                     <div class="entry-list__main">
                         <a class="list__row-link list__row-title" href="<?= h($href) ?>"><?= h(trim((string) $r['name']) !== '' ? (string) $r['name'] : 'Rental #' . (int) $r['id']) ?></a>
-                        <div class="list__row-sub"><?= h((string) ($r['items'] ?? '')) ?> · <?= h(Basket::spanWords((string) $r['pickup_on'], (string) $r['return_on'])) ?><?= !empty($r['delivery']) ? ' · delivery' : '' ?></div>
+                        <div class="list__row-sub"><?= h((string) ($r['items'] ?? '')) ?> · <?= h(Times::ofRental($r)['words']) ?><?= !empty($r['delivery']) ? ' · delivery' : '' ?></div>
                     </div>
                     <div><?= RentalStatus::render((string) $r['status']) ?></div>
                     <div class="list__row-meta">

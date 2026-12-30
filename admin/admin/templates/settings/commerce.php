@@ -45,13 +45,14 @@ use Cms\Security\Csrf;
  *                            stored in thousandths of a percent; each box
  *                            takes a percentage and refuses a fourth decimal.
  *
- * ── AND WHY THERE IS NO CARD GATEWAY TO CONFIGURE ───────────────────────────
- * Said on the screen rather than left as an absence. No third-party script runs
- * on these pages, and that is exactly what Stripe Elements and PayPal Buttons
- * are; taking a card number on our own server puts the install
- * inside PCI DSS, which is a compliance regime rather than a feature. An owner
- * looking for "where do I put my Stripe key" deserves the answer, not a screen
- * that silently does not have the field.
+ * ── AND WHY THERE IS NO CARD KEY TO ENTER HERE ──────────────────────────────
+ * Said on the screen rather than left as an absence. A card is paid on
+ * Stripe's own page (`Commerce\Stripe`), with the keys in config.php. No
+ * third-party script runs on these pages, and that is exactly what Stripe
+ * Elements and PayPal Buttons are; taking a card number on our own server puts
+ * the install inside PCI DSS, which is a compliance regime rather than a
+ * feature. An owner looking for "where do I put my Stripe key" deserves the
+ * answer, not a screen that silently does not have the field.
  *
  * @var array<string, string|null> $options
  * @var bool                       $saved
@@ -609,11 +610,74 @@ $shopCountry = Countries::isValid($opt('commerce_country')) ? strtoupper($opt('c
                                 <?php // WHAT A CARD NEEDS, said where it is ticked: config.php's
                                       // keys, and the webhook address Stripe is given. ?>
                                 <?php if (\Cms\Commerce\Stripe::ready()): ?>
-                                    <p class="form-help" data-stripe-state="ready">
-                                        Stripe, in <?= h(\Cms\Commerce\Stripe::mode()) ?> mode. In Stripe's dashboard, send the events
-                                        checkout.session.completed, checkout.session.async_payment_succeeded and charge.refunded
-                                        to <code><?= h(\Cms\Helpers\Url::page('webhooks/stripe')) ?></code>, and put that endpoint's
-                                        signing secret in config.php.
+                                    <?php // WHOSE KEY IT IS, AND WHETHER STRIPE'S EVENTS ARRIVE
+                                          // (`Commerce\StripeStatus`): the account as Stripe names it,
+                                          // asked again by Check again; the newest event and the newest
+                                          // refused for its signature; and payments marked paid on the
+                                          // customer's return that no event of Stripe's has followed. ?>
+                                    <?php
+                                    $stripeAccount = \Cms\Commerce\StripeStatus::account();
+                                    $stripeNotYet  = $stripeAccount !== null ? \Cms\Commerce\StripeStatus::notYet($stripeAccount) : '';
+                                    $stripeHeard   = \Cms\Commerce\StripeStatus::lastHeard();
+                                    $stripeRefused = \Cms\Commerce\StripeStatus::lastRefused();
+                                    $stripeQuiet   = \Cms\Commerce\StripeStatus::unheard();
+                                    ?>
+                                    <div class="kv-list" data-stripe-facts>
+                                        <?php if ($stripeAccount !== null): ?>
+                                            <div class="kv-list__row" data-stripe-account="<?= $stripeAccount['ok'] ? 'named' : 'refused' ?>">
+                                                <span class="kv-list__key">Stripe account</span>
+                                                <div class="kv-list__val">
+                                                    <?= h(\Cms\Commerce\StripeStatus::sentence($stripeAccount)) ?>
+                                                    <?php if (!$stripeAccount['ok'] || $stripeNotYet !== ''): ?>
+                                                        <span class="alert-flag"><?= icon('triangle-exclamation', 'icon', '', 11) ?><?= !$stripeAccount['ok'] ? 'Problem' : 'Check this' ?></span>
+                                                    <?php endif; ?>
+                                                    <?php if ($stripeNotYet !== ''): ?>
+                                                        <span class="kv-list__val--muted" data-stripe-not-yet><?= h($stripeNotYet) ?></span>
+                                                    <?php endif; ?>
+                                                    <span class="kv-list__val--muted">Asked <?= h(\Cms\Helpers\Dates::stamp((int) $stripeAccount['at'])) ?>.</span>
+                                                    <button type="submit" class="btn btn--sm" formaction="<?= h(Url::admin('settings/commerce/stripe')) ?>" formnovalidate data-stripe-check>Check again</button>
+                                                </div>
+                                            </div>
+                                        <?php endif; ?>
+                                        <div class="kv-list__row" data-stripe-heard>
+                                            <span class="kv-list__key">Last event</span>
+                                            <span class="kv-list__val<?= $stripeHeard === null ? ' kv-list__val--muted' : '' ?>">
+                                                <?= h($stripeHeard !== null ? \Cms\Commerce\StripeStatus::heardSentence($stripeHeard) : 'None has arrived yet.') ?>
+                                            </span>
+                                        </div>
+                                        <?php if ($stripeRefused !== null): ?>
+                                            <div class="kv-list__row" data-stripe-refused="<?= \Cms\Commerce\StripeStatus::refusalStands() ? 'stands' : 'past' ?>">
+                                                <span class="kv-list__key">Last refused</span>
+                                                <div class="kv-list__val">
+                                                    <?= h(\Cms\Commerce\StripeStatus::refusedSentence($stripeRefused)) ?>
+                                                    <?php if (\Cms\Commerce\StripeStatus::refusalStands()): ?>
+                                                        <span class="alert-flag"><?= icon('triangle-exclamation', 'icon', '', 11) ?>Check this</span>
+                                                    <?php endif; ?>
+                                                </div>
+                                            </div>
+                                        <?php endif; ?>
+                                        <?php if ($stripeQuiet !== []): ?>
+                                            <div class="kv-list__row" data-stripe-unheard>
+                                                <span class="kv-list__key">Paid with no event</span>
+                                                <div class="kv-list__val">
+                                                    <?php foreach ($stripeQuiet as $i => $quiet): ?><?= $i > 0 ? ', ' : '' ?><a class="link" href="<?= h(Url::admin('orders/' . $quiet['id'])) ?>">Order <?= h($quiet['number']) ?></a><?php endforeach; ?>
+                                                    <span class="alert-flag"><?= icon('triangle-exclamation', 'icon', '', 11) ?>Check this</span>
+                                                    <span class="kv-list__val--muted">Marked paid when the customer came back, and no event from Stripe has arrived since. <?= h(\Cms\Commerce\StripeStatus::whatToCheck()) ?></span>
+                                                </div>
+                                            </div>
+                                        <?php endif; ?>
+                                    </div>
+                                    <?php // THE ENDPOINT, AS STRIPE'S DASHBOARD ASKS FOR IT: its address, the
+                                          // API version Soba is written against (`Stripe::VERSION`), so events
+                                          // come in the shape it reads, and the events this site needs, a
+                                          // deposit's too where there are rentals (`Stripe::events()`). ?>
+                                    <?php $stripeEvents = \Cms\Commerce\Stripe::events(); ?>
+                                    <p class="form-help" data-stripe-state="ready" data-stripe-events="<?= h(implode(' ', $stripeEvents)) ?>">
+                                        Stripe, in <?= h(\Cms\Commerce\Stripe::mode()) ?> mode. In Stripe's dashboard, add an endpoint at
+                                        <code><?= h(\Cms\Helpers\Url::page('webhooks/stripe')) ?></code> with API version
+                                        <code data-stripe-version><?= h(\Cms\Commerce\Stripe::VERSION) ?></code>, sending
+                                        <?php foreach ($stripeEvents as $i => $event): ?><?= $i === 0 ? '' : ($i === count($stripeEvents) - 1 ? ' and ' : ', ') ?><code><?= h($event) ?></code><?php endforeach; ?>,
+                                        and put its signing secret in config.php's <?= h(\Cms\Commerce\Stripe::mode()) ?>_webhook_secret.
                                     </p>
                                 <?php else: ?>
                                     <p class="form-help" data-stripe-state="missing">
@@ -701,22 +765,33 @@ $shopCountry = Countries::isValid($opt('commerce_country')) ? strtoupper($opt('c
 
                 <div class="form-card__section">
                     <?= panel_title('Card payments', 'payment') ?>
-                    <?php // AN ABSENCE, EXPLAINED. An owner hunting for "where
-                          // does my Stripe key go" should find the answer here
-                          // rather than conclude the screen is unfinished. ?>
+                    <?php // WHERE A CARD IS TAKEN, AND WHERE ITS KEY GOES. An
+                          // owner hunting for "where does my Stripe key go"
+                          // finds the answer here, and what a site's own
+                          // Content-Security-Policy must allow for it. ?>
                     <p class="form-help">
-                        This site does not take card details on your site, and there
-                        is no gateway key to enter. Card fields from Stripe or
-                        PayPal are scripts loaded from those companies&rsquo;
-                        servers, running inside your checkout — this site ships no
-                        third-party code. Accepting a card number on your own
-                        server instead would put this site inside the card
-                        industry&rsquo;s PCI compliance regime, which is not
-                        something software can satisfy on your behalf.
+                        A card is paid on Stripe&rsquo;s own page: the customer
+                        leaves the checkout for Stripe, types the card there and
+                        comes back, and no card number reaches this site. Card is
+                        offered under How customers pay once config.php names
+                        Stripe&rsquo;s keys; there is no key to enter on this
+                        screen. Card fields on this site&rsquo;s own pages would be
+                        scripts from Stripe or PayPal running inside the checkout,
+                        and this site ships no third-party code.
                     </p>
-                    <p class="form-help">
-                        Take the order here, take the money the way you already
-                        do.
+                    <p class="form-help" data-stripe-csp>
+                        A site that adds a Content-Security-Policy needs
+                        <code>form-action 'self' https://checkout.stripe.com</code>
+                        in it, or some browsers keep the customer on the checkout
+                        when they press to pay.
+                    </p>
+                    <?php // A RESTRICTED KEY IN PLACE OF THE SECRET KEY: each permission it
+                          // needs by its name and the code Stripe's key editor finds, and what
+                          // it is asked for (`Stripe::PERMISSIONS`). ?>
+                    <?php $stripePermissions = \Cms\Commerce\Stripe::PERMISSIONS; ?>
+                    <p class="form-help" data-stripe-permissions>
+                        A restricted key may stand in for the secret key, with
+                        <?php foreach ($stripePermissions as $i => [$name, $code, $for]): ?><?= $i === 0 ? '' : ($i === count($stripePermissions) - 1 ? '; and ' : '; ') ?><?= h($name) ?> (<code><?= h($code) ?></code>) for <?= h($for) ?><?php endforeach; ?>.
                     </p>
                 </div>
 
@@ -869,59 +944,7 @@ $shopCountry = Countries::isValid($opt('commerce_country')) ? strtoupper($opt('c
 
                 <div class="form-card__section">
                     <?= panel_title('Wording', 'content') ?>
-                    <?php // ── THE THREE WORDS A SHOP'S VOICE OWNS ────────────
-                          // The shop's templates hold many fixed strings. Most
-                          // are furniture — a table's "Quantity" header, a
-                          // form's "Country" label — and are marked at their
-                          // line with a reason: the answer to unreachable text
-                          // is not a new store per string.
-                          //
-                          // These three are the ones shops actually ask for.
-                          // BLANK MEANS THE WORD THE TEMPLATES ALREADY USE, so
-                          // nothing on any site moves until somebody types. ?>
-                    <p class="form-help">
-                        Leave these empty to keep the words the shop already uses.
-                    </p>
-
-                    <div class="form-grid form-grid--2">
-                        <div class="field">
-                            <label class="label" for="f-word-basket">What a basket is called</label>
-                            <input class="input" type="text" id="f-word-basket"
-                                   name="commerce_word_basket"
-                                   value="<?= h($opt('commerce_word_basket')) ?>"
-                                   autocomplete="off" placeholder="Basket">
-                            <p class="form-help">
-                                Used in the header, on the basket page and in the
-                                buttons that lead there. &ldquo;Cart&rdquo; and
-                                &ldquo;Bag&rdquo; are the usual alternatives.
-                            </p>
-                        </div>
-
-                        <div class="field">
-                            <label class="label" for="f-word-add">The buy button</label>
-                            <input class="input" type="text" id="f-word-add"
-                                   name="commerce_word_add"
-                                   value="<?= h($opt('commerce_word_add')) ?>"
-                                   autocomplete="off" placeholder="Add to basket">
-                            <p class="form-help">
-                                On every product page. Some shops want
-                                &ldquo;Buy now&rdquo;, and a shop selling one
-                                thing at a time often does.
-                            </p>
-                        </div>
-                    </div>
-
-                    <div class="field">
-                        <label class="label" for="f-thanks">What the receipt says first</label>
-                        <input class="input" type="text" id="f-thanks"
-                               name="commerce_thanks"
-                               value="<?= h($opt('commerce_thanks')) ?>"
-                               autocomplete="off" placeholder="Thank you">
-                        <p class="form-help">
-                            The heading a customer sees the moment they have
-                            ordered, above the order number.
-                        </p>
-                    </div>
+                    <p>What the basket is called, the button on every product and the first line of a receipt are with the site's other phrases, on <a class="link" href="<?= h(Url::admin('settings/words') . '#' . \Cms\Ui\SettingsSections::id('Shop and checkout')) ?>">Site text</a>.</p>
                 </div>
 
                 <?php // THE SETTINGS FOOTER every other settings form has: its

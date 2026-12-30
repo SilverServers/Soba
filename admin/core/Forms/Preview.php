@@ -24,12 +24,19 @@ use Cms\Models\Form;
  * first two answers" would become the list of identical rows it is meant to
  * prevent.
  *
+ * ── NOR A FILE ──────────────────────────────────────────────────────────────
+ * A file or a drawn signature is kept as its number in the media library,
+ * which says nothing to whoever reads the list ("Dana Whitfield · 23").
+ *
  * An answer to a field the form no longer has is still an answer, and counts.
  */
 final class Preview
 {
     /** Called this, a field holds part of a person's name; the rest of `Guard::NAME_FIELDS` hold all of it. */
     private const NAME_PARTS = ['first_name', 'last_name'];
+
+    /** Fields whose answer says nothing about who sent it: the page's own, and a file's number. */
+    private const UNSAID = ['hidden', 'file', 'signature'];
 
     /** @var array<int, list<array<string, mixed>>> each form's expanded fields, for this request */
     private static array $fields = [];
@@ -55,7 +62,7 @@ final class Preview
             return '';
         }
         $types = self::types($fields);
-        $shown = static fn (string $key): bool => ($types[$key] ?? '') !== 'hidden';
+        $shown = static fn (string $key): bool => !in_array($types[$key] ?? '', self::UNSAID, true);
         $text  = [self::class, 'text'];
 
         // Who sent it (`sender()`), then their address.
@@ -87,7 +94,7 @@ final class Preview
      * Reply-To name (`Notify::senderName()`), so the email names the person
      * the list does: a Name field, else first and last name, else the first
      * of the other names `Guard::NAME_FIELDS` reads as a person's. A hidden
-     * field is never the sender.
+     * field, or a file, is never the sender.
      *
      * @param array<string, mixed>       $data   the answers
      * @param list<array<string, mixed>> $fields the form's fields, expanded
@@ -96,7 +103,7 @@ final class Preview
     public static function sender(array $data, array $fields): array
     {
         $types = self::types($fields);
-        $shown = static fn (string $key): bool => ($types[$key] ?? '') !== 'hidden';
+        $shown = static fn (string $key): bool => !in_array($types[$key] ?? '', self::UNSAID, true);
         foreach ($types as $key => $type) {
             if ($type === 'name' && self::text($data[$key] ?? '') !== '') {
                 return [self::text($data[$key]), [$key => true]];

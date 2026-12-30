@@ -4,17 +4,21 @@ declare(strict_types=1);
 
 namespace Cms\Helpers;
 
+use Cms\Forms\Answers;
 use Cms\Forms\Captcha;
 use Cms\Forms\Appointments;
 use Cms\Forms\Embed;
 use Cms\Forms\FieldTypes;
 use Cms\Forms\Guard;
+use Cms\Forms\Messages;
 use Cms\Forms\Sources;
 use Cms\Forms\Upload;
 use Cms\Forms\Logic;
 use Cms\Models\Gallery;
 use Cms\Models\Form;
 use Cms\Models\Media;
+use Cms\Site\Language;
+use Cms\Site\Words;
 use Cms\Ui\FieldWidth;
 use Cms\Ui\Icons;
 
@@ -86,6 +90,18 @@ class Shortcode
         $content = (string) preg_replace_callback('#<p>\s*\[video\s+([^\]]*)\]\s*</p>#i', $video, $content);
 
         return (string) preg_replace_callback('#\[video\s+([^\]]*)\]#i', $video, $content);
+    }
+
+    /**
+     * A body with its [gallery], [form] and [video] taken out, for a line of
+     * its words: a listing's summary, a feed's, what a word count reads. Each
+     * stands for something drawn on the page, which a line of text has no
+     * place for. The business's own, [phone] and the rest, are words and stay
+     * (`Site\Business::shortcodes()`).
+     */
+    public static function without(string $content): string
+    {
+        return (string) preg_replace('#\[(?:gallery|form)\s+id=["\']?\d+["\']?\s*\]|\[video\s+[^\]]*\]#i', ' ', $content);
     }
 
     /** `a="1" b='2'` → ['a' => '1', 'b' => '2'], entities decoded. */
@@ -278,9 +294,7 @@ class Shortcode
             static fn(string $o): bool => $o !== ''
         ));
 
-        return $raw !== [] ? $raw : [
-            'Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree',
-        ];
+        return $raw !== [] ? $raw : Answers::agreement();
     }
 
     /** Classes a site gives a form or its button: class names only, the rest dropped. */
@@ -302,7 +316,7 @@ class Shortcode
     private static function blankLabel(array $field): string
     {
         $own = trim((string) ($field['blank_label'] ?? ''));
-        return $own !== '' ? $own : '— Select —';
+        return $own !== '' ? $own : Words::of('form_select');
     }
 
     /**
@@ -318,37 +332,52 @@ class Shortcode
     }
 
     /**
-     * A field's message element: under it, hidden until it is wrong, holding
-     * what form.js and a refusal say. Drawn for a field that can be refused
-     * in its own words: required, an address or a number or a date that may
-     * be mistyped, or a length with a message of its own. The words a script
-     * checks with ride on it (`data-required`, `data-format`, `data-long`)
-     * for a field of one box; a group's are said by the server alone.
+     * A field's message element: under it, hidden until its answer is wrong,
+     * holding what form.js and a refusal say. EVERY QUESTION HAS ONE, an
+     * optional one too: a file of the wrong kind or a choice that is not
+     * offered is refused whether or not the question needs an answer, and a
+     * refusal with no place to go is a form that says something is wrong and
+     * not what.
+     *
+     * The words a script checks with ride on it, the same as the server's:
+     * `data-required`, `data-kind` and `data-format`, `data-max` and
+     * `data-long`, and for a file `data-bytes` and `data-over`, `data-takes`
+     * and `data-refused`.
      */
-    private static function fieldError(array $field, string $type, string $inputId, bool $required, string $tooLong, int $maxlength, string $says): string
+    private static function fieldError(array $field, string $type, string $inputId, bool $required, int $maxlength, string $says): string
     {
-        $formats = ['email' => 'a valid email address', 'url' => 'a valid web address', 'number' => 'a number',
-                    'date' => 'a valid date', 'time' => 'a valid time'];
-        $format  = $formats[$type] ?? null;
-        $long    = $tooLong !== '' && $maxlength > 0;
-        if (!$required && $format === null && !$long) {
-            return '';
+        $asked  = ($field['label'] ?? '') !== '' ? (string) $field['label'] : (string) ($field['name'] ?? '');
+        $fill   = ['label' => Answers::named($asked)];
+        $own    = static fn (string $key, string $word, array $more = []): string
+            => trim((string) ($field[$key] ?? '')) !== '' ? trim((string) $field[$key]) : Words::of($word, $fill + $more);
+        $data   = [];
+        if ($required) {
+            $data['required'] = $own('msg_required', 'form_required');
         }
-        $label    = ($field['label'] ?? '') !== '' ? (string) $field['label'] : (string) ($field['name'] ?? '');
-        $own      = trim((string) ($field['msg_required'] ?? ''));
-        $needed   = $own !== '' ? $own : $label . ' is required.';
-        $ownFmt   = trim((string) ($field['msg_format'] ?? ''));
-        $badly    = $format !== null ? ($ownFmt !== '' ? $ownFmt : $label . ' must be ' . $format . '.') : '';
-        $oneBox   = in_array($type, ['text', 'email', 'tel', 'url', 'number', 'date', 'time', 'password', 'textarea', 'select', 'dynamic'], true);
-        $data     = '';
-        if ($oneBox) {
-            $data .= $required ? ' data-required="' . htmlspecialchars($needed) . '"' : '';
-            $data .= $format !== null ? ' data-kind="' . $type . '" data-format="' . htmlspecialchars($badly) . '"' : '';
-            $data .= $long ? ' data-max="' . $maxlength . '" data-long="' . htmlspecialchars($tooLong) . '"' : '';
+        if (in_array($type, ['email', 'url', 'number', 'date', 'time'], true)) {
+            $data['kind']   = $type;
+            $data['format'] = $own('msg_format', 'form_must_' . $type);
         }
-        $shown = $says !== '' ? $says : ($required ? $needed : ($format !== null ? $badly : $tooLong));
+        if ($maxlength > 0) {
+            $data['max']  = (string) $maxlength;
+            $data['long'] = $own('msg_long', 'form_must_length', ['n' => $maxlength]);
+        }
+        if ($type === 'file') {
+            $kinds = Upload::allowedFor($field);
+            $data += [
+                'bytes'   => (string) Upload::limitFor($field),
+                'over'    => Answers::before($asked) . Upload::tooLarge($field),
+                'takes'   => implode(',', [...array_keys($kinds), ...array_values($kinds)]),
+                'refused' => Answers::before($asked) . Upload::notTaken($field),
+            ];
+        }
+        $html = '';
+        foreach ($data as $name => $words) {
+            $html .= ' data-' . $name . '="' . htmlspecialchars($words) . '"';
+        }
+        $shown = $says !== '' ? $says : ($data['required'] ?? $data['format'] ?? $data['long'] ?? '');
 
-        return '<span class="cms-form__error" id="' . $inputId . '-error" data-field-error' . $data
+        return '<span class="cms-form__error" id="' . $inputId . '-error" data-field-error' . $html
              . ($says !== '' ? '' : ' hidden') . '>' . htmlspecialchars($shown) . '</span>';
     }
 
@@ -453,7 +482,6 @@ class Shortcode
         $bareIds     = ($settings['bare_ids'] ?? '') === '1';
         $above       = ($settings['status_place'] ?? '') === 'above';
         $ownChecks   = ($settings['own_checks'] ?? '') === '1';
-        $wordsOf     = static fn (string $key, string $default): string => trim((string) ($settings[$key] ?? '')) !== '' ? trim((string) $settings[$key]) : $default;
 
         // A POST OF THIS FORM REFUSED WITHOUT JAVASCRIPT, carried back to this
         // page (`Models\FormReturn`): every answer as typed, each message under
@@ -470,8 +498,8 @@ class Shortcode
         // ESCAPED ONCE, for the button and for the attribute form.js reads
         // when it puts the button back after a failed send: the browser hands
         // the script the words as typed, so "Send & go" comes back as itself.
-        $submitLabel    = htmlspecialchars($settings['submit_label'] ?? 'Submit');
-        $successMessage = htmlspecialchars($settings['success_message'] ?? 'Thank you! Your submission has been received.');
+        $submitLabel    = htmlspecialchars(Messages::said($settings, 'submit_label', 'form_submit'));
+        $successMessage = htmlspecialchars(Messages::said($settings, 'success_message', 'form_thanks'));
         // A page address, ending as Settings → Permalinks says: a front that
         // adds the slash with a 301 would turn the POST into a GET. AND A
         // PATH (`Url::path()`): the post goes to whichever host the page was
@@ -479,16 +507,21 @@ class Shortcode
         // Content-Security-Policy of `form-action 'self'`, takes it on both.
         $actionUrl      = $exporting
             ? \Cms\Export\Forms::action($formId)
-            : \Cms\Helpers\Url::path('forms/' . $formId . '/submit');
+            : \Cms\Helpers\Url::path('forms/' . $formId . '/submit') . (Language::drawn() !== '' ? '?lang=' . Language::drawn() : '');
 
         // SENT WITHOUT JAVASCRIPT. A browser
         // that posted the form itself comes back to this page marked
         // `sent=1&form={id}` (`FormController::afterSend()`), and THIS form —
         // not every form on the page, a footer sign-up included — says what
         // the script says after a send: the thank-you, in place of the form.
+        // A QUIZ'S RESULT, in its place, when the page came back with one
+        // signed for this form (`Forms\Quiz::carried()`).
         if (($_GET['sent'] ?? '') === '1' && (string) ($_GET['form'] ?? '') === (string) $formId) {
+            $result = is_string($_GET['quiz'] ?? null) ? \Cms\Forms\Quiz::carried($form, $_GET['quiz']) : null;
             return '<div class="cms-form" data-form-id="' . $formId . '">'
-                 . '<div class="cms-form__alert cms-form__alert--success" role="status">' . $successMessage . '</div>'
+                 . ($result !== null
+                    ? '<div class="cms-form__alert cms-form__alert--success cms-form__result" role="status" data-quiz-result>' . \Cms\Forms\Quiz::html($result) . '</div>'
+                    : '<div class="cms-form__alert cms-form__alert--success" role="status">' . $successMessage . '</div>')
                  . '</div>';
         }
 
@@ -520,9 +553,9 @@ class Shortcode
                . ' class="cms-form__form' . ($formClasses !== '' ? ' ' . $formClasses : '') . '"'
                . ($ownChecks ? ' novalidate' : '')
                . ' data-cms-form data-submit-label="' . $submitLabel . '"'
-               . ' data-sending-label="' . htmlspecialchars($wordsOf('sending_label', 'Sending…')) . '"'
-               . ' data-msg-fix="' . htmlspecialchars($wordsOf('msg_fix', 'Please check the highlighted fields and try again.')) . '"'
-               . ' data-msg-offline="' . htmlspecialchars($wordsOf('msg_offline', 'We couldn’t send your message just now. Please try again.')) . '"'
+               . ' data-sending-label="' . htmlspecialchars(Messages::said($settings, 'sending_label', 'form_sending')) . '"'
+               . ' data-msg-fix="' . htmlspecialchars(Messages::said($settings, 'msg_fix', 'form_fix')) . '"'
+               . ' data-msg-offline="' . htmlspecialchars(Messages::said($settings, 'msg_offline', 'form_offline')) . '"'
                // A PAGE LEFT OPEN STILL SENDS: its token renewed (form.js).
                // Not in a static copy, whose own handler gives a new one.
                . ($exporting ? '' : ' data-token-url="' . htmlspecialchars(\Cms\Helpers\Url::path('forms/' . $formId . '/token')) . '"')
@@ -570,15 +603,13 @@ class Shortcode
             $width       = $field['width'] ?? 'full';
             $default     = htmlspecialchars((string) ($field['default'] ?? ''));
             $description = (string) ($field['description'] ?? '');
+            // THE BOX TAKES ANY LENGTH. A `maxlength` on it would cut a long
+            // paste off at the limit without a word; the text stays, with a
+            // message under it, until its writer shortens it.
             $maxlength   = (int) ($field['maxlength'] ?? 0);
-            // TOO LONG, SAID IN ITS OWN WORDS: with a message for it, the
-            // length is checked and the message shown, and the box takes
-            // any length; without one, the box stops at it.
-            $tooLong     = trim((string) ($field['msg_long'] ?? ''));
             $reqAttr     = $required ? ' required' : '';
             // SAID ON ONE BOX, NOT ON EACH RADIO: a radio cannot carry it.
             $ariaReq     = $required ? ' aria-required="true"' : '';
-            $maxAttr     = $maxlength > 0 && $tooLong === '' ? ' maxlength="' . $maxlength . '"' : '';
             $inputId     = $bareIds ? $name : 'cms-f' . $formId . '-' . $name;
             $auto        = self::autocomplete((string) ($field['autocomplete'] ?? ''));
             $autoAttr    = $auto !== '' ? ' autocomplete="' . $auto . '"' : '';
@@ -588,9 +619,12 @@ class Shortcode
             $chosen      = is_array($was) ? array_map('strval', $was) : (is_string($was) ? [$was] : []);
             // ITS MESSAGE, when it has one: under it, hidden until it is wrong.
             $says        = (string) ($wrong[(string) ($field['name'] ?? '')] ?? '');
-            $error       = self::fieldError($field, $type, $inputId, $required, $tooLong, $maxlength, $says);
+            $error       = self::fieldError($field, $type, $inputId, $required, $maxlength, $says);
+            // ON THE BOX THAT WAS REFUSED, and in a group on each of its boxes;
+            // a radio cannot say it is invalid, so its group does.
             $invalid     = $says !== '' ? ' aria-invalid="true"' : '';
             $isInvalid   = $says !== '' ? ' is-invalid' : '';
+            $badRadio    = $says !== '' ? ' class="is-invalid"' : '';
 
             // THE DESCRIPTION IS TIED TO THE CONTROL, not merely printed under
             // it. `aria-describedby` is what makes a screen reader announce
@@ -617,7 +651,8 @@ class Shortcode
             // Flat markup submits everything at once and is merely long;
             // `pages.js` improves it into steps when it can.
             if ($type === 'pagebreak') {
-                $html .= '<hr class="cms-form__pagebreak" data-pagebreak>';
+                $html .= '<hr class="cms-form__pagebreak" data-pagebreak data-back="' . Words::say('form_step_back') . '" data-next="' . Words::say('form_step_next')
+                       . '" data-step="' . Words::say('form_step') . '">';
                 $hasPages = true;
                 continue;
             }
@@ -700,7 +735,7 @@ class Shortcode
             // honest: it promises a recap and shows none, rather than showing a
             // stale one. Nothing else on the form depends on it.
             if ($type === 'summary') {
-                $html .= '<div class="cms-form__summary" data-summary>';
+                $html .= '<div class="cms-form__summary" data-summary data-yes="' . Words::say('answer_yes') . '">';
                 if ($label !== '') {
                     $html .= '<h3 class="cms-form__summary-title">' . $label . '</h3>';
                 }
@@ -755,7 +790,11 @@ class Shortcode
             // on entering the group: radios, boxes, a scale, a grid, a ranking,
             // the boxes of a name or an address, rows, a signature, times.
             $isGroup    = in_array($type, self::GROUP_TYPES, true) || FieldTypes::isComposite($type);
-            $labelledBy = $isGroup && $label !== '' ? ' aria-labelledby="' . $inputId . '-label"' : '';
+            // A GROUP THAT NEEDS AN ANSWER SAYS SO IN ITS NAME: the mark beside
+            // its label is not read aloud, and a group has no `required` of its
+            // own. The word is `hidden`, which no stylesheet has to know of,
+            // and is read because the name points at it.
+            $labelledBy = $isGroup && $label !== '' ? ' aria-labelledby="' . $inputId . '-label' . ($required ? ' ' . $inputId . '-needed' : '') . '"' : '';
             if ($label !== '' && $type !== 'checkbox') {
                 $html .= $isGroup
                     ? '<span class="cms-form__label" id="' . $inputId . '-label">'
@@ -765,6 +804,9 @@ class Shortcode
                     $html .= ' <span class="cms-form__required" aria-hidden="true">*</span>';
                 }
                 $html .= $isGroup ? '</span>' : '</label>';
+                if ($isGroup && $required) {
+                    $html .= '<span id="' . $inputId . '-needed" hidden>' . Words::say('form_needed') . '</span>';
+                }
             }
 
             // ── A COMPOSITE IS ONE FIELD IN SEVERAL BOXES ────────────────────
@@ -781,7 +823,7 @@ class Shortcode
             if (FieldTypes::isComposite($type)) {
                 $html .= '<div class="cms-form__parts cms-form__parts--'
                        . htmlspecialchars($type) . '" role="group"' . $labelledBy . '>';
-                foreach (FieldTypes::parts($type) as $key => $partLabel) {
+                foreach (array_keys(FieldTypes::parts($type)) as $key) {
                     $partId = $inputId . '-' . $key;
                     $html .= '<div class="cms-form__part">';
                     $html .= '<input type="text" name="' . $name . '[' . $key . ']"'
@@ -792,9 +834,9 @@ class Shortcode
                            // it on every part would demand a Line 2 from
                            // everyone who has no Line 2; the server checks that
                            // the composite as a whole is not blank.
-                           . $descAttr . '>';
+                           . $descAttr . $invalid . '>';
                     $html .= '<label class="cms-form__part-label" for="' . $partId . '">'
-                           . htmlspecialchars($partLabel) . '</label>';
+                           . Words::say('form_' . $key) . '</label>';
                     $html .= '</div>';
                 }
                 $html .= '</div>';
@@ -814,7 +856,7 @@ class Shortcode
                            . ' class="cms-form__input cms-form__textarea' . $isInvalid . '"'
                            // NO EMPTY ATTRIBUTE: a box with no words in it has none.
                            . ($placeholder !== '' ? ' placeholder="' . $placeholder . '"' : '')
-                           . $autoAttr . $descAttr . $reqAttr . $ariaReq . $maxAttr . $invalid
+                           . $autoAttr . $descAttr . $reqAttr . $ariaReq . $invalid
                            . ' rows="' . ($rows >= 1 && $rows <= 50 ? $rows : 5) . '">' . $value . '</textarea>';
                     break;
 
@@ -831,10 +873,10 @@ class Shortcode
                         // reads as broken; this reads as fully booked, which is
                         // what it is.
                         $html .= '<p class="cms-form__hint">'
-                               . 'There are no times available at the moment.</p>';
+                               . Words::say('form_no_times') . '</p>';
                         break;
                     }
-                    $html .= '<div class="cms-form__appt" role="radiogroup"' . $labelledBy . $descAttr . '>';
+                    $html .= '<div class="cms-form__appt" role="radiogroup"' . $labelledBy . $descAttr . $invalid . '>';
                     foreach ($free as $dayLabel => $slots) {
                         $html .= '<div class="cms-form__appt-day">';
                         $html .= '<h4 class="cms-form__appt-date">'
@@ -849,8 +891,9 @@ class Shortcode
                                    // THE DAY IS IN THE ACCESSIBLE NAME. "2:30
                                    // PM" alone, forty times down a page, is
                                    // forty identical options.
-                                   . ' aria-label="' . htmlspecialchars($dayLabel . ' at ' . $slot['label']) . '"'
-                                   . $reqAttr . '>';
+                                   . ' aria-label="' . Words::say('rent_day_at', ['day' => (string) $dayLabel, 'time' => (string) $slot['label']]) . '"'
+                                   . (in_array((string) $slot['key'], $chosen, true) ? ' checked' : '')
+                                   . $badRadio . $reqAttr . '>';
                             $html .= '<span>' . htmlspecialchars($slot['label']) . '</span>';
                             $html .= '</label>';
                         }
@@ -872,17 +915,17 @@ class Shortcode
                     // rendering none would be a question with no box under it.
                     $cols = self::choices($field);
                     if ($cols === []) {
-                        $cols = ['Item'];
+                        $cols = [Words::of('form_item')];
                     }
                     $html .= '<div class="cms-form__repeater" data-repeater'
-                           . ' data-repeater-name="' . $name . '" role="group"' . $labelledBy . '>';
+                           . ' data-repeater-name="' . $name . '" role="group"' . $labelledBy . $descAttr . '>';
                     $html .= '<div class="cms-form__rep-rows" data-rep-rows>';
                     $html .= '<div class="cms-form__rep-row" data-rep-row>';
                     foreach ($cols as $c => $col) {
                         $cellId = $inputId . '-0-' . $c;
                         $html .= '<div class="cms-form__rep-cell">';
-                        $html .= '<input type="text" class="cms-form__input"'
-                               . ' id="' . $cellId . '"'
+                        $html .= '<input type="text" class="cms-form__input' . $isInvalid . '"'
+                               . ' id="' . $cellId . '"' . $invalid
                                . ' name="' . $name . '[0][' . htmlspecialchars($col) . ']">';
                         $html .= '<label class="cms-form__part-label" for="' . $cellId . '">'
                                . htmlspecialchars($col) . '</label>';
@@ -891,10 +934,10 @@ class Shortcode
                     // REMOVE IS PER ROW AND HIDDEN ON THE ONLY ROW — a control
                     // that empties the question is not a control, it is a trap.
                     $html .= '<button type="button" class="cms-form__rep-kill"'
-                           . ' data-rep-kill aria-label="Remove this row">&times;</button>';
+                           . ' data-rep-kill aria-label="' . Words::say('form_row_remove') . '">&times;</button>';
                     $html .= '</div></div>';
                     $html .= '<button type="button" class="cms-form__rep-add"'
-                           . ' data-rep-add>Add another</button>';
+                           . ' data-rep-add>' . Words::say('form_row_add') . '</button>';
                     $html .= '</div>';
                     $hasRepeater = true;
                     break;
@@ -918,7 +961,7 @@ class Shortcode
                     // bare, in the visitor's language rather than the
                     // developer's.
                     if (self::choices($field) === []) {
-                        $html .= '<p class="cms-form__hint">Nothing to choose from yet.</p>';
+                        $html .= '<p class="cms-form__hint">' . Words::say('form_nothing') . '</p>';
                     }
                     break;
 
@@ -932,13 +975,13 @@ class Shortcode
                         $html .= '<label class="cms-form__choice" for="' . $optId . '">';
                         $html .= '<input type="checkbox" name="' . $name . '[]"'
                                . ' id="' . $optId . '" value="' . htmlspecialchars($opt) . '"'
-                               . (in_array($opt, $chosen, true) ? ' checked' : '') . '>';
+                               . (in_array($opt, $chosen, true) ? ' checked' : '') . $badRadio . $invalid . '>';
                         $html .= '<span>' . htmlspecialchars($opt) . '</span>';
                         $html .= '</label>';
                     }
                     $html .= '</div>';
                     if (self::choices($field) === []) {
-                        $html .= '<p class="cms-form__hint">Nothing to choose from yet.</p>';
+                        $html .= '<p class="cms-form__hint">' . Words::say('form_nothing') . '</p>';
                     }
                     break;
 
@@ -963,7 +1006,8 @@ class Shortcode
                     // three ticked boxes would arrive as one answer.
                     $ctrl = $type === 'radio' ? 'radio' : 'checkbox';
                     $post = $type === 'radio' ? $name : $name . '[]';
-                    $html .= '<div class="cms-form__choices" role="group"' . $labelledBy . $descAttr . '>';
+                    $html .= '<div class="cms-form__choices" role="' . ($type === 'radio' ? 'radiogroup' : 'group') . '"'
+                           . $labelledBy . $descAttr . ($type === 'radio' ? $invalid : '') . '>';
                     // THE LABEL IS SHOWN, THE VALUE POSTED ("label | value").
                     foreach (self::choicePairs($field) as $n => $opt) {
                         $optId = $inputId . '-' . $n;
@@ -975,7 +1019,7 @@ class Shortcode
                                // REQUIRED GOES ON THE RADIOS ONLY. On a checkbox
                                // SET the browser reads it per box, so `required`
                                // would demand every single one be ticked.
-                               . ($type === 'radio' ? $reqAttr : '') . '>';
+                               . ($type === 'radio' ? $reqAttr : $invalid) . $badRadio . '>';
                         $html .= '<span>' . htmlspecialchars($opt['label']) . '</span>';
                         $html .= '</label>';
                     }
@@ -997,12 +1041,12 @@ class Shortcode
                     // read and a request nobody meant to send.
                     if ($hi - $lo > 20) { $hi = $lo + 20; }
 
-                    $html .= '<div class="cms-form__' . $type . '" role="radiogroup"' . $labelledBy . $descAttr . '>';
+                    $html .= '<div class="cms-form__' . $type . '" role="radiogroup"' . $labelledBy . $descAttr . $invalid . '>';
                     for ($n = $lo; $n <= $hi; $n++) {
                         $optId = $inputId . '-' . $n;
                         $html .= '<label class="cms-form__' . $type . '-step" for="' . $optId . '">';
                         $html .= '<input type="radio" name="' . $name . '" id="' . $optId . '"'
-                               . ' value="' . $n . '"' . $reqAttr . '>';
+                               . ' value="' . $n . '"' . (in_array((string) $n, $chosen, true) ? ' checked' : '') . $badRadio . $reqAttr . '>';
                         // THE NUMBER IS ALWAYS IN THE MARKUP, even for stars —
                         // it is the accessible name of that radio, and a
                         // star-shaped control that announces nothing is a
@@ -1029,18 +1073,19 @@ class Shortcode
                 case 'file':
                     // `accept` IS A COURTESY, NEVER A CHECK. It filters the
                     // file picker so a visitor is not offered files that will
-                    // be refused; `Forms\Upload` re-derives the type from the
-                    // BYTES on the server, because this attribute is a hint the
+                    // be refused, and form.js says why it will not take one
+                    // chosen all the same; `Forms\Upload` re-derives the type
+                    // from the BYTES on the server, because both are hints the
                     // client is free to ignore.
                     $html .= '<input type="file" name="' . $name . '" id="' . $inputId . '"'
-                           . ' class="cms-form__file"'
+                           . ' class="cms-form__file' . $isInvalid . '"'
                            . ' accept="' . htmlspecialchars(Upload::acceptAttribute($field)) . '"'
-                           . $descAttr . $reqAttr . '>';
+                           . $descAttr . $reqAttr . $invalid . '>';
                     // The kinds it takes when the field names some, and the size.
                     $limitMb = round(Upload::limitFor($field) / 1024 / 1024, 1);
                     $kinds   = Upload::namesFor($field);
                     $html .= '<p class="cms-form__hint">'
-                           . ($kinds !== '' ? htmlspecialchars($kinds) . ', up to ' : 'Up to ') . $limitMb . ' MB.</p>';
+                           . Words::say($kinds !== '' ? 'form_file_kinds' : 'form_file_size', ['kinds' => $kinds, 'size' => (string) $limitMb]) . '</p>';
                     $hasUpload = true;
                     break;
 
@@ -1055,15 +1100,15 @@ class Shortcode
                     // WITH NO JAVASCRIPT there is no canvas worth drawing on,
                     // so the field says so rather than showing an empty box
                     // that cannot be signed.
-                    $html .= '<div class="cms-form__signature" data-signature role="group"' . $labelledBy . '>';
+                    $html .= '<div class="cms-form__signature" data-signature role="group"' . $labelledBy . $descAttr . '>';
                     $html .= '<canvas class="cms-form__signature-pad" data-signature-pad'
                            . ' width="600" height="200"'
-                           . ' aria-label="' . ($label !== '' ? $label : 'Signature') . '"></canvas>';
+                           . ' aria-label="' . ($label !== '' ? $label : Words::say('form_signature')) . '"></canvas>';
                     $html .= '<input type="hidden" name="' . $name . '" data-signature-value>';
                     $html .= '<button type="button" class="cms-form__signature-clear"'
-                           . ' data-signature-clear>Clear</button>';
+                           . ' data-signature-clear>' . Words::say('signature_clear') . '</button>';
                     $html .= '<noscript><p class="cms-form__hint">'
-                           . 'A signature needs JavaScript to draw.</p></noscript>';
+                           . Words::say('signature_script') . '</p></noscript>';
                     $html .= '</div>';
                     $hasSignature = true;
                     break;
@@ -1076,13 +1121,13 @@ class Shortcode
                     // page that never ran the script — a visitor with no
                     // JavaScript gets a plain text box whose value posts as one
                     // tag, which is a smaller answer but a real one.
-                    $html .= '<div class="cms-form__tags" data-tags'
+                    $html .= '<div class="cms-form__tags" data-tags data-remove="' . Words::say('form_tag_remove') . '"'
                            . ' data-tags-name="' . $name . '">';
                     $html .= '<ul class="cms-form__tag-list" data-tag-list></ul>';
-                    $html .= '<input type="text" class="cms-form__input"'
+                    $html .= '<input type="text" class="cms-form__input' . $isInvalid . '"'
                            . ' id="' . $inputId . '" data-tag-entry'
                            . ' placeholder="' . $placeholder . '"'
-                           . ' autocomplete="off"' . $descAttr . '>';
+                           . ' autocomplete="off"' . $descAttr . $ariaReq . $invalid . '>';
                     // NO `name` ON THE VISIBLE BOX. It is an entry field, not
                     // an answer: whatever is half-typed in it when the form is
                     // submitted would otherwise arrive as a tag nobody
@@ -1107,7 +1152,7 @@ class Shortcode
                     // which is a ranking nobody chose, but it is an answer and
                     // it validates. A control that silently posts empty is
                     // worse.
-                    $html .= '<ol class="cms-form__ranking" data-ranking' . $labelledBy . '>';
+                    $html .= '<ol class="cms-form__ranking" data-ranking' . $labelledBy . $descAttr . '>';
                     foreach (self::choices($field) as $n => $opt) {
                         // THE POSITION IS PRINTED, not left to a list marker.
                         // `display: flex` on an <li> suppresses its marker in
@@ -1146,7 +1191,7 @@ class Shortcode
                     // and nothing new is needed to store it.
                     $rows = self::choices($field);
                     $cols = self::likertColumns($field);
-                    $html .= '<table class="cms-form__likert"' . $labelledBy . '>';
+                    $html .= '<table class="cms-form__likert"' . $labelledBy . $descAttr . '>';
                     $html .= '<thead><tr><td></td>';
                     foreach ($cols as $col) {
                         $html .= '<th scope="col">' . htmlspecialchars($col) . '</th>';
@@ -1165,7 +1210,8 @@ class Shortcode
                             // everything that does not.
                             $html .= '<label for="' . $cellId . '">';
                             $html .= '<input type="radio" name="' . $name . '[' . $rowKey . ']"'
-                                   . ' id="' . $cellId . '" value="' . htmlspecialchars($col) . '"'
+                                   . ' id="' . $cellId . '" value="' . htmlspecialchars($col) . '"' . $badRadio
+                                   . (is_array($was) && ($was[$rowKey] ?? null) === $col ? ' checked' : '')
                                    . ' aria-label="' . htmlspecialchars($rowText . ' — ' . $col) . '">';
                             $html .= '</label></td>';
                         }
@@ -1182,8 +1228,9 @@ class Shortcode
                     // covers it and nothing downstream knows the difference.
                     $html .= '<label class="cms-form__toggle">';
                     $html .= '<input type="checkbox" name="' . $name . '" value="1"'
-                           . ' id="' . $inputId . '" class="cms-form__toggle-input"'
-                           . $descAttr . $reqAttr . '>';
+                           . ' id="' . $inputId . '" class="cms-form__toggle-input' . $isInvalid . '"'
+                           . $descAttr . $reqAttr . $ariaReq . $invalid
+                           . ($chosen !== [] && $chosen[0] !== '' ? ' checked' : '') . '>';
                     $html .= '<span class="cms-form__toggle-track" aria-hidden="true"></span>';
                     $html .= '</label>';
                     break;
@@ -1203,10 +1250,10 @@ class Shortcode
                            . ' min="' . htmlspecialchars((string) $min) . '"'
                            . ' max="' . htmlspecialchars((string) $max) . '"'
                            . ' step="' . htmlspecialchars((string) $step) . '"'
-                           . ' value="' . ($default !== '' ? $default : htmlspecialchars((string) $min)) . '"'
+                           . ' value="' . ($value !== '' ? $value : htmlspecialchars((string) $min)) . '"'
                            . $descAttr . '>';
                     $html .= '<output class="cms-form__range-value" for="' . $inputId . '">'
-                           . ($default !== '' ? $default : htmlspecialchars((string) $min))
+                           . ($value !== '' ? $value : htmlspecialchars((string) $min))
                            . '</output>';
                     $html .= '</div>';
                     break;
@@ -1218,7 +1265,7 @@ class Shortcode
                     // say so.
                     $html .= '<label class="cms-form__checkbox-label">';
                     $html .= '<input type="checkbox" name="' . $name . '" value="1"'
-                           . ' id="' . $inputId . '" class="cms-form__checkbox"' . $descAttr . $reqAttr . $ariaReq . $invalid
+                           . ' id="' . $inputId . '" class="cms-form__checkbox' . $isInvalid . '"' . $descAttr . $reqAttr . $ariaReq . $invalid
                            . ($chosen !== [] && $chosen[0] !== '' ? ' checked' : '') . '>';
                     $html .= '<span>' . $label;
                     if ($required) {
@@ -1249,7 +1296,7 @@ class Shortcode
                            // words for it, has neither.
                            . ($value !== '' ? ' value="' . $value . '"' : '')
                            . ($meta['placeholder'] && $placeholder !== '' ? ' placeholder="' . $placeholder . '"' : '')
-                           . $autoAttr . $descAttr . $reqAttr . $ariaReq . $maxAttr . $invalid . '>';
+                           . $autoAttr . $descAttr . $reqAttr . $ariaReq . $invalid . '>';
                     break;
             }
 

@@ -7,6 +7,7 @@ namespace Cms\Controllers\Api;
 use Cms\Auth\Auth;
 use Cms\Helpers\Dates;
 use Cms\Media\Optimizer;
+use Cms\Media\Sizes;
 use Cms\Models\Media;
 use Cms\Models\MediaRejected;
 use Cms\Models\MediaFolder;
@@ -100,6 +101,7 @@ class MediaController
                     'visibility'  => $visibility,
                     'alt_text'    => isset($_POST['alt_text']) ? trim((string) $_POST['alt_text']) : null,
                     'uploaded_by' => (int) (Auth::user()['id'] ?? 0),
+                    'waiting'     => true,
                 ]);
             };
 
@@ -176,6 +178,7 @@ class MediaController
                 'visibility'  => $visibility,
                 'alt_text'    => $altText,
                 'uploaded_by' => (int) (Auth::user()['id'] ?? 0),
+                'waiting'     => true,
             ], true);
         } catch (MediaRejected $e) {
             $this->json(['success' => false, 'error' => $e->getMessage()], 400);
@@ -198,7 +201,7 @@ class MediaController
         Auth::requireAuth();
 
         $id         = (int) ($vars['id'] ?? 0);
-        $attachment = Media::find($id);
+        $attachment = Media::visible($id);
 
         if ($attachment === null) {
             $this->json(['success' => false, 'error' => 'Attachment not found.'], 404);
@@ -368,7 +371,7 @@ class MediaController
      */
     private function replaceable(int $id): array
     {
-        $attachment = Media::find($id);
+        $attachment = Media::visible($id);
         if ($attachment === null) {
             $this->json(['success' => false, 'error' => 'Attachment not found.'], 404);
         }
@@ -401,19 +404,10 @@ class MediaController
         // Minting a fresh `uniqid()` filename and pointing the row at it would
         // silently change the file's public URL, and every page, entry and
         // gallery already embedding the old address would 404 — while the
-        // panel displays the new URL and looks correct. This replaces *Enable
-        // Media Replace*, and keeping the URL stable is the only thing that
-        // plugin exists to do.
+        // panel displays the new URL and looks correct.
         //
         // So: the stored filename is REUSED, and the outgoing bytes are copied
         // aside to a version filename first.
-        $storedFilename = (string) $attachment['filename'];
-
-        $visibility = $attachment['visibility'] ?? 'public';
-        $uploadsDir = $visibility !== 'public'
-            ? PUBLIC_PATH . '/uploads/private'
-            : PUBLIC_PATH . '/uploads';
-        $destPath   = $uploadsDir . '/' . $storedFilename;
 
         // ── AND THE EXTENSION HAS TO MATCH, or the promise is a lie in a
         // different way: Apache types a public file from its extension, so a
@@ -422,7 +416,7 @@ class MediaController
         // A replacement for an image stored as WebP is stored as WebP too
         // (`Optimizer`), under the same .webp name. An older JPEG or PNG keeps
         // its type, and so its address.
-        $oldExt = strtolower((string) pathinfo($storedFilename, PATHINFO_EXTENSION));
+        $oldExt = strtolower((string) pathinfo((string) $attachment['filename'], PATHINFO_EXTENSION));
         $webp   = $oldExt === 'webp' ? Optimizer::webp($path, $mimeType) : null;
         $newExt = $webp !== null ? 'webp' : strtolower((string) pathinfo($originalName, PATHINFO_EXTENSION));
         if ($oldExt !== '' && $newExt !== $oldExt) {
@@ -430,52 +424,66 @@ class MediaController
                 . 'because the address stays the same. Upload it as a new file instead.');
         }
 
-        // COPY THE OUTGOING BYTES ASIDE BEFORE OVERWRITING. The bytes are
-        // overwritten in place, so a version row naming the live filename would
-        // point at the NEW file and the old one would simply be gone.
-        $versionFilename = pathinfo($storedFilename, PATHINFO_FILENAME)
-            . '.v' . (MediaVersion::countFor($id) + 1)
-            . ($oldExt === '' ? '' : '.' . $oldExt);
-        $versionsDir = $uploadsDir . '/versions';
-        if (!is_dir($versionsDir)) {
-            @mkdir($versionsDir, 0755, true);
-        }
-        if (is_file($destPath) && !@copy($destPath, $versionsDir . '/' . $versionFilename)) {
-            throw new \RuntimeException('Could not archive the current file.');
-        }
-
-        MediaVersion::create([
-            'attachment_id' => $id,
-            'filename'      => 'versions/' . $versionFilename,
-            'original_name' => $attachment['original_name'],
-            'file_size'     => (int) $attachment['file_size'],
-            'mime_type'     => $attachment['mime_type'],
-            'width'         => $attachment['width'],
-            'height'        => $attachment['height'],
-        ]);
-
-        $saved = $webp !== null
-            ? @file_put_contents($destPath, $webp['bytes']) === strlen($webp['bytes'])
-            : ($uploaded ? move_uploaded_file($path, $destPath) : @copy($path, $destPath));
-        if (!$saved) {
-            throw new \RuntimeException('Failed to save the uploaded file.');
-        }
         if ($webp !== null) {
             $mimeType = 'image/webp';
             $facts    = ['file_size' => strlen($webp['bytes']), 'width' => $webp['width'], 'height' => $webp['height']];
         }
 
-        // Measured by `admit()` above — the same bytes, before they moved.
-        Media::replace($id, [
-            'filename'      => $storedFilename,
-            'original_name' => $originalName,
-            'mime_type'     => $mimeType,
-            'file_size'     => $facts['file_size'],
-            'width'         => $facts['width'],
-            'height'        => $facts['height'],
-        ]);
-        // Its smaller widths, made again from the new file.
-        \Cms\Media\Sizes::make((array) Media::find($id));
+        // WITH THE FILE TO ITSELF, and its row read again: the widths of the
+        // picture going may be being made still (`Sizes::afterAnswer()`), and
+        // they go with it. Those of the new one are made after the answer.
+        Sizes::alone($id, function (int $id) use ($path, $originalName, $uploaded, $webp, $mimeType, $facts, $oldExt): void {
+            $attachment = Media::find($id);
+            if ($attachment === null) {
+                throw new \RuntimeException('That file is no longer in the library.');
+            }
+            $storedFilename = (string) $attachment['filename'];
+            $uploadsDir     = Media::dirFor((string) ($attachment['visibility'] ?? 'public'));
+            $destPath       = $uploadsDir . '/' . $storedFilename;
+
+            // COPY THE OUTGOING BYTES ASIDE BEFORE OVERWRITING. The bytes are
+            // overwritten in place, so a version row naming the live filename would
+            // point at the NEW file and the old one would simply be gone.
+            $versionFilename = pathinfo($storedFilename, PATHINFO_FILENAME)
+                . '.v' . (MediaVersion::countFor($id) + 1)
+                . ($oldExt === '' ? '' : '.' . $oldExt);
+            $versionsDir = $uploadsDir . '/versions';
+            if (!is_dir($versionsDir)) {
+                @mkdir($versionsDir, 0755, true);
+            }
+            if (is_file($destPath) && !@copy($destPath, $versionsDir . '/' . $versionFilename)) {
+                throw new \RuntimeException('Could not archive the current file.');
+            }
+
+            MediaVersion::create([
+                'attachment_id' => $id,
+                'filename'      => 'versions/' . $versionFilename,
+                'original_name' => $attachment['original_name'],
+                'file_size'     => (int) $attachment['file_size'],
+                'mime_type'     => $attachment['mime_type'],
+                'width'         => $attachment['width'],
+                'height'        => $attachment['height'],
+            ]);
+
+            $saved = $webp !== null
+                ? @file_put_contents($destPath, $webp['bytes']) === strlen($webp['bytes'])
+                : ($uploaded ? move_uploaded_file($path, $destPath) : @copy($path, $destPath));
+            if (!$saved) {
+                throw new \RuntimeException('Failed to save the uploaded file.');
+            }
+
+            // Measured by `admit()` above — the same bytes, before they moved.
+            Media::replace($id, [
+                'filename'      => $storedFilename,
+                'original_name' => $originalName,
+                'mime_type'     => $mimeType,
+                'file_size'     => $facts['file_size'],
+                'width'         => $facts['width'],
+                'height'        => $facts['height'],
+            ]);
+            Sizes::forget($attachment);
+        });
+        Sizes::afterAnswer($id);
     }
 
     // ----------------------------------------------------------------
@@ -487,7 +495,7 @@ class MediaController
         Auth::requireAuth();
 
         $id       = (int) ($vars['id'] ?? 0);
-        $versions = MediaVersion::allForAttachment($id);
+        $versions = Media::visible($id) !== null ? MediaVersion::allForAttachment($id) : [];
 
         $this->json(['success' => true, 'data' => $versions]);
     }
@@ -501,7 +509,7 @@ class MediaController
         Auth::requireAuth();
 
         $id         = (int) ($vars['id'] ?? 0);
-        $attachment = Media::find($id);
+        $attachment = Media::visible($id);
 
         if ($attachment === null) {
             $this->json(['success' => false, 'error' => 'Attachment not found.'], 404);
@@ -542,7 +550,7 @@ class MediaController
     {
         Auth::requireAuth();
 
-        $attachment = Media::find((int) ($vars['id'] ?? 0));
+        $attachment = Media::visible((int) ($vars['id'] ?? 0));
         if ($attachment === null) {
             $this->json(['success' => false, 'error' => 'Attachment not found.'], 404);
             return;
@@ -624,6 +632,8 @@ class MediaController
         return [
             'id'            => (int) $attachment['id'],
             'url'           => Media::urlOf($attachment),
+            // Its smaller copies, for a tile to be drawn from; '' for none.
+            'srcset'        => $this->isImage((string) $attachment['mime_type']) ? Sizes::srcset($attachment) : '',
             // A file the site already had: its own address (`Media::register()`), else null.
             'site_path'     => Media::isSiteFile($attachment) ? (string) $attachment['site_path'] : null,
             'filename'      => $attachment['filename'],

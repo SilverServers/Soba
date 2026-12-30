@@ -23,12 +23,20 @@ use PHPMailer\PHPMailer\PHPMailer;
  *
  * ── AN EMPTY SMTP HOST IS THE SWITCH, NOT A MISCONFIGURATION ────────────────
  * Blank means "use the server's own mail program", which is what PHPMailer does
- * when `isSMTP()` is never called, and what the Settings → Email hint says.
+ * when `isSMTP()` is never called, and what the Settings → Email hint says. The
+ * SMTP server and its login are Settings → Email's, or config.php's when it
+ * names them (`Mail\Smtp`).
  *
  * ── UNLESS config.php SENDS IT THROUGH BREVO ────────────────────────────────
  * `'mail_transport' => 'brevo'` with its `brevo_api_key` sends every message
  * through Brevo's API instead (`Mail\Brevo`), and the SMTP settings do not
  * apply. The sender is still Settings → Email's.
+ *
+ * ── OR THROUGH MICROSOFT 365 ────────────────────────────────────────────────
+ * `'mail_transport' => 'microsoft'` with its `microsoft` block sends every
+ * message from one Microsoft 365 mailbox (`Mail\Microsoft`), signed in as an
+ * app rather than with the mailbox's password. The SMTP settings do not apply;
+ * the sender is Settings → Email's, or the mailbox when it names none.
  *
  * ── OR KEEPS IT IN A LOG ────────────────────────────────────────────────────
  * `'mail_transport' => 'log'` sends nothing: every message, composed raw ones
@@ -65,8 +73,8 @@ final class Mailer
     /**
      * WHY THE LAST MESSAGE WAS NOT SENT, in words a screen can show (Settings
      * → Email's test, a submission sent again): the transport's own reason —
-     * Brevo's status and the start of its answer, the SMTP server's refusal —
-     * never a key or a password. '' when the last one went.
+     * Brevo's or Microsoft's status and what it answered, the SMTP server's
+     * refusal — never a key or a password. '' when the last one went.
      */
     public static function lastError(): string
     {
@@ -75,11 +83,12 @@ final class Mailer
 
     /**
      * WHAT HAPPENED TO THE LAST MESSAGE, for a record a screen can show (a
-     * form submission's emails): the way it went (brevo, smtp, server or log,
-     * as `transport()` names them; '' when it went nowhere), whether it was
-     * sent (or kept, in the log), the id its transport gave it (Brevo's
-     * messageId, the Message-ID the mail program sent it under; '' where
-     * there is none) and why it was not (`lastError()`).
+     * form submission's emails): the way it went (brevo, microsoft, smtp,
+     * server or log, as `transport()` names them; '' when it went nowhere),
+     * whether it was sent (or kept, in the log), the id its transport gave it
+     * (Brevo's messageId, the Message-ID the mail program sent it under; ''
+     * where there is none, as from Microsoft 365) and why it was not
+     * (`lastError()`).
      *
      * @return array{transport: string, sent: bool, id: string, error: string}
      */
@@ -172,12 +181,14 @@ final class Mailer
      * (`test`) still goes, so the settings can be tried with the pause on.
      *
      * @param list<string>         $to      addresses; invalid ones are skipped
-     * @param array{reply_to?: string, reply_to_name?: string, from_email?: string, from_name?: string, to_names?: array<string, string>, test?: bool, log_subject?: string, attachments?: list<array{name: string, bytes: string, type: string}>} $opts
+     * @param array{reply_to?: string, reply_to_name?: string, from_email?: string, from_name?: string, to_names?: array<string, string>, test?: bool, log_subject?: string, attachments?: list<array{name: string, bytes: string, type: string}>, headers?: array<string, string>} $opts
      *        `to_names`: a recipient's name, by its address; `test`: Settings →
      *        Email's test, which the pause lets through; `log_subject`: the
      *        subject the log writes, for one that carries a sign-in code;
      *        `attachments`: files sent with it, each its name, bytes and type
-     *        (a rental's signed copies, `Rentals\RentalMail`)
+     *        (a rental's signed copies, `Rentals\RentalMail`); `headers`: headers
+     *        of its own beside the usual ones (`headers()`), a support ticket's
+     *        threading (`Tickets\TicketMail`)
      * @return bool false when nothing was sent, for any reason
      */
     public static function send(array $to, string $subject, string $body, array $opts = []): bool
@@ -261,76 +272,124 @@ final class Mailer
         if ($brevo !== null) {
             return self::sendBrevo($brevo, $recipients, $toNames, $subject, $body, $opts);
         }
+        $microsoft = self::microsoft();
+        if ($microsoft !== null) {
+            return self::sendMicrosoft($microsoft, $recipients, $toNames, $subject, $body, $opts);
+        }
 
+        $smtp = self::smtp();
+        if ($smtp !== null && $smtp->problem() !== '') {
+            self::$lastError = $smtp->problem();
+            error_log('CMS mail error: ' . self::$lastError);
+
+            return self::went('smtp', false);
+        }
+        $via  = $smtp !== null ? 'smtp' : 'server';
         $mail = new PHPMailer(true);
 
         try {
-            $smtpHost = (string) Option::get('smtp_host', '');
-            if ($smtpHost !== '') {
-                $mail->isSMTP();
-                $mail->Host     = $smtpHost;
-                $mail->SMTPAuth = true;
-                $mail->Username = (string) Option::get('smtp_username', '');
-                $mail->Password = (string) Option::get('smtp_password', '');
-                $mail->Port     = (int) Option::get('smtp_port', '587');
-
-                $encryption = (string) Option::get('smtp_encryption', 'tls');
-                if ($encryption === 'tls') {
-                    $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-                } elseif ($encryption === 'ssl') {
-                    $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
-                }
+            if ($smtp !== null) {
+                $smtp->carry($mail);
+                self::settleAfter();
             }
-
-            $fromEmail = trim((string) ($opts['from_email'] ?? Option::get('smtp_from_email', '')));
-            $fromName  = trim((string) ($opts['from_name']  ?? (Option::get('smtp_from_name', '') ?: \Cms\SEO\Head::globalTokens()['site_name'])));
-            if ($fromEmail !== '') {
-                $mail->setFrom($fromEmail, $fromName);
-                // THE ENVELOPE FOLLOWS THE FROM:
-                // a relay that authenticates the sender checks the envelope,
-                // and the server's default — the web user at the host — is
-                // refused.
-                $mail->Sender = $fromEmail;
-            } elseif (($fallback = self::defaultFrom()) !== '') {
-                // NOBODY NAMED IN SETTINGS → EMAIL: the site's own domain
-                // (`defaultFrom()`), never an empty From header. The envelope
-                // stays the server's — nobody chose an address to vouch for.
-                $mail->setFrom($fallback, $fromName, false);
-            }
-
-            foreach ($recipients as $address) {
-                $mail->addAddress($address, trim((string) ($toNames[$address] ?? '')));
-            }
-
-            $replyTo = trim((string) ($opts['reply_to'] ?? ''));
-            if ($replyTo !== '' && filter_var($replyTo, FILTER_VALIDATE_EMAIL)) {
-                // Under the sender's name, so a reply is addressed to a person.
-                $mail->addReplyTo($replyTo, trim((string) ($opts['reply_to_name'] ?? '')));
-            }
-
-            $mail->Subject = $subject;
-            // AS HTML IN THE SITE'S LAYOUT, THE TEXT BESIDE IT (`Layout`): a
-            // mail program shows the part it can, and the plain-text part is
-            // the message exactly as its sender wrote it, under its heading
-            // when it has one (`Mail\Emails`).
-            $heading = (string) ($opts['heading'] ?? '');
-            $mail->isHTML(true);
-            $mail->CharSet = 'UTF-8';
-            $mail->Body    = Layout::html($subject, $body, $heading);
-            $mail->AltBody = Layout::text($body, $heading);
-            foreach (self::files($opts) as $file) {
-                $mail->addStringAttachment($file['bytes'], $file['name'], PHPMailer::ENCODING_BASE64, $file['type']);
-            }
-
+            self::compose($mail, $recipients, $toNames, $subject, $body, $opts);
             $mail->send();
 
-            return self::went($smtpHost !== '' ? 'smtp' : 'server', true, $mail->getLastMessageID());
+            return self::went($via, true, $mail->getLastMessageID());
         } catch (PHPMailerException $e) {
             error_log('CMS mail error: ' . $e->getMessage());
             self::$lastError = trim($e->getMessage()) !== '' ? trim($e->getMessage()) : 'the mail program gave no reason';
 
-            return self::went((string) Option::get('smtp_host', '') !== '' ? 'smtp' : 'server', false);
+            return self::went($via, false);
         }
+    }
+
+    /**
+     * The whole message (`send()`'s, already checked): who it is from and to,
+     * its headers, its two parts and its files.
+     *
+     * @param list<string>          $recipients
+     * @param array<string, string> $toNames
+     * @param array<string, mixed>  $opts
+     * @throws PHPMailerException
+     */
+    private static function compose(PHPMailer $mail, array $recipients, array $toNames, string $subject, string $body, array $opts): void
+    {
+        $fromEmail = trim((string) ($opts['from_email'] ?? Option::get('smtp_from_email', '')));
+        $fromName  = trim((string) ($opts['from_name']  ?? (Option::get('smtp_from_name', '') ?: \Cms\SEO\Head::globalTokens()['site_name'])));
+        if ($fromEmail !== '') {
+            $mail->setFrom($fromEmail, $fromName);
+            // THE ENVELOPE FOLLOWS THE FROM:
+            // a relay that authenticates the sender checks the envelope,
+            // and the server's default — the web user at the host — is
+            // refused.
+            $mail->Sender = $fromEmail;
+        } elseif (($fallback = self::defaultFrom()) !== '') {
+            // NOBODY NAMED IN SETTINGS → EMAIL: `defaultFrom()`, never an
+            // empty From header. The envelope stays the server's — nobody
+            // chose an address to vouch for.
+            $mail->setFrom($fallback, $fromName, false);
+        }
+
+        foreach ($recipients as $address) {
+            $mail->addAddress($address, trim((string) ($toNames[$address] ?? '')));
+        }
+
+        $replyTo = trim((string) ($opts['reply_to'] ?? ''));
+        if ($replyTo !== '' && filter_var($replyTo, FILTER_VALIDATE_EMAIL)) {
+            // Under the sender's name, so a reply is addressed to a person.
+            $mail->addReplyTo($replyTo, trim((string) ($opts['reply_to_name'] ?? '')));
+        }
+        foreach (self::headers($opts) as $name => $value) {
+            if (strcasecmp($name, 'Message-ID') === 0) {
+                $mail->MessageID = $value;
+            } else {
+                $mail->addCustomHeader($name, $value);
+            }
+        }
+
+        $mail->Subject = $subject;
+        // AS HTML IN THE SITE'S LAYOUT, THE TEXT BESIDE IT (`Layout`): a
+        // mail program shows the part it can, and the plain-text part is
+        // the message exactly as its sender wrote it, under its heading
+        // when it has one (`Mail\Emails`).
+        $heading = (string) ($opts['heading'] ?? '');
+        $mail->isHTML(true);
+        $mail->CharSet = 'UTF-8';
+        $mail->Body    = Layout::html($subject, $body, $heading);
+        $mail->AltBody = Layout::text($body, $heading);
+        foreach (self::files($opts) as $file) {
+            $mail->addStringAttachment($file['bytes'], $file['name'], PHPMailer::ENCODING_BASE64, $file['type']);
+        }
+    }
+
+    /**
+     * The same message through Microsoft 365: composed whole, and handed over
+     * as it is.
+     *
+     * @param list<string>          $recipients
+     * @param array<string, string> $toNames
+     * @param array<string, mixed>  $opts
+     */
+    private static function sendMicrosoft(Microsoft $microsoft, array $recipients, array $toNames, string $subject, string $body, array $opts): bool
+    {
+        try {
+            $mail = new PHPMailer(true);
+            // AS FOR A MAIL SERVER: every header is in the message, and its
+            // lines end as mail's do. `preSend()` only writes it; no server is
+            // opened.
+            $mail->isSMTP();
+            self::compose($mail, $recipients, $toNames, $subject, $body, $opts);
+            $mail->preSend();
+            $sent = $microsoft->send($mail->getSentMIMEMessage());
+            self::$lastError = $sent ? '' : $microsoft->error();
+        } catch (PHPMailerException $e) {
+            $sent = false;
+            self::$lastError = trim($e->getMessage()) !== '' ? trim($e->getMessage()) : 'the message could not be written';
+            error_log('CMS mail error: ' . self::$lastError);
+        }
+
+        return self::went('microsoft', $sent);
     }
 
     /**
@@ -363,7 +422,10 @@ final class Mailer
             : null;
 
         $heading = (string) ($opts['heading'] ?? '');
-        $sent    = $brevo->send(['email' => $fromEmail, 'name' => $fromName], $to, $reply, $subject, Layout::text($body, $heading), Layout::html($subject, $body, $heading), self::files($opts));
+        // ONLY ITS OWN X- HEADERS: Brevo writes the message's id and threading
+        // itself, and takes no standard header in their place.
+        $own     = array_filter(self::headers($opts), static fn (string $name): bool => stripos($name, 'X-') === 0, ARRAY_FILTER_USE_KEY);
+        $sent    = $brevo->send(['email' => $fromEmail, 'name' => $fromName], $to, $reply, $subject, Layout::text($body, $heading), Layout::html($subject, $body, $heading), self::files($opts), $own);
         self::$lastError = $sent ? '' : $brevo->error();
 
         return self::went('brevo', $sent, $brevo->messageId());
@@ -392,6 +454,9 @@ final class Mailer
             $headers[] = 'Reply-To: ' . MailLog::address($replyTo, trim((string) ($opts['reply_to_name'] ?? '')));
         }
         $headers[] = 'Subject: ' . trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $subject));
+        foreach (self::headers($opts) as $name => $value) {
+            $headers[] = $name . ': ' . $value;
+        }
         $headers[] = 'MIME-Version: 1.0';
         // BOTH PARTS, as a mail program is sent them: the text, then its HTML (`Layout`).
         $boundary  = 'part-' . bin2hex(random_bytes(8));
@@ -424,6 +489,28 @@ final class Mailer
     }
 
     /**
+     * A message's own headers (`headers`): a name of letters, digits and
+     * dashes, and a value on one line; anything else is left out, so no value
+     * can start a header of its own.
+     *
+     * @param array<string, mixed> $opts
+     * @return array<string, string>
+     */
+    private static function headers(array $opts): array
+    {
+        $out = [];
+        foreach (is_array($opts['headers'] ?? null) ? $opts['headers'] : [] as $name => $value) {
+            $name  = (string) $name;
+            $value = trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string) $value));
+            if (preg_match('/^[A-Za-z][A-Za-z0-9-]{0,63}$/', $name) === 1 && $value !== '') {
+                $out[$name] = $value;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * The files a message carries (`attachments`), each with a name, its bytes
      * and a type; one without bytes or a name is left out.
      *
@@ -452,11 +539,68 @@ final class Mailer
         return MailLog::fromConfig(self::config(), defined('ROOT_PATH') ? ROOT_PATH . '/logs' : '');
     }
 
+    /** The SMTP server mail goes through, config.php's or Settings → Email's; null when neither names one. */
+    public static function smtp(): ?Smtp
+    {
+        return Smtp::inUse(self::config());
+    }
+
+    /** The Microsoft 365 mailbox mail is sent from, when config.php sends it that way; null when it does not. */
+    public static function microsoft(): ?Microsoft
+    {
+        return Microsoft::fromConfig(self::config());
+    }
+
+    /**
+     * Whether the sending server is Settings → Email's to say: not when
+     * config.php says where mail goes (`mail_transport`, `smtp`). The screen
+     * then draws no boxes for one, and what is stored for them stays as it is.
+     */
+    public static function serverIsTyped(): bool
+    {
+        return in_array(self::transport(), ['smtp', 'server'], true) && Smtp::fromConfig(self::config()) === null;
+    }
+
+    /** A saved SMTP password put right (`Smtp::settle()`), by what config.php says now: what was done, or ''. */
+    public static function settle(): string
+    {
+        return Smtp::settle(self::config());
+    }
+
+    /**
+     * The same, once this request's page is done: a write to the database in
+     * the middle of a form's own POST would read as that form's change
+     * (`Security\Audit`).
+     */
+    private static function settleAfter(): void
+    {
+        static $asked = false;
+        if (!$asked) {
+            $asked = true;
+            register_shutdown_function([self::class, 'settle']);
+        }
+    }
+
+    /**
+     * Why nothing can be sent the way mail goes now, whatever the message is;
+     * '' when it can be tried.
+     */
+    public static function problem(): string
+    {
+        return match (self::transport()) {
+            'brevo'     => self::brevoHasKey() ? '' : 'config.php names Brevo and gives it no API key, so nothing can be sent',
+            'microsoft' => (string) self::microsoft()?->problem(),
+            'smtp'      => (string) self::smtp()?->problem(),
+            default     => '',
+        };
+    }
+
     /**
      * Where mail goes, for Settings → Email to say: 'log' when config.php
-     * keeps it in the mail log, 'brevo' when it sends it through Brevo, 'smtp'
-     * when Settings → Email names a host, and 'server' for the server's own
-     * mail program.
+     * keeps it in the mail log, 'brevo' when it sends it through Brevo,
+     * 'microsoft' when it sends it from a Microsoft 365 mailbox, 'smtp' when
+     * config.php or Settings → Email names an SMTP server, and 'server' for
+     * the server's own mail program.
      */
     public static function transport(): string
     {
@@ -466,21 +610,25 @@ final class Mailer
         if (Brevo::fromConfig(self::config()) !== null) {
             return 'brevo';
         }
-        return (string) Option::get('smtp_host', '') !== '' ? 'smtp' : 'server';
+        if (self::microsoft() !== null) {
+            return 'microsoft';
+        }
+        return self::smtp() !== null ? 'smtp' : 'server';
     }
 
     /**
      * Where mail goes, in words: "the mail log (admin/logs/mail.log)",
-     * "Brevo", "the SMTP server mail.example.com", "the server's own mail
-     * program".
+     * "Brevo", "Microsoft 365", "the SMTP server mail.example.com", "the
+     * server's own mail program".
      */
     public static function transportName(): string
     {
         return match (self::transport()) {
-            'log'   => 'the mail log (admin/logs/' . MailLog::FILE . ')',
-            'brevo' => 'Brevo',
-            'smtp'  => 'the SMTP server ' . trim((string) Option::get('smtp_host', '')),
-            default => "the server's own mail program",
+            'log'       => 'the mail log (admin/logs/' . MailLog::FILE . ')',
+            'brevo'     => 'Brevo',
+            'microsoft' => 'Microsoft 365',
+            'smtp'      => (string) self::smtp()?->host !== '' ? 'the SMTP server ' . self::smtp()?->host : 'an SMTP server',
+            default     => "the server's own mail program",
         };
     }
 
@@ -506,7 +654,9 @@ final class Mailer
      * (`Forms\Notify`): its own headers and
      * MIME body, through the server's own mail program, which is how a
      * site's own lead handler may already send. The SMTP settings do not apply.
-     * With mail kept in the log, it is written there as composed instead.
+     * With mail kept in the log, it is written there as composed instead; and
+     * a site whose mail goes from its Microsoft 365 mailbox sends this from
+     * there too, since what leaves any other way fails its domain's checks.
      *
      * The composer is the site's own trusted code, but the subject is still
      * refused if it holds a line break that is not header folding (CRLF and a
@@ -545,21 +695,32 @@ final class Mailer
             self::$lastError = 'the site\'s composed subject has a line break in it';
             return false;
         }
+        // AS mail() WOULD HAND IT ON: the recipients and subject, then the
+        // composer's own headers, a folded one kept with the line it
+        // continues.
+        $lines = ['To: ' . implode(', ', $recipients), 'Subject: ' . (string) preg_replace('/\r\n[ \t]+/', ' ', $subject)];
+        foreach (preg_split('/\r\n(?![ \t])|\r(?!\n)|(?<!\r)\n(?![ \t])/', trim($headers, "\r\n")) ?: [] as $line) {
+            if (trim($line) !== '') {
+                $lines[] = $line;
+            }
+        }
         $log = self::log();
         if ($log !== null) {
-            // AS mail() WOULD HAND IT ON: the recipients and subject, then the
-            // composer's own headers, a folded one kept with the line it
-            // continues.
-            $lines = ['To: ' . implode(', ', $recipients), 'Subject: ' . (string) preg_replace('/\r\n[ \t]+/', ' ', $subject)];
-            foreach (preg_split('/\r\n(?![ \t])|\r(?!\n)|(?<!\r)\n(?![ \t])/', trim($headers, "\r\n")) ?: [] as $line) {
-                if (trim($line) !== '') {
-                    $lines[] = $line;
-                }
-            }
             $kept = $log->write(filter_var($envelopeFrom, FILTER_VALIDATE_EMAIL) !== false ? $envelopeFrom : '', $lines, $body);
             self::$lastError = $kept ? '' : $log->error();
 
             return self::went('log', $kept);
+        }
+        $microsoft = self::microsoft();
+        if ($microsoft !== null) {
+            // One that names no sender is from the mailbox.
+            if (preg_grep('/^From:/i', $lines) === []) {
+                $lines[] = 'From: ' . $microsoft->mailbox();
+            }
+            $sent = $microsoft->send(str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", implode("\n", $lines) . "\n\n" . $body)));
+            self::$lastError = $sent ? '' : $microsoft->error();
+
+            return self::went('microsoft', $sent);
         }
         $params = $envelopeFrom !== '' && filter_var($envelopeFrom, FILTER_VALIDATE_EMAIL) ? '-f' . $envelopeFrom : '';
         $sent   = @mail(implode(', ', $recipients), $subject, $body, $headers, $params);
@@ -573,9 +734,10 @@ final class Mailer
     }
 
     /**
-     * Who mail is from when Settings → Email names nobody: noreply@ the site's
-     * own domain. Left empty, PHPMailer writes an empty From header, which a
-     * receiving server refuses.
+     * Who mail is from when Settings → Email names nobody: the Microsoft 365
+     * mailbox where that is how mail goes, which may send as itself; or
+     * noreply@ the site's own domain. Left empty, PHPMailer writes an empty
+     * From header, which a receiving server refuses.
      * '' when the site has no domain to send from (an IP address, a bare host
      * name).
      *
@@ -585,6 +747,10 @@ final class Mailer
      */
     public static function defaultFrom(): string
     {
+        $microsoft = self::microsoft();
+        if ($microsoft !== null) {
+            return filter_var($microsoft->mailbox(), FILTER_VALIDATE_EMAIL) !== false ? $microsoft->mailbox() : '';
+        }
         $host = strtolower((string) parse_url(defined('BASE_URL') ? (string) BASE_URL : '', PHP_URL_HOST));
         $host = (string) preg_replace('/^www\./', '', $host);
         if ($host === '' || !str_contains($host, '.') || filter_var($host, FILTER_VALIDATE_IP) !== false) {

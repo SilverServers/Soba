@@ -107,7 +107,7 @@ ob_start();
                             </tbody>
                         </table>
                     </div>
-                    <p class="form-help">Each course's sales for these days, as Reports counts them: orders paid in the stretch, less what was refunded on them. A share is of the net, rounded down to the cent.</p>
+                    <p class="form-help">Each course's sales for these days, as Reports counts them: what was paid for it, after any discount, less what was refunded. A share is of the net, rounded down to the cent.</p>
                     <p class="form-help"><a class="link" href="<?= h($export) ?>" download data-sales-download><?= icon('cloud-arrow-down', 'icon icon--sm') ?>These figures as a spreadsheet</a></p>
                 <?php endif; ?>
             </div>

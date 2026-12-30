@@ -143,7 +143,7 @@ final class StockAlert
     {
         $email = trim($email);
         if (mb_strlen($email) > 190 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            return 'That does not look like an email address.';
+            return \Cms\Site\Words::of('email_wrong');
         }
         $db   = Database::getInstance();
         $seen = $db->prepare(

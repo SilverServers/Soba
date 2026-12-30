@@ -304,9 +304,8 @@ final class Translation
     }
 
     /**
-     * At its address for anyone: published, or an entry's Unlisted, its date
-     * come and its unpublish date not gone (`Post::reachable()`; a page has no
-     * Sample and no Unlisted).
+     * At its address for anyone: published or Unlisted, its date come and its
+     * unpublish date not gone (`Post::reachable()`; a page has no Sample).
      */
     private static function onSite(array $row): bool
     {

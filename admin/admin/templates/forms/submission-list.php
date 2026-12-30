@@ -14,8 +14,8 @@ use Cms\Security\Csrf;
  * cannot drift apart.
  *
  * ── IT IS THE ENTRY LIST ────────────────────────────────────────────────────
- * Same `.entry-list--select` grid, same heading row, same bulk form and the
- * same `entry-bulk.js`: the tick box's target is its whole cell, the heading's
+ * The `.entry-list--select` grid, the same heading row, the same bulk form and
+ * the same `entry-bulk.js`: the tick box's target is its whole cell, the heading's
  * box ticks the page and shows "some" as its own state, Apply waits for an
  * action and a selection, and Delete asks first through `confirm.js` with the
  * count in the question. Reuse, do not re-implement.
@@ -30,6 +30,11 @@ use Cms\Security\Csrf;
  * received submissions that holds any offers a choice above it: every one,
  * tests left out, or tests alone (`?test=none`, `?test=only`), a GET form, as
  * `.filterbar--apply` is. A list with no test draws nothing new.
+ *
+ * ── A QUIZ ──────────────────────────────────────────────────────────────────
+ * A quiz's own list (`Forms\Quiz`) shows each submission's result and score
+ * where a list of every form names the form, and offers its results in the
+ * same bar, each with its count (`?result=`, `FormController::resultAsked()`).
  *
  * ── AN EMAIL THAT COULD NOT BE SENT ────────────────────────────────────────
  * says so beside its date, and the bulk bar's "Send the email again" sends the
@@ -50,8 +55,11 @@ $isSpam   = $list['status'] === FormSubmission::SPAM;
 $formId   = $list['formId'];
 $manyForm = $formId === null;
 $testQ    = ($list['test'] ?? null) === true ? 'only' : (($list['test'] ?? null) === false ? 'none' : '');
-$listUrl  = static function (int $page) use ($list, $testQ): string {
-    $query = http_build_query(array_filter(['page' => $page > 1 ? $page : null, 'test' => $testQ !== '' ? $testQ : null]));
+$quizKind = (string) ($list['quiz'] ?? '');
+$resultQ  = ($list['result'] ?? null) === null ? '' : ((string) $list['result'] === '' ? '0' : '=' . (string) $list['result']);
+$listUrl  = static function (int $page) use ($list, $testQ, $resultQ): string {
+    $query = http_build_query(array_filter(['page' => $page > 1 ? $page : null, 'test' => $testQ !== '' ? $testQ : null,
+                                            'result' => $resultQ !== '' ? $resultQ : null]));
     return Url::admin((string) $list['path']) . ($query !== '' ? '?' . $query : '');
 };
 $noun     = static fn (int $n): string => $n . ' ' . ($n === 1 ? 'submission' : 'submissions');
@@ -111,9 +119,22 @@ $report   = $list['report'];
     <?php endif; ?>
 <?php endif; ?>
 
-<?php if (!empty($list['hasTests']) || $testQ !== ''): ?>
+<?php if (!empty($list['hasTests']) || $testQ !== '' || $quizKind !== ''): ?>
     <form class="filterbar filterbar--apply" method="get" action="<?= h(Url::admin((string) $list['path'])) ?>" data-test-filter>
         <div class="filterbar__group">
+            <?php if ($quizKind !== ''): ?>
+                <label class="filterbar__field">
+                    <span class="filterbar__label">Result</span>
+                    <select class="select" name="result" data-result-filter>
+                        <option value=""<?= $resultQ === '' ? ' selected' : '' ?>>Every result</option>
+                        <?php foreach ((array) ($list['quizResults'] ?? []) as $r): ?>
+                            <?php $rv = $r['title'] === null ? '0' : '=' . $r['title']; ?>
+                            <option value="<?= h($rv) ?>"<?= $resultQ === $rv ? ' selected' : '' ?>><?= h($r['title'] ?? 'No result') ?> (<?= (int) $r['count'] ?>)</option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+            <?php endif; ?>
+            <?php if (!empty($list['hasTests']) || $testQ !== ''): ?>
             <label class="filterbar__field">
                 <span class="filterbar__label">Show</span>
                 <select class="select" name="test">
@@ -122,6 +143,7 @@ $report   = $list['report'];
                     <option value="only"<?= $testQ === 'only' ? ' selected' : '' ?>>Tests alone</option>
                 </select>
             </label>
+            <?php endif; ?>
         </div>
         <div class="filterbar__actions">
             <button type="submit" class="btn btn--sm">Apply</button>
@@ -132,7 +154,7 @@ $report   = $list['report'];
 <?php if ((int) $list['total'] === 0): ?>
     <div class="empty">
         <?= icon($emptyGlyph, 'empty__glyph', '', 28) ?>
-        <p class="empty__title"><?= h($testQ === 'only' ? 'No tests' : $emptyTitle) ?></p>
+        <p class="empty__title"><?= h($resultQ !== '' ? 'None with that result' : ($testQ === 'only' ? 'No tests' : $emptyTitle)) ?></p>
     </div>
 <?php return; endif; ?>
 
@@ -182,6 +204,8 @@ $report   = $list['report'];
         <div class="entry-list__main">From</div>
         <?php if ($manyForm): ?>
             <div>Form</div>
+        <?php elseif ($quizKind !== ''): ?>
+            <div>Result</div>
         <?php else: ?>
             <div aria-hidden="true"></div>
         <?php endif; ?>
@@ -218,6 +242,14 @@ $report   = $list['report'];
             <?php if ($manyForm): ?>
                 <div>
                     <a href="<?= h(Url::admin('forms/' . (int) $s['form_id'] . '/submissions')) ?>"><?= h((string) $s['form_title']) ?></a>
+                </div>
+            <?php elseif ($quizKind !== ''): ?>
+                <?php // ITS RESULT AND ITS SCORE, as taken. ?>
+                <div data-quiz-cell>
+                    <?= h(($s['quiz_result'] ?? null) !== null ? (string) $s['quiz_result'] : 'No result') ?>
+                    <?php if (($s['quiz_score'] ?? null) !== null): ?>
+                        <div class="list__row-sub"><?= (int) $s['quiz_score'] ?> <?= abs((int) $s['quiz_score']) === 1 ? 'point' : 'points' ?></div>
+                    <?php endif; ?>
                 </div>
             <?php else: ?>
                 <div aria-hidden="true"></div>
@@ -274,6 +306,7 @@ $report   = $list['report'];
         <?php if ($list['pages'] > 1): ?>
             <form class="pager__jump" method="get" action="<?= h(Url::admin((string) $list['path'])) ?>">
                 <?php if ($testQ !== ''): ?><input type="hidden" name="test" value="<?= h($testQ) ?>"><?php endif; ?>
+                <?php if ($resultQ !== ''): ?><input type="hidden" name="result" value="<?= h($resultQ) ?>"><?php endif; ?>
                 <label class="pager__status">
                     Page
                     <input class="input input--sm input--count" type="number" name="page" min="1"
@@ -291,6 +324,7 @@ $report   = $list['report'];
 
         <form class="pager__jump" method="get" action="<?= h(Url::admin((string) $list['path'])) ?>">
             <?php if ($testQ !== ''): ?><input type="hidden" name="test" value="<?= h($testQ) ?>"><?php endif; ?>
+            <?php if ($resultQ !== ''): ?><input type="hidden" name="result" value="<?= h($resultQ) ?>"><?php endif; ?>
             <label class="pager__status">
                 Per page
                 <input class="input input--sm input--count" type="number" name="per_page" min="1" max="999"

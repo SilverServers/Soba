@@ -41,6 +41,16 @@ final class Cache
         self::send('public, max-age=' . $seconds, gmdate('D, d M Y H:i:s', time() + $seconds) . ' GMT');
     }
 
+    /**
+     * Kept by the browser alone for `$seconds`, never by a shared cache: a file
+     * only some people may have. 0 asks the browser to check each time.
+     */
+    public static function privateFor(int $seconds): void
+    {
+        $seconds = max(0, $seconds);
+        self::send('private, max-age=' . $seconds, gmdate('D, d M Y H:i:s', time() + $seconds) . ' GMT');
+    }
+
     private static function send(string $cacheControl, string $expires): void
     {
         header('Cache-Control: ' . $cacheControl);

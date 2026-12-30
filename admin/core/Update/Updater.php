@@ -382,8 +382,8 @@ final class Updater
         ));
 
         // AN ADMIN STILL AT ITS OLD ADDRESS (`Ownership::oldAdminFolder()`):
-        // the admin lives at /admin, and hiding it is Security → Login
-        // protection. Its folder goes back to www/admin/, and — unless the
+        // the admin lives at /admin, and hiding it is Security → Signing
+        // in → Sign-in address. Its folder goes back to www/admin/, and — unless the
         // sign-in page has been moved already — the sign-in page moves to the
         // old address, so whoever signs in there still can.
         $plan['admin_from'] = Ownership::oldAdminFolder($this->config(), $this->site);
@@ -414,9 +414,12 @@ final class Updater
             $applied = $pdo->query('SELECT id FROM migrations')->fetchAll(PDO::FETCH_COLUMN);
             $plan['pending'] = array_values(array_diff($package->migrations(), $applied));
             // The site's own (`admin/site/migrations/`, run by the same Migrator)
-            // are recorded in the same table and are not a newer release's.
+            // are recorded in the same table and are not a newer release's; nor
+            // are its add-ons' (`addon/<name>/…`, `Addons\Addons`), which are
+            // the site's too and stay as they are.
             $siteMigrations = array_map('basename', glob($this->site . '/admin/site/migrations/*.sql') ?: []);
-            $orphans = array_values(array_diff($applied, $package->migrations(), $siteMigrations));
+            $orphans = array_values(array_filter(array_diff($applied, $package->migrations(), $siteMigrations),
+                static fn (string $id): bool => !str_starts_with($id, 'addon/')));
             if ($orphans !== []) {
                 $block('The database has migrations this release does not (' . implode(', ', $orphans) . '): it belongs to a newer or different release.');
             }
@@ -561,14 +564,21 @@ final class Updater
             $this->out('  sign-in  ' . $plan['sign_in'] . ' (where the smoke test looks for the sign-in form)');
         }
         if (($plan['admin_from'] ?? null) !== null) {
-            $this->out("  admin    www/{$plan['admin_from']}/ goes back to www/admin/: the admin lives at /admin, and hiding it is Security → Login protection");
+            $this->out("  admin    www/{$plan['admin_from']}/ goes back to www/admin/: the admin lives at /admin, and hiding it is Security → Signing in → Sign-in address");
             $this->out('           ' . ($plan['admin_moves_sign_in'] ?? false
                 ? "the sign-in page moves to /{$plan['admin_from']} there, so it is still where it was signed into"
-                : 'the sign-in page stays where Login protection has it'));
+                : 'the sign-in page stays where Security → Signing in has it'));
             $this->out("           config.php's admin_url_slug is no longer read: remove that line afterwards");
         }
         if (isset($plan['pending'])) {
             $this->out('  database ' . count($plan['pending']) . ' migration(s) to apply' . ($plan['pending'] === [] ? '' : ': ' . implode(', ', $plan['pending'])));
+        }
+        // THE SITE'S ADD-ONS (`Addons\Addons`): their folders, their data and
+        // their tables are the site's, and the update leaves them as they are.
+        $addons = array_values(array_filter(is_dir($this->site . '/admin/addons') ? (scandir($this->site . '/admin/addons') ?: []) : [],
+            fn (string $name): bool => $name[0] !== '.' && is_dir($this->site . '/admin/addons/' . $name)));
+        if ($addons !== []) {
+            $this->out('  add-ons  ' . implode(', ', $addons) . ' (the site\'s, in admin/addons/: left as they are)');
         }
         $local = $this->localChanges($plan);
         if ($local !== []) {
@@ -682,7 +692,7 @@ final class Updater
                 foreach (['security_login_url_enabled' => '1', 'security_login_slug' => $plan['admin_from'], 'security_login_redirect' => ''] as $key => $value) {
                     $set->execute([$key, $value]);
                 }
-                $this->out("  sign-in page: moved to /{$plan['admin_from']} (Security → Login protection)");
+                $this->out("  sign-in page: moved to /{$plan['admin_from']} (Security → Signing in → Sign-in address)");
             }
 
             $diff = $package->diffTree($this->site, $ownership);

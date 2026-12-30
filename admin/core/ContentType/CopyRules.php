@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Cms\ContentType;
 
 /**
- * COPY, AS A TYPE WANTS IT — what Copy (`ContentTypeController::handleCopy()`)
- * makes of an entry of this type, from its definition:
+ * COPY, AS A TYPE WANTS IT — what a new entry started from another of this
+ * type (`Content\Copy`) starts with, from its definition:
  *
  *     'copy' => ['suffix' => '', 'status' => 'same', 'skip' => ['legacy_id', 'legacy_*']]
  *
@@ -14,13 +14,13 @@ namespace Cms\ContentType;
  *
  *   suffix  the words after a copy's title, "(copy)" unless the type says
  *           otherwise; nothing is allowed, and then the copy keeps its title
- *   status  'private', the default, since a published copy is on the site at
- *           once; or 'same', its original's
+ *   status  'private', the default, or 'same', its original's
  *   skip    the fields a copy never takes, by key, `*` standing for any ending
  *           (`legacy_*`), such as an import's id for the original
  *
- * A copy's address is made from its title as a new entry's is, so a copy
- * keeping its title is at its original's address and `-2`.
+ * Each is where the new entry's screen starts, and may be changed there before
+ * it is created. Its address is made from its title as any new entry's is, so
+ * a copy keeping its title is at its original's address and `-2`.
  */
 final class CopyRules
 {

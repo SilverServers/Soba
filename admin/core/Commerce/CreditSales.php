@@ -12,8 +12,9 @@ use PDO;
 /**
  * SALES BY PERSON, for a range of days: each person credited on a course
  * (`Content\Credits`) beside the course's sales, counted as Shop → Reports
- * counts them (`Reports::byPost()`): the orders it was in, what it sold for,
- * what was refunded, its net, paid less refunded and never below zero, and
+ * counts them (`Reports::byPost()`): the orders it was in, what was paid for
+ * it, any discount off, what was refunded, one made in Stripe's dashboard
+ * included, its net, paid less refunded and never below zero, and
  * their share of the net, rounded down to the cent, so the shares never add
  * to more than came in; under each person, their total. An administrator
  * reads everyone's, anyone else their own. The screen and its spreadsheet are

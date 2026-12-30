@@ -46,16 +46,23 @@ class DashboardController
         // null.
         $sees = static fn (string $key): bool => \Cms\Site\DashboardPanels::ownSees($key, $user);
 
+        // AN AUTHOR'S COUNTS AND RECENT WORK ARE THEIR OWN, as their lists are
+        // (`ContentTypeController::index()`): someone else's entry opens
+        // nothing for them. An editor's are everyone's.
+        $mine = Auth::hasRole('editor') ? null : (int) $user['id'];
+
         // Live entry counts per type. Trash is excluded — a card reading "12
         // News" that counts three deleted ones is a screen telling its owner
         // something untrue about their own site.
         $stats     = null;
         $pageCount = null;
         if ($sees('counts')) {
-            $countRows = $pdo->query(
+            $counted = $pdo->prepare(
                 "SELECT post_type, COUNT(*) AS cnt
-                 FROM posts WHERE status != 'trash' GROUP BY post_type"
-            )->fetchAll(PDO::FETCH_KEY_PAIR);  // ['news' => 3, 'event' => 1, ...]
+                 FROM posts WHERE status != 'trash'" . ($mine === null ? '' : ' AND author_id = :me') . ' GROUP BY post_type'
+            );
+            $counted->execute($mine === null ? [] : [':me' => $mine]);
+            $countRows = $counted->fetchAll(PDO::FETCH_KEY_PAIR);  // ['news' => 3, 'event' => 1, ...]
 
             // ONE CARD PER REGISTERED CONTENT TYPE, FROM THE REGISTRY.
             // Not from `ContentTypeDefinition::all()` — that answers the narrower
@@ -79,8 +86,9 @@ class DashboardController
             }
 
             // Pages are hierarchical and standalone — not a Content Type, so they do
-            // not come from the Registry and get their own count.
-            $pageCount = \Cms\Ui\ColumnArrangement::showsTile(Auth::role(), \Cms\Ui\ColumnArrangement::PAGE)
+            // not come from the Registry and get their own count, for whoever
+            // opens them.
+            $pageCount = \Cms\Ui\AdminMenu::admits('pages') && \Cms\Ui\ColumnArrangement::showsTile(Auth::role(), \Cms\Ui\ColumnArrangement::PAGE)
                 ? (int) $pdo->query("SELECT COUNT(*) FROM pages WHERE status != 'trash'")->fetchColumn()
                 : null;
         }
@@ -88,7 +96,8 @@ class DashboardController
         // THIS MONTH'S SALES, on a site that sells: the figure a shop opens
         // its admin for, at the head of the counts.
         $monthSales = null;
-        if ($sees('sales-this-month') && \Cms\Helpers\Modules::enabled('commerce') && Registry::withArchetype('product') !== []) {
+        // For whoever opens Reports, where the figure is read from.
+        if ($sees('sales-this-month') && \Cms\Ui\AdminMenu::admits('reports') && \Cms\Helpers\Modules::enabled('commerce') && Registry::withArchetype('product') !== []) {
             [$monthFrom, $monthTo] = \Cms\Commerce\Reports::named('this-month');
             $monthSales = \Cms\Commerce\Reports::summary($monthFrom, $monthTo);
         }
@@ -98,25 +107,33 @@ class DashboardController
 
         // Unread form submissions — the one thing on this screen that is asking
         // for something back. Someone filled in a form and nobody has looked.
-        // None when the forms module is switched off: the alert's one action
-        // is the inbox, which is not there (`Helpers\Modules`).
-        $unreadSubmissions = $sees('form-entries') && \Cms\Helpers\Modules::enabled('forms') ? FormSubmission::countAllUnread() : 0;
+        // Its one action is the inbox, so it shows to whoever that lets in.
+        $unreadSubmissions = $sees('form-entries') && \Cms\Ui\AdminMenu::admits('forms/submissions') ? FormSubmission::countAllUnread() : 0;
+
+        // And the support tickets nobody has opened, their own pool beside the
+        // inbox (`Tickets\Tickets`), for whoever Tickets lets in.
+        $unreadTickets = $sees('tickets') && \Cms\Ui\AdminMenu::admits('tickets') ? \Cms\Tickets\Tickets::countUnread() : 0;
 
         // Recent activity, trash excluded for the same reason as the counts.
         // `updated_at`, not `created_at`: this answers "what was I last working
         // on", and an entry edited this morning that was created in March
         // belongs at the top. With both its dates, so its chip can say
         // Scheduled or Ended (`Status::forEntry()`).
-        $recentPosts = !$sees('recently-edited') ? null : $pdo->query(
-            "SELECT p.id, p.title, p.post_type, p.status, p.slug, p.updated_at,
-                    p.published_at, p.unpublish_at,
-                    " . \Cms\Models\User::nameSql('u') . " AS author_name
-             FROM posts p
-             JOIN users u ON u.id = p.author_id
-             WHERE p.status != 'trash'
-             ORDER BY p.updated_at DESC
-             LIMIT 8"
-        )->fetchAll(PDO::FETCH_ASSOC);
+        $recentPosts = null;
+        if ($sees('recently-edited')) {
+            $recent = $pdo->prepare(
+                "SELECT p.id, p.title, p.post_type, p.status, p.slug, p.updated_at,
+                        p.published_at, p.unpublish_at,
+                        " . \Cms\Models\User::nameSql('u') . " AS author_name
+                 FROM posts p
+                 JOIN users u ON u.id = p.author_id
+                 WHERE p.status != 'trash'" . ($mine === null ? '' : ' AND p.author_id = :me') . "
+                 ORDER BY p.updated_at DESC
+                 LIMIT 8"
+            );
+            $recent->execute($mine === null ? [] : [':me' => $mine]);
+            $recentPosts = $recent->fetchAll(PDO::FETCH_ASSOC);
+        }
 
         // ── COURSES, MEMBERS AND RECENT SALES ───────────────────────────────
         // The CMS's own panels, each for whoever may open what it lists: the

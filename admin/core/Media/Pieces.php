@@ -43,9 +43,7 @@ final class Pieces
     /** The size each piece is sent at: what PHP takes in one request, less room for the rest. */
     public static function size(): int
     {
-        $limit = min(self::bytes((string) ini_get('upload_max_filesize')), self::bytes((string) ini_get('post_max_size')));
-
-        return max(self::LEAST, min(self::MOST, $limit - self::MARGIN));
+        return max(self::LEAST, min(self::MOST, \Cms\Forms\Upload::phpMost() - self::MARGIN));
     }
 
     /**
@@ -148,22 +146,5 @@ final class Pieces
                 @unlink($file);
             }
         }
-    }
-
-    /** "8M", "512K", "2G" as PHP writes a size, in bytes. */
-    private static function bytes(string $size): int
-    {
-        $size = trim($size);
-        if ($size === '' || $size === '-1' || $size === '0') {
-            return self::MOST + self::MARGIN;
-        }
-        $n = (int) $size;
-
-        return match (strtolower(substr($size, -1))) {
-            'g'     => $n * 1073741824,
-            'm'     => $n * 1048576,
-            'k'     => $n * 1024,
-            default => $n,
-        };
     }
 }

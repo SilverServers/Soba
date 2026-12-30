@@ -148,6 +148,7 @@ $fieldTypes = [
     'number'       => 'Number',
     'phone'        => 'Phone',
     'email'        => 'Email',
+    'link'         => 'Web address',
     'date'         => 'Date',
     'datetime'     => 'Date and time',
     'select'       => 'Choice',
@@ -171,6 +172,7 @@ $typeIcons = [
     'number'       => 'hashtag',
     'phone'        => 'phone',
     'email'        => 'envelope',
+    'link'         => 'up-right-from-square',
     'date'         => 'calendar',
     'datetime'     => 'clock',
     'select'       => 'caret-down',
@@ -194,6 +196,7 @@ $subFieldTypes = [
     'number'    => 'Number',
     'phone'     => 'Phone',
     'email'     => 'Email',
+    'link'      => 'Web address',
     'date'      => 'Date',
     'datetime'  => 'Date and time',
     'select'    => 'Choice',
@@ -403,6 +406,28 @@ $renderRow = static function (
                       // field to a number and saving would keep writing the old
                       // options list forever. ?>
 
+                <?php // WHAT A NEW ENTRY STARTS WITH, for the types that take one
+                      // (`FieldRenderer::starting()`), each under a name of its
+                      // own: a panel the script has not hidden still posts.
+                $starts = static fn (string $of): string => h((string) ($settings['starts_' . $of] ?? ($type === $of ? ($settings['default'] ?? '') : ''))); ?>
+                <div class="fields__settings" data-for="text"
+                     <?= $type === 'text' ? '' : 'hidden' ?>>
+                    <div class="field">
+                        <label class="label">Starting value</label>
+                        <input class="input" type="text" name="<?= h($s) ?>[starts_text]" value="<?= $starts('text') ?>" autocomplete="off">
+                        <p class="form-help">Filled in on a new entry, for whoever adds it to keep or change.</p>
+                    </div>
+                </div>
+
+                <div class="fields__settings" data-for="date"
+                     <?= $type === 'date' ? '' : 'hidden' ?>>
+                    <div class="field field--narrow">
+                        <label class="label">Starting value</label>
+                        <input class="input" type="date" name="<?= h($s) ?>[starts_date]" value="<?= $starts('date') ?>">
+                        <p class="form-help">Filled in on a new entry, for whoever adds it to keep or change.</p>
+                    </div>
+                </div>
+
                 <div class="fields__settings" data-for="textarea rich_text"
                      <?= in_array($type, ['textarea', 'rich_text'], true) ? '' : 'hidden' ?>>
                     <div class="field field--narrow">
@@ -440,6 +465,11 @@ $renderRow = static function (
                             <input class="input" type="text" maxlength="8" name="<?= h($s) ?>[suffix]"
                                    value="<?= h((string) ($settings['suffix'] ?? '')) ?>" placeholder="kg" autocomplete="off">
                         </div>
+                        <div class="field">
+                            <label class="label">Starting value</label>
+                            <input class="input" type="number" step="any" name="<?= h($s) ?>[starts_number]" value="<?= $starts('number') ?>">
+                            <p class="form-help">Filled in on a new entry.</p>
+                        </div>
                     </div>
                 </div>
 
@@ -454,6 +484,11 @@ $renderRow = static function (
                             One per line. <code>value : Label</code> to store something
                             different from what is shown; a line on its own is both.
                         </p>
+                    </div>
+                    <div class="field">
+                        <label class="label">Starting value</label>
+                        <input class="input" type="text" name="<?= h($s) ?>[starts_select]" value="<?= $starts('select') ?>" autocomplete="off">
+                        <p class="form-help">The choice a new entry starts on, one of those above. Left empty, it starts on None, or on the first choice where the field is required.</p>
                     </div>
                 </div>
 

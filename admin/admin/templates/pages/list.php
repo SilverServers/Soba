@@ -94,8 +94,8 @@ ob_start();
                     <option value="">Any status</option>
                     <?php // What can be stored, and Ended: a page has no publish
                           // date, so never Scheduled, but its unpublish date can
-                          // have come (Status::forEntry()). Sample and Unlisted are an entry's. ?>
-                    <?php foreach (array_diff_key(Status::filterLabels(), ['scheduled' => 1, 'sample' => 1, 'unlisted' => 1]) as $key => $statusLabel): ?>
+                          // have come (Status::forEntry()). Sample is an entry's. ?>
+                    <?php foreach (array_diff_key(Status::filterLabels(), ['scheduled' => 1, 'sample' => 1]) as $key => $statusLabel): ?>
                         <?php if ($key === 'trash') { continue; } ?>
                         <option value="<?= h($key) ?>"><?= h($statusLabel) ?></option>
                     <?php endforeach; ?>
@@ -120,7 +120,7 @@ ob_start();
             </div>
         </div>
 
-        <div class="list entry-list entry-list--copy page-list" id="page-list">
+        <div class="list entry-list entry-list--fit entry-list--no-bulk entry-list--copy page-list" id="page-list">
             <?php foreach ($pages as $page): ?>
                 <?php
                 $isChild = !empty($page['parent_id']);
@@ -188,11 +188,9 @@ ob_start();
                         <?php endif; ?>
                         </span>
                         <a class="btn btn--sm" href="<?= h(Url::admin('pages/' . (int) $page['id'] . '/edit')) ?>">Edit</a>
-                        <?php // A PAGE COPIED to start the next one, Private. ?>
-                        <form class="form-inline" method="post" action="<?= h(Url::admin('pages/' . (int) $page['id'] . '/copy')) ?>">
-                            <?= Csrf::field() ?>
-                            <button type="submit" class="link link--xs">Copy</button>
-                        </form>
+                        <?php // THE NEXT ONE STARTED FROM THIS (`Content\Copy`): a
+                              // new page's screen, filled in, nothing saved. ?>
+                        <a class="link link--xs" href="<?= h(Url::admin('pages/new') . '?copy=' . (int) $page['id']) ?>">Copy</a>
                         <form class="form-inline" method="post"
                               action="<?= h(Url::admin('pages/' . (int) $page['id'] . '/trash')) ?>"
                               data-confirm="Move &ldquo;<?= h((string) $page['title']) ?>&rdquo; to the trash?"

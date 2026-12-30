@@ -17,15 +17,20 @@ use Cms\Members\Member;
 use Cms\Members\Session as MemberSession;
 use Cms\Members\SignIn;
 use Cms\Security\Csrf;
+use Cms\Security\Passkeys;
 use Cms\Security\PasswordPolicy;
 use Cms\Security\Session;
+use Cms\Security\WebAuthn;
 use Cms\SEO\Head;
+use Cms\Site\Words;
 
 /**
  * /account — A MEMBER'S ACCOUNT (`Members\*`, migration 152).
  *
  *   GET  /account/sign-in             the sign-in form (`?next=` a page of this site)
  *   POST /account/sign-in             email and password, under the sign-in limits
+ *   POST /account/passkey/options     what the browser's passkey prompt is given to sign in, as JSON
+ *   POST /account/passkey             signed in by what the device answered
  *   GET  /account/join                the form to make an account, when anyone can
  *   POST /account/join                made, signed in, and sent a welcome to confirm the address
  *   POST /account/sign-out            this browser signed out
@@ -36,9 +41,12 @@ use Cms\SEO\Head;
  *   GET  /account/confirm/{token}     the link: a page with one button
  *   POST /account/confirm/{token}     the address proved, and its orders the member's
  *   GET  /account/purchases           their orders
- *   GET  /account/settings            their name, address and password, and deleting the account
+ *   GET  /account/settings            their name, address, password and passkeys, and deleting the account
  *   POST /account/settings/details    name and address (a new address needs the password)
  *   POST /account/settings/password   the password (the current one first); other browsers signed out
+ *   POST /account/settings/passkeys/options   what the prompt is given to add one, as JSON (the password first)
+ *   POST /account/settings/passkeys           the passkey the device made, kept by the name typed
+ *   POST /account/settings/passkeys/{id}/remove   one removed; other browsers signed out
  *   POST /account/delete              the account gone, its orders kept for the books
  *   POST /account/keep                a past buyer signed in by their link keeps an account
  *   POST /account/courses/start       a free course taken, and its first lesson opened
@@ -66,7 +74,7 @@ class MemberController
         if (Member::current() !== null) {
             $this->redirect(self::next((string) ($_GET['next'] ?? '')));
         }
-        $this->render('sign-in', 'Sign in', [
+        $this->render('sign-in', Words::of('sign_in'), [
             'next'   => self::nextPath((string) ($_GET['next'] ?? '')),
             'old'    => ['email' => ''],
             'errors' => [],
@@ -78,11 +86,40 @@ class MemberController
         $this->requireMembers();
         $this->requireCsrf();
         $email = trim((string) ($_POST['email'] ?? ''));
-        $next  = self::nextPath((string) ($_POST['next'] ?? ''));
-        $try   = SignIn::attempt($email, (string) ($_POST['password'] ?? ''));
+        $this->enter(SignIn::attempt($email, (string) ($_POST['password'] ?? '')), $email);
+    }
+
+    /** What the browser's passkey prompt is given on the sign-in page: a challenge, good once. */
+    public function passkeyOptions(array $vars = []): void
+    {
+        $this->requireMembers();
+        $this->answer(match (true) {
+            !Csrf::validate()       => ['error' => Words::of('account_expired')],
+            !WebAuthn::available()  => ['error' => Words::of('passkey_address')],
+            default                 => ['publicKey' => Passkeys::requestOptions(Passkeys::MEMBERS)],
+        });
+    }
+
+    /** The device's answer to it (`SignIn::byPasskey()`). */
+    public function passkey(array $vars = []): void
+    {
+        $this->requireMembers();
+        $this->requireCsrf();
+        $this->enter(SignIn::byPasskey($_POST), '');
+    }
+
+    /**
+     * In as the member a sign-in found, to the page asked for; or the sign-in
+     * page again, saying why not.
+     *
+     * @param array{member: array<string, mixed>|null, error: string|null} $try
+     */
+    private function enter(array $try, string $email): void
+    {
+        $next = self::nextPath((string) ($_POST['next'] ?? ''));
         if ($try['member'] === null) {
             http_response_code(422);
-            $this->render('sign-in', 'Sign in', [
+            $this->render('sign-in', Words::of('sign_in'), [
                 'next' => $next, 'old' => ['email' => $email], 'errors' => ['form' => (string) $try['error']],
             ]);
             return;
@@ -97,7 +134,7 @@ class MemberController
     {
         $this->requireCsrf();
         MemberSession::end();
-        $this->notice('You are signed out.');
+        $this->notice(Words::of('account_said_out'));
         $this->redirect(BASE_URL . '/account');
     }
 
@@ -111,7 +148,7 @@ class MemberController
         if (Member::current() !== null) {
             $this->redirect(BASE_URL . '/account');
         }
-        $this->render('join', 'Make an account', [
+        $this->render('join', Words::of('make_account'), [
             'next' => self::nextPath((string) ($_GET['next'] ?? '')),
             'old'  => ['name' => '', 'email' => ''], 'errors' => [],
         ]);
@@ -133,7 +170,7 @@ class MemberController
         // time the page was open, as every form's are (`Forms\Guard`).
         $turned = Guard::screen($_POST, $_SERVER);
         if ($turned !== null || !SignIn::mayJoin()) {
-            $errors['form'] = 'That did not go through. Please wait a moment and try again.';
+            $errors['form'] = Words::of('account_turned');
         } else {
             if (($why = Member::nameProblem($name)) !== null) {
                 $errors['name'] = $why;
@@ -141,7 +178,7 @@ class MemberController
             if (($why = Member::emailProblem($email)) !== null) {
                 $errors['email'] = $why;
             } elseif (Member::findByEmail($email) !== null) {
-                $errors['email'] = 'An account already uses that address. Sign in, or choose a new password if you have forgotten it.';
+                $errors['email'] = Words::of('account_email_taken');
             }
             $problems = PasswordPolicy::problems($password, ['email' => $email, 'display_name' => $name]);
             if ($problems !== []) {
@@ -150,7 +187,7 @@ class MemberController
         }
         if ($errors !== []) {
             http_response_code(422);
-            $this->render('join', 'Make an account', ['next' => $next, 'old' => ['name' => $name, 'email' => $email], 'errors' => $errors]);
+            $this->render('join', Words::of('make_account'), ['next' => $next, 'old' => ['name' => $name, 'email' => $email], 'errors' => $errors]);
             return;
         }
 
@@ -158,7 +195,7 @@ class MemberController
         SignIn::joined($id, $email);
         MemberSession::start($id);
         Links::sendConfirm($id, true);
-        $this->notice('Welcome, ' . $name . '. Your account is ready; we have emailed you a link to confirm your address.');
+        $this->notice(Words::of('account_said_welcome', ['name' => $name]));
         $this->redirect(self::next($next));
     }
 
@@ -167,7 +204,7 @@ class MemberController
     public function forgotPage(array $vars = []): void
     {
         $this->requireMembers();
-        $this->render('forgot', 'Choose a new password', ['old' => ['email' => ''], 'errors' => []]);
+        $this->render('forgot', Words::of('account_choose_password'), ['old' => ['email' => ''], 'errors' => []]);
     }
 
     public function forgot(array $vars = []): void
@@ -179,7 +216,7 @@ class MemberController
             Links::sendReset($email);
         }
         // THE SAME SENTENCE WHATEVER WAS TYPED: the page never says who has an account.
-        $this->notice('If that address has an account here, a link to choose a new password is on its way to it.');
+        $this->notice(Words::of('account_said_reset'));
         $this->redirect(BASE_URL . '/account/sign-in');
     }
 
@@ -187,7 +224,7 @@ class MemberController
     {
         $token = (string) ($vars['token'] ?? '');
         $link  = Links::find($token, 'reset');
-        $this->render('reset', 'Choose a new password', ['token' => $token, 'good' => $link !== null, 'errors' => []]);
+        $this->render('reset', Words::of('account_choose_password'), ['token' => $token, 'good' => $link !== null, 'errors' => []]);
     }
 
     public function reset(array $vars = []): void
@@ -197,36 +234,37 @@ class MemberController
         $link   = Links::find($token, 'reset');
         $member = $link !== null ? Member::find((int) $link['member_id']) : null;
         if ($link === null || $member === null) {
-            $this->render('reset', 'Choose a new password', ['token' => $token, 'good' => false, 'errors' => []]);
+            $this->render('reset', Words::of('account_choose_password'), ['token' => $token, 'good' => false, 'errors' => []]);
             return;
         }
         $password = (string) ($_POST['password'] ?? '');
         $problems = PasswordPolicy::problems($password, ['email' => (string) $member['email'], 'display_name' => (string) $member['name']]);
         if ($problems !== []) {
             http_response_code(422);
-            $this->render('reset', 'Choose a new password', ['token' => $token, 'good' => true, 'errors' => ['password' => implode(' ', $problems)]]);
+            $this->render('reset', Words::of('account_choose_password'), ['token' => $token, 'good' => true, 'errors' => ['password' => implode(' ', $problems)]]);
             return;
         }
         if (!Links::spend((int) $link['id'])) {
-            $this->render('reset', 'Choose a new password', ['token' => $token, 'good' => false, 'errors' => []]);
+            $this->render('reset', Words::of('account_choose_password'), ['token' => $token, 'good' => false, 'errors' => []]);
             return;
         }
         $id = (int) $member['id'];
         Member::setPassword($id, $password);
         Links::forgetResets($id);
-        // A NEW PASSWORD ENDS EVERY OLD WAY IN: each browser signed in, and
-        // the account's lock, which the link was the way past.
+        // A NEW PASSWORD ENDS EACH BROWSER SIGNED IN by the old one, and the
+        // account's lock, which the link was the way past. A passkey stays:
+        // it is on the member's own device, and their settings list it.
         MemberSession::endAll($id);
         SignIn::lift((string) $member['email'], $id);
         // AND THE LINK PROVED THE ADDRESS it was sent to.
         Member::confirm($id, (string) $link['email']);
         if ((string) $member['status'] !== 'active') {
-            $this->notice('Your new password is set.');
+            $this->notice(Words::of('account_said_password'));
             $this->redirect(BASE_URL . '/account/sign-in');
         }
         SignIn::signedInByLink($id, (string) $member['email']);
         MemberSession::start($id);
-        $this->notice('Your new password is set, and you are signed in.');
+        $this->notice(Words::of('account_said_password_in'));
         $this->redirect(BASE_URL . '/account');
     }
 
@@ -235,7 +273,7 @@ class MemberController
     public function confirmPage(array $vars = []): void
     {
         $token = (string) ($vars['token'] ?? '');
-        $this->render('confirm', 'Confirm your email address', ['token' => $token, 'good' => Links::find($token, 'confirm') !== null]);
+        $this->render('confirm', Words::of('account_confirm_title'), ['token' => $token, 'good' => Links::find($token, 'confirm') !== null]);
     }
 
     public function confirm(array $vars = []): void
@@ -244,12 +282,12 @@ class MemberController
         $token = (string) ($vars['token'] ?? '');
         $link  = Links::find($token, 'confirm');
         if ($link === null || !Links::spend((int) $link['id'])) {
-            $this->render('confirm', 'Confirm your email address', ['token' => $token, 'good' => false]);
+            $this->render('confirm', Words::of('account_confirm_title'), ['token' => $token, 'good' => false]);
             return;
         }
         $this->notice(Member::confirm((int) $link['member_id'], (string) $link['email'])
-            ? 'Your email address is confirmed.'
-            : 'That link was for an address the account no longer has.');
+            ? Words::of('account_said_confirmed')
+            : Words::of('account_said_old_link'));
         $this->redirect(BASE_URL . '/account');
     }
 
@@ -259,7 +297,7 @@ class MemberController
     public function home(array $vars = []): void
     {
         $member = $this->requireMember();
-        $this->render('home', 'Your account', [
+        $this->render('home', Words::of('account'), [
             'orders'  => array_slice(Member::orders((int) $member['id']), 0, 5),
             'courses' => self::courses((int) $member['id']),
         ]);
@@ -275,7 +313,7 @@ class MemberController
         $this->requireCsrf();
         $course = \Cms\Models\Post::find((int) ($_POST['course_id'] ?? 0));
         if ($course === null || !Courses::isCourseType((string) $course['post_type']) || !\Cms\Models\Post::reachable($course)) {
-            $this->notice('That ' . Courses::noun($course !== null ? (string) $course['post_type'] : null) . ' is not on the site.');
+            $this->notice(Words::of('course_not_here', ['course' => Courses::noun($course !== null ? (string) $course['post_type'] : null)]));
             $this->redirect(BASE_URL . '/account');
         }
         // SIGNED OUT SINCE THE PAGE WAS DRAWN: signed in, they come back to the course.
@@ -285,7 +323,7 @@ class MemberController
         }
         if (!Access::has((int) $member['id'], Courses::accessId($course))) {
             if (!Courses::isFree($course)) {
-                $this->notice('"' . (string) $course['title'] . '" is not free: it is bought from its page.');
+                $this->notice(Words::of('course_not_free', ['title' => (string) $course['title']]));
                 $this->redirect(Url::entry($course));
             }
             Access::give((int) $member['id'], Courses::accessId($course), 'free');
@@ -305,7 +343,7 @@ class MemberController
         $lesson = \Cms\Models\Post::find((int) ($_POST['lesson_id'] ?? 0));
         $course = $lesson !== null && Courses::isLessonType((string) $lesson['post_type']) ? Courses::courseOf($lesson) : null;
         if ($lesson === null || $course === null || !\Cms\Models\Post::reachable($lesson)) {
-            $this->notice('That lesson is not on the site.');
+            $this->notice(Words::of('lesson_not_here'));
             $this->redirect(BASE_URL . '/account');
         }
         $member = Member::current();
@@ -350,22 +388,41 @@ class MemberController
     /** The sign-in page as `/account` draws it for a visitor, with the past buyer's link beside it. */
     public function accountSignIn(): void
     {
-        $this->render('sign-in', 'Sign in', ['next' => '', 'old' => ['email' => ''], 'errors' => []]);
+        $this->render('sign-in', Words::of('sign_in'), ['next' => '', 'old' => ['email' => ''], 'errors' => []]);
     }
 
     public function purchases(array $vars = []): void
     {
         $member = $this->requireMember();
-        $this->render('purchases', 'Your purchases', ['orders' => Member::orders((int) $member['id'])]);
+        $this->render('purchases', Words::of('account_purchases_title'), ['orders' => Member::orders((int) $member['id'])]);
     }
 
     public function settingsPage(array $vars = []): void
     {
-        $member = $this->requireMember();
-        $this->render('settings', 'Account settings', [
-            'old'      => ['name' => (string) $member['name'], 'email' => (string) $member['email']],
-            'errors'   => [],
-            'browsers' => MemberSession::count((int) $member['id']),
+        $this->drawSettings($this->requireMember());
+    }
+
+    /**
+     * The settings page, with what was typed and what is wrong with it when a
+     * form of its came back.
+     *
+     * @param array<string, mixed>  $member
+     * @param array<string, string> $errors
+     * @param array<string, string> $old
+     */
+    private function drawSettings(array $member, array $errors = [], array $old = []): void
+    {
+        if ($errors !== []) {
+            http_response_code(422);
+        }
+        $here = WebAuthn::available();
+        $this->render('settings', Words::of('account_settings_title'), [
+            'old'          => $old + ['name' => (string) $member['name'], 'email' => (string) $member['email']],
+            'errors'       => $errors,
+            'browsers'     => MemberSession::count((int) $member['id']),
+            'passkeys'     => Passkeys::of((int) $member['id'], Passkeys::MEMBERS),
+            'passkeysHere' => $here,
+            'passkeyName'  => $here ? Passkeys::suggestedName() : '',
         ]);
     }
 
@@ -385,28 +442,25 @@ class MemberController
             if (($why = Member::emailProblem($email)) !== null) {
                 $errors['email'] = $why;
             } elseif (($other = Member::findByEmail($email)) !== null && (int) $other['id'] !== $id) {
-                $errors['email'] = 'Another account uses that address.';
+                $errors['email'] = Words::of('account_email_other');
             } elseif (!self::passwordIs($id, (string) ($_POST['email_password'] ?? ''))) {
                 // A NEW ADDRESS IS A NEW WAY INTO THE ACCOUNT, so it asks for the
                 // password, as a new password does: a browser left signed in is not enough.
-                $errors['email_password'] = 'To change your email address, type your password.';
+                $errors['email_password'] = Words::of('account_email_needs');
             }
         }
         if ($errors !== []) {
-            http_response_code(422);
-            $this->render('settings', 'Account settings', [
-                'old' => ['name' => $name, 'email' => $email], 'errors' => $errors, 'browsers' => MemberSession::count($id),
-            ]);
+            $this->drawSettings($member, $errors, ['name' => $name, 'email' => $email]);
             return;
         }
         Member::setName($id, $name);
-        $said = 'Your details are saved.';
+        $said = Words::of('account_said_saved');
         if ($moving) {
             $old = (string) $member['email'];
             Member::setEmail($id, $email);
             Links::sendConfirm($id, false);
             Links::tellOldAddress($old, $email);
-            $said = 'Your details are saved. We have emailed ' . $email . ' a link to confirm it.';
+            $said = Words::of('account_said_saved_email', ['email' => $email]);
         }
         MemberSession::reset();
         $this->notice($said);
@@ -420,7 +474,7 @@ class MemberController
         $id     = (int) $member['id'];
         $errors = [];
         if (!self::passwordIs($id, (string) ($_POST['current_password'] ?? ''))) {
-            $errors['current_password'] = 'That is not your current password.';
+            $errors['current_password'] = Words::of('account_current_wrong');
         }
         $new      = (string) ($_POST['password'] ?? '');
         $problems = PasswordPolicy::problems($new, ['email' => (string) $member['email'], 'display_name' => (string) $member['name']]);
@@ -428,20 +482,62 @@ class MemberController
             $errors['password'] = implode(' ', $problems);
         }
         if ($errors !== []) {
-            http_response_code(422);
-            $this->render('settings', 'Account settings', [
-                'old' => ['name' => (string) $member['name'], 'email' => (string) $member['email']],
-                'errors' => $errors, 'browsers' => MemberSession::count($id),
-            ]);
+            $this->drawSettings($member, $errors);
             return;
         }
         Member::setPassword($id, $new);
         Links::forgetResets($id);
         $ended = MemberSession::endOthers($id);
         $this->notice($ended > 0
-            ? 'Your password is changed, and every other browser you were signed in on is signed out.'
-            : 'Your password is changed.');
+            ? Words::of('account_said_changed_out')
+            : Words::of('account_said_changed'));
         $this->redirect(BASE_URL . '/account/settings');
+    }
+
+    /**
+     * What the browser's prompt is given to make a passkey. It is a new way
+     * into the account, so it asks for the password, as a new address does,
+     * and the challenge it gives is what lets `addPasskey()` keep one.
+     */
+    public function passkeyMake(array $vars = []): void
+    {
+        $member = Member::current();
+        $this->answer(match (true) {
+            !Csrf::validate()      => ['error' => Words::of('account_expired')],
+            $member === null       => ['confirm' => Url::page('account/sign-in') . '?next='
+                                        . rawurlencode((string) parse_url(Url::page('account/settings'), PHP_URL_PATH))],
+            !WebAuthn::available() => ['error' => Words::of('passkey_address')],
+            !self::passwordIs((int) $member['id'], (string) ($_POST['current_password'] ?? ''))
+                                   => ['error' => Words::of('account_passkey_needs')],
+            default                => ['publicKey' => Passkeys::creationOptions([
+                'id' => $member['id'], 'username' => $member['email'], 'display_name' => $member['name'],
+            ], Passkeys::MEMBERS)],
+        });
+    }
+
+    public function addPasskey(array $vars = []): void
+    {
+        $this->requireCsrf();
+        $member = $this->requireMember();
+        [$passkeyId] = Passkeys::add($member, $_POST, (string) ($_POST['passkey_name'] ?? ''), Passkeys::MEMBERS);
+        if ($passkeyId === null) {
+            $this->drawSettings($member, ['passkey' => Words::of('passkey_unmade')]);
+            return;
+        }
+        $this->notice(Words::of('account_said_passkey'));
+        $this->redirect(BASE_URL . '/account/settings#passkeys');
+    }
+
+    /** One removed, its device lost or given away, so the other browsers signed in go with it. */
+    public function removePasskey(array $vars = []): void
+    {
+        $this->requireCsrf();
+        $member = $this->requireMember();
+        $id     = (int) $member['id'];
+        if (Passkeys::remove($id, (int) ($vars['id'] ?? 0), Passkeys::MEMBERS) !== null) {
+            $this->notice(Words::of(MemberSession::endOthers($id) > 0 ? 'account_said_passkey_out' : 'account_said_passkey_off'));
+        }
+        $this->redirect(BASE_URL . '/account/settings#passkeys');
     }
 
     public function delete(array $vars = []): void
@@ -450,11 +546,7 @@ class MemberController
         $member = $this->requireMember();
         $id     = (int) $member['id'];
         if (!self::passwordIs($id, (string) ($_POST['current_password'] ?? ''))) {
-            http_response_code(422);
-            $this->render('settings', 'Account settings', [
-                'old' => ['name' => (string) $member['name'], 'email' => (string) $member['email']],
-                'errors' => ['delete' => 'To delete your account, type your password.'], 'browsers' => MemberSession::count($id),
-            ]);
+            $this->drawSettings($member, ['delete' => Words::of('account_delete_needs')]);
             return;
         }
         MemberSession::end();
@@ -463,11 +555,11 @@ class MemberController
         // and says so: they still hold the equipment, or the time is to come.
         $did  = array_keys(array_filter(['bought' => true, 'rented' => $done['rentals'] + $done['rentals_kept'] > 0,
             'booked' => $done['bookings'] + $done['bookings_kept'] > 0]));
-        $last = array_pop($did);
-        $this->notice('Your account is deleted. What you ' . ($did !== [] ? implode(', ', $did) . ' or ' : '') . $last
-            . ' stays in our books, without your name or address.'
-            . ($done['rentals_kept'] + $done['bookings_kept'] > 0
-                ? ' A rental or booking not yet over keeps them until it is, so we can reach you about it.' : ''));
+        $did  = array_map(static fn (string $what): string => Words::of('did_' . $what), $did);
+        $last = (string) array_pop($did);
+        $this->notice(Words::of('account_said_deleted', [
+            'did' => $did !== [] ? Words::of('list_or', ['list' => implode(', ', $did), 'last' => $last]) : $last,
+        ]) . ($done['rentals_kept'] + $done['bookings_kept'] > 0 ? ' ' . Words::of('account_said_deleted_kept') : ''));
         $this->redirect(BASE_URL . '/account');
     }
 
@@ -500,7 +592,7 @@ class MemberController
         SignIn::joined($id, $email);
         CustomerAccount::leave();
         MemberSession::start($id);
-        $this->notice('Your account is ready, ' . $name . '.');
+        $this->notice(Words::of('account_said_ready', ['name' => $name]));
         $this->redirect(BASE_URL . '/account');
     }
 
@@ -526,6 +618,10 @@ class MemberController
             'settings'  => $u('account/settings'),
             'details'   => $u('account/settings/details'),
             'password'  => $u('account/settings/password'),
+            'passkey'          => $u('account/passkey'),
+            'passkey_options'  => $u('account/passkey/options'),
+            'passkeys'         => $u('account/settings/passkeys'),
+            'passkeys_options' => $u('account/settings/passkeys/options'),
             'delete'    => $u('account/delete'),
             'keep'      => $u('account/keep'),
             'link'      => $u('account'),
@@ -555,6 +651,8 @@ class MemberController
             'hasShop' => \Cms\ContentType\Registry::withArchetype('product') !== [],
             'errors'  => [],
             'old'     => [],
+            // CAN A BROWSER USE A PASSKEY at this site's address (`WebAuthn`)?
+            'passkeysHere' => WebAuthn::available(),
         ];
         // AFTER THE FORM'S TOKEN, which may start the session: PHP's own
         // session headers would otherwise replace these.
@@ -575,6 +673,14 @@ class MemberController
         require Template::locate('account/' . $view . '.php');
         $pageContent = ob_get_clean();
         require Template::locate('base.php');
+    }
+
+    /** What passkeys.js asked for, as JSON: one person's, so kept nowhere. */
+    private function answer(array $data): void
+    {
+        Cache::noStore(true);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     /** Whether `$password` is the member's own. */
@@ -638,7 +744,7 @@ class MemberController
     {
         if (!Csrf::validate()) {
             http_response_code(400);
-            $this->render('expired', 'Please try again', []);
+            $this->render('expired', Words::of('account_expired_title'), []);
             exit;
         }
     }

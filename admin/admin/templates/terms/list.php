@@ -43,6 +43,7 @@ use Cms\Security\Csrf;
  * @var list<array<string, mixed>> $terms      flat, ordered
  * @var list<array<string, mixed>> $termTree   nested; [] on a flat taxonomy
  * @var bool                       $canAdd     may this account add a term (`StaffView::addsTerms()`)
+ * @var bool                       $canRemove  may it delete or merge them (`StaffView::removesTerms()`)
  * @var array<string, mixed>|null  $bulkReport what the last bulk Delete or Merge did
  */
 
@@ -81,11 +82,22 @@ $countUrl = static function (int $termId) use ($oneType, $taxonomy): ?string {
         . http_build_query(['status' => 'published', 'tax_' . $taxonomy['key'] => $termId]);
 };
 
+// WHERE IT GOES BACK TO: Taxonomies, for an administrator, whose screen that
+// is; for anyone else, the list of what is filed here.
+$backTo = \Cms\Ui\AdminMenu::admits('taxonomies') ? ['slug' => 'taxonomies', 'label' => 'Taxonomies'] : null;
+foreach ($backTo === null ? $typeKeys : [] as $filedType) {
+    $filed = \Cms\ContentType\Registry::get((string) $filedType);
+    if ($filed !== null) {
+        $backTo = ['slug' => (string) $filed['admin_slug'], 'label' => (string) $filed['label']];
+        break;
+    }
+}
+
 /**
  * One row, and its children under it. Recursive so nesting works to any depth —
  * the tree is built by the model, and this only draws it.
  */
-$renderRow = static function (array $term, int $depth) use (&$renderRow, $base, $usage, $live, $countUrl, $labelSingle): string {
+$renderRow = static function (array $term, int $depth) use (&$renderRow, $base, $usage, $live, $countUrl, $labelSingle, $canRemove): string {
     ob_start();
     $id    = (int) $term['id'];
     $count = (int) ($usage[$id] ?? 0);
@@ -95,11 +107,13 @@ $renderRow = static function (array $term, int $depth) use (&$renderRow, $base, 
     <div class="list__row">
         <?php // The tick box's whole cell is its target — the entry list's
               // `.entry-list__check`, the same cell doing the same job. ?>
+        <?php if ($canRemove): ?>
         <label class="entry-list__check">
             <input type="checkbox" name="ids[]" value="<?= $id ?>" form="term-bulk"
                    data-bulk-row data-title="<?= h((string) $term['name']) ?>"
                    aria-label="Select <?= h((string) $term['name']) ?>">
         </label>
+        <?php endif; ?>
         <div class="term-list__main">
             <?php // Indentation is a real element with a real class, and the
                   // depth is stamped as a data attribute so CSS owns the number.
@@ -158,6 +172,7 @@ $renderRow = static function (array $term, int $depth) use (&$renderRow, $base, 
                   // what actually happens — the ENTRIES are not touched, only
                   // their filing under this term — because "delete" next to a
                   // count of 40 reads like deleting 40 things. ?>
+            <?php if ($canRemove): ?>
             <form class="form-inline" method="post"
                   action="<?= h(Url::admin($base . '/' . $id . '/delete')) ?>"
                   data-confirm="Delete <?= h((string) $term['name']) ?>?"
@@ -173,6 +188,7 @@ $renderRow = static function (array $term, int $depth) use (&$renderRow, $base, 
                 <?= Csrf::field() ?>
                 <button type="submit" class="link link--xs">Delete</button>
             </form>
+            <?php endif; ?>
         </div>
     </div>
     <?php
@@ -189,9 +205,11 @@ $renderRow = static function (array $term, int $depth) use (&$renderRow, $base, 
 
     <?php // ABOVE `.page__header`, not inside `.page__header-main` — that element
           // is a flex ROW, so the link would render beside the title. core.css §1. ?>
-    <a class="page__back" href="<?= h(Url::admin('taxonomies')) ?>">
-        <?= icon('angle-left', 'icon icon--sm') ?>Taxonomies
+    <?php if ($backTo !== null): ?>
+    <a class="page__back" href="<?= h(Url::admin($backTo['slug'])) ?>">
+        <?= icon('angle-left', 'icon icon--sm') ?><?= h($backTo['label']) ?>
     </a>
+    <?php endif; ?>
 
     <div class="page__header">
         <div class="page__header-main">
@@ -220,11 +238,12 @@ $renderRow = static function (array $term, int $depth) use (&$renderRow, $base, 
         <?php endif; ?>
         <?php if (!empty($bulkReport['skipped'])): ?>
             <?php // A MERGE THAT WOULD BREAK THE TAXONOMY'S RULE MOVES NOTHING
-                  // for that term, and says which entry and why (Term::merge()). ?>
+                  // for that term, and says which entry and why (Term::merge());
+                  // and so does either, posted by someone who may not. ?>
             <div class="alert alert--danger alert--compact" data-bulk-skipped>
                 <?= icon('triangle-exclamation', 'alert__icon icon', '', 15) ?>
                 <div>
-                    <p class="alert__title">Not merged</p>
+                    <p class="alert__title"><?= ($bulkReport['action'] ?? '') === 'merge' ? 'Not merged' : 'Not deleted' ?></p>
                     <?php foreach ((array) $bulkReport['skipped'] as $skip): ?>
                         <p class="alert__text">
                             <?php if (($skip['title'] ?? '') !== ''): ?><strong><?= h((string) $skip['title']) ?></strong> — <?php endif; ?>
@@ -261,7 +280,9 @@ $renderRow = static function (array $term, int $depth) use (&$renderRow, $base, 
         <?php // ── MANY AT ONCE ─────────────────────────────────────────────
               // Ticked terms are deleted in bulk, or merged into one — fold
               // "SEO tips" into "SEO". The rows' tick boxes join the form by
-              // `form=`: each row already holds its own delete form. ?>
+              // `form=`: each row already holds its own delete form. For
+              // whoever may do either. ?>
+        <?php if ($canRemove): ?>
         <form id="term-bulk" method="post" action="<?= h(Url::admin($base . '/bulk')) ?>"
               data-entry-bulk
               data-label-one="<?= h(strtolower($labelSingle)) ?>"
@@ -295,14 +316,17 @@ $renderRow = static function (array $term, int $depth) use (&$renderRow, $base, 
                 <button type="submit" class="btn btn--sm" data-bulk-apply disabled>Apply</button>
             </div>
         </form>
+        <?php endif; ?>
 
-        <div class="list term-list<?= $nested ? ' term-list--nested' : '' ?>">
+        <div class="list term-list<?= $nested ? ' term-list--nested' : '' ?><?= $canRemove ? '' : ' term-list--no-bulk' ?>">
             <?php // The heading row: the select-all, and a label over the
                   // number so it is not a bare figure in an unheaded column. ?>
             <div class="list__row entry-list__head">
+                <?php if ($canRemove): ?>
                 <label class="entry-list__check">
                     <input type="checkbox" data-bulk-all aria-label="Select every <?= h(strtolower($labelSingle)) ?>">
                 </label>
+                <?php endif; ?>
                 <div class="term-list__main">Name</div>
                 <div class="term-list__count">Published</div>
                 <div aria-hidden="true"></div>
@@ -318,7 +342,7 @@ $renderRow = static function (array $term, int $depth) use (&$renderRow, $base, 
 
 </div>
 
-<?php if ($terms !== []): ?>
+<?php if ($terms !== [] && $canRemove): ?>
     <script src="<?= h(Asset::admin('js/entry-bulk.js')) ?>"></script>
 <?php endif; ?>
 <script src="<?= h(Asset::admin('js/confirm.js')) ?>"></script>

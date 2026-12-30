@@ -4,266 +4,542 @@ declare(strict_types=1);
 
 namespace Cms\Site;
 
+use Cms\Addons\Addons;
+use Cms\Content\Translation;
+use Cms\ContentType\Registry;
+use Cms\ContentType\TaxonomyRegistry;
+use Cms\Database\Database;
+use Cms\Helpers\Modules;
 use Cms\Models\Option;
 
 /**
- * THE THEME'S OWN WORDS: what a page says that no page's content holds — a
- * list's "Older", search's "Nothing on this site matches", the password
- * gate, the not-found page, the menu's button, the cookie banner, the days in
- * opening hours and the months in a date — in the language of the page being
+ * SITE TEXT: every phrase a public page says that no page's content holds — a
+ * list's "Older", the basket's button, a form's "Please fill this in", the
+ * password gate, the days in opening hours — in the language of the page being
  * drawn (`Language`).
  *
- * Each is English here, in the code, and French ships beside it (`FRENCH`):
- * a site in French, or with French as its second language, says them in
- * French. The owner can change any of them, for the site's own language and
- * for its second, on Settings → Words; one left empty is the shipped word.
- * A language with no set here is written in English until the owner gives
- * its words. A page in the second language also names each translated type
- * and taxonomy as the owner gives it there (`typeLabel()`, `taxonomyLabel()`),
- * its own name standing in until then.
+ * ONE LIST, FROM THREE PLACES, read and changed the same way:
  *
- * The shop's three words are its own (`Commerce\Words`). The admin is
+ *   the CMS      `BuiltInWords::GROUPS`                        `Words::of('older')`
+ *   the site     `admin/config/site-text.php`, which no        `Words::of('theme.join')`
+ *                package ships and no update touches
+ *   an add-on    `'site_text'` in its addon.php                `Words::of('notices.closed')`
+ *
+ * The site's file adds its theme's with one call, and an add-on's are the same
+ * list under its own name:
+ *
+ *     \Cms\Site\Words::register('theme', [
+ *         'Membership' => [
+ *             'join' => ['Become a member', 'The button under every club', 'Devenir membre'],
+ *         ],
+ *     ]);
+ *
+ * Each phrase is [the English, where a visitor sees it, the French], the third
+ * left out when there is none, or a list by language (['fr' => …, 'es' => …]).
+ * A phrase from the site or an add-on is asked for with its source's name and a
+ * dot, so it never meets one of the CMS's, in this release or a later one.
+ *
+ * WHAT A PAGE SAYS is the site's own wording for the page's language when it
+ * has any, else the phrase in that language when it ships, else the English.
+ * The wording is typed on Settings → Site text and kept by language
+ * (`option()`), so a site that changes which language is its first keeps both.
+ * A page in the second language also names each translated type and taxonomy as
+ * it is named there (`typeLabel()`, `taxonomyLabel()`), its own name standing
+ * in until then.
+ *
+ * What an email says is Settings → Email's (`Mail\Emails`). The admin is
  * English, and a date written there keeps PHP's names (`dateFormat()`).
  */
 final class Words
 {
-    /** The owner's words for the site's own language, and for its second: key => word, as JSON. */
-    public const OPTION        = 'site_words';
-    public const OPTION_SECOND = 'site_words_second';
+    /** The option a language's wording is kept in, before the language: key => phrase, as JSON. */
+    public const OPTION = 'site_text.';
+
+    /** The source a site's own file registers its phrases under. */
+    public const THEME = 'theme';
+
+    /** The longest phrase kept. */
+    public const LONGEST = 500;
+
+    private const FILE   = '/config/site-text.php';
+    private const SOURCE = '/^[a-z][a-z0-9-]{0,49}$/';
+    private const KEY    = '/^[a-z0-9][a-z0-9_]{0,60}$/';
+
+    /** @var array<string, array{0: string, 1: string, 2: array<string, string>}>|null key => [English, where, language => phrase] */
+    private static ?array $index = null;
+
+    /** @var array<string, array<string, list<string>>> source => group => its keys, in the order declared */
+    private static array $added = [];
+
+    private static bool $loaded = false;
+
+    /** Set while `plainly()` runs. */
+    private static bool $plain = false;
+
+    /** @var array<string, array<string, string>> the wording kept for a language, read once while no option is written */
+    private static array $kept = [];
+
+    /** @var array<int, string> the site's language and its second's, read once while no option is written */
+    private static array $tags = [];
+
+    /** How many times an option had been written when the two above were read (`Option::writes()`). */
+    private static int $asOf = 0;
 
     /**
-     * EVERY WORD, grouped as Settings → Words shows them: key => [the English
-     * word, where a visitor sees it]. `{n}` stands for a number, `{q}` for the
-     * words searched for, and `{type}` for a type's name.
-     */
-    public const GROUPS = [
-        'Lists and pages' => [
-            'home'               => ['Home', 'The way back to the front page, and the first step of a page\'s trail'],
-            'newer'              => ['Newer', 'The front page\'s link to newer entries'],
-            'older'              => ['Older', 'The front page\'s link to older entries'],
-            'previous'           => ['Previous', 'A list\'s link to its page before, and an entry\'s to the one before it'],
-            'next'               => ['Next', 'A list\'s link to its page after, and an entry\'s to the one after it'],
-            'page_n'             => ['Page {n}', 'A later page of a list, in its title'],
-            'more_of'            => ['More {type}', 'An entry\'s links to the ones before and after it, to a screen reader'],
-            'related'            => ['Related', 'The heading over entries like the one on the page'],
-            'archive'            => ['Archive', 'A list\'s heading when its type has no name'],
-            'past_events'        => ['Past events', 'The heading over an events list\'s past events'],
-            'calendar_subscribe' => ['Subscribe in your calendar', 'An events list\'s link to its calendar'],
-            'calendar_add'       => ['Add to calendar', 'An event\'s link to put it in a calendar'],
-            'empty_home'         => ['No posts published yet.', 'The front page\'s list with nothing in it'],
-            'empty_archive'      => ['No entries published yet.', 'A list with nothing in it'],
-            'empty_term'         => ['Nothing has been filed under this yet.', 'A category\'s page with nothing in it'],
-            'skip'               => ['Skip to content', 'The keyboard\'s way past the header'],
-            'by'                 => ['By', 'Before the author\'s name over an entry and in the front page\'s list'],
-        ],
-        'Search' => [
-            'search'       => ['Search', 'The search page\'s heading and button, and the search box\'s button'],
-            'search_label' => ['Search this site', 'The search box, to a screen reader and before anything is typed'],
-            'search_title' => ['Search: {q}', 'The search page\'s title once something is searched for'],
-            'search_none'  => ['Nothing on this site matches “{q}”.', 'A search that found nothing'],
-            'search_one'   => ['{n} result for “{q}”', 'A search that found one thing'],
-            'search_many'  => ['{n} results for “{q}”', 'A search that found more'],
-            'search_first' => ['The first {n} results for “{q}”', 'A search that found more than it shows'],
-        ],
-        'Not found and passwords' => [
-            'not_found_title' => ['Page Not Found', 'The title of a page that is not there'],
-            'not_found_tab'   => ['404 Not Found', 'The same, on the page drawn when the theme has none of its own for it'],
-            'not_found'       => ['Page not found.', 'What a page that is not there says'],
-            'go_home'         => ['Go home', 'Its link back to the front page'],
-            'password_lead'   => ['This content is password protected. Enter the password to view it.', 'What a page behind a password says'],
-            'password_wrong'  => ['Incorrect password. Please try again.', 'A password that was wrong'],
-            'password_label'  => ['Password', 'The password box'],
-            'password_submit' => ['Submit', 'Its button'],
-        ],
-        'Menus and cookies' => [
-            'nav_main'        => ['Main', 'The header\'s menu, to a screen reader'],
-            'menu_toggle'     => ['Menu', 'The button that opens the menu on a phone'],
-            'cookies'         => ['Cookies', 'The cookie banner, to a screen reader'],
-            'cookie_words'    => ['This site uses cookies from Google to see how it is visited. They are set only if you accept.', 'The cookie banner, in the second language (the site\'s own is on Settings → SEO → Google)'],
-            'cookie_accept'   => ['Accept', 'The banner\'s button that accepts'],
-            'cookie_decline'  => ['Decline', 'Its button that declines'],
-            'cookie_settings' => ['Cookie settings', 'The footer\'s button that asks again'],
-        ],
-        'Announcements' => [
-            'announcement_more'    => ['Read more', 'An announcement\'s button, when its own words are left blank'],
-            'announcement_dismiss' => ['Dismiss', 'The button that closes an announcement, to a screen reader'],
-        ],
-        'Opening hours' => [
-            'hours_and'   => ['and', 'Between days: Monday and Wednesday'],
-            'hours_days'  => ['to', 'Between the first and last of days in a row: Monday to Friday'],
-            'hours_times' => ['to', 'Between opening and closing: 9:00 AM to 5:00 PM'],
-            'hours_appointment' => ['by appointment', 'After the days open by appointment: Saturday by appointment'],
-        ],
-        'Months and days' => [
-            'month_1' => ['January', ''], 'month_2' => ['February', ''], 'month_3' => ['March', ''], 'month_4' => ['April', ''],
-            'month_5' => ['May', ''], 'month_6' => ['June', ''], 'month_7' => ['July', ''], 'month_8' => ['August', ''],
-            'month_9' => ['September', ''], 'month_10' => ['October', ''], 'month_11' => ['November', ''], 'month_12' => ['December', ''],
-            'mon_1' => ['Jan', 'Short'], 'mon_2' => ['Feb', 'Short'], 'mon_3' => ['Mar', 'Short'], 'mon_4' => ['Apr', 'Short'],
-            'mon_5' => ['May', 'Short'], 'mon_6' => ['Jun', 'Short'], 'mon_7' => ['Jul', 'Short'], 'mon_8' => ['Aug', 'Short'],
-            'mon_9' => ['Sep', 'Short'], 'mon_10' => ['Oct', 'Short'], 'mon_11' => ['Nov', 'Short'], 'mon_12' => ['Dec', 'Short'],
-            'day_1' => ['Monday', ''], 'day_2' => ['Tuesday', ''], 'day_3' => ['Wednesday', ''], 'day_4' => ['Thursday', ''],
-            'day_5' => ['Friday', ''], 'day_6' => ['Saturday', ''], 'day_0' => ['Sunday', ''],
-            'dy_1' => ['Mon', 'Short'], 'dy_2' => ['Tue', 'Short'], 'dy_3' => ['Wed', 'Short'], 'dy_4' => ['Thu', 'Short'],
-            'dy_5' => ['Fri', 'Short'], 'dy_6' => ['Sat', 'Short'], 'dy_0' => ['Sun', 'Short'],
-        ],
-    ];
-
-    /** The French words, for a site in French or with French as its second language. */
-    public const FRENCH = [
-        'home'               => 'Accueil',
-        'newer'              => 'Plus récents',
-        'older'              => 'Plus anciens',
-        'previous'           => 'Précédent',
-        'next'               => 'Suivant',
-        'page_n'             => 'Page {n}',
-        'more_of'            => 'Autres : {type}',
-        'related'            => 'À lire aussi',
-        'archive'            => 'Archives',
-        'past_events'        => 'Événements passés',
-        'calendar_subscribe' => 'S’abonner dans votre agenda',
-        'calendar_add'       => 'Ajouter à l’agenda',
-        'empty_home'         => 'Rien n’a encore été publié.',
-        'empty_archive'      => 'Rien n’a encore été publié.',
-        'empty_term'         => 'Rien n’est encore classé ici.',
-        'skip'               => 'Aller au contenu',
-        'by'                 => 'Par',
-        'search'             => 'Rechercher',
-        'search_label'       => 'Rechercher sur ce site',
-        'search_title'       => 'Recherche : {q}',
-        'search_none'        => 'Rien sur ce site ne correspond à « {q} ».',
-        'search_one'         => '{n} résultat pour « {q} »',
-        'search_many'        => '{n} résultats pour « {q} »',
-        'search_first'       => 'Les {n} premiers résultats pour « {q} »',
-        'not_found_title'    => 'Page introuvable',
-        'not_found_tab'      => '404 Page introuvable',
-        'not_found'          => 'Cette page est introuvable.',
-        'go_home'            => 'Retour à l’accueil',
-        'password_lead'      => 'Ce contenu est protégé par un mot de passe. Entrez-le pour le voir.',
-        'password_wrong'     => 'Mot de passe incorrect. Veuillez réessayer.',
-        'password_label'     => 'Mot de passe',
-        'password_submit'    => 'Envoyer',
-        'nav_main'           => 'Principal',
-        'menu_toggle'        => 'Menu',
-        'cookies'            => 'Témoins',
-        'cookie_words'       => 'Ce site utilise des témoins de Google pour savoir comment il est visité. Ils ne sont déposés que si vous acceptez.',
-        'cookie_accept'      => 'Accepter',
-        'cookie_decline'     => 'Refuser',
-        'cookie_settings'    => 'Paramètres des témoins',
-        'announcement_more'    => 'En savoir plus',
-        'announcement_dismiss' => 'Fermer',
-        'hours_and'          => 'et',
-        'hours_days'         => 'au',
-        'hours_times'        => 'à',
-        'hours_appointment'  => 'sur rendez-vous',
-        'month_1' => 'janvier', 'month_2' => 'février', 'month_3' => 'mars', 'month_4' => 'avril',
-        'month_5' => 'mai', 'month_6' => 'juin', 'month_7' => 'juillet', 'month_8' => 'août',
-        'month_9' => 'septembre', 'month_10' => 'octobre', 'month_11' => 'novembre', 'month_12' => 'décembre',
-        'mon_1' => 'janv.', 'mon_2' => 'févr.', 'mon_3' => 'mars', 'mon_4' => 'avr.',
-        'mon_5' => 'mai', 'mon_6' => 'juin', 'mon_7' => 'juill.', 'mon_8' => 'août',
-        'mon_9' => 'sept.', 'mon_10' => 'oct.', 'mon_11' => 'nov.', 'mon_12' => 'déc.',
-        'day_1' => 'lundi', 'day_2' => 'mardi', 'day_3' => 'mercredi', 'day_4' => 'jeudi',
-        'day_5' => 'vendredi', 'day_6' => 'samedi', 'day_0' => 'dimanche',
-        'dy_1' => 'lun.', 'dy_2' => 'mar.', 'dy_3' => 'mer.', 'dy_4' => 'jeu.',
-        'dy_5' => 'ven.', 'dy_6' => 'sam.', 'dy_0' => 'dim.',
-    ];
-
-    /** The owner's words, per language, read once a request: [false => own, true => second]. */
-    private static array $owner = [];
-
-    /**
-     * A WORD IN THE LANGUAGE OF THE PAGE BEING DRAWN, with `{n}`, `{q}` or
-     * `{type}` filled from `$fill` (['n' => 3, 'q' => 'club']).
+     * A PHRASE IN THE LANGUAGE OF THE PAGE BEING DRAWN, with `{n}`, `{q}` or
+     * any other name in braces filled from `$fill` (['n' => 3, 'q' => 'club']).
+     * It is plain text: a template escapes it as it does any other.
      *
      * @param array<string, string|int> $fill
      */
     public static function of(string $key, array $fill = []): string
     {
-        $word = self::word($key, Language::drawn() !== '');
-        $swap = [];
-        foreach ($fill as $name => $value) {
-            $swap['{' . $name . '}'] = (string) $value;
-        }
-
-        return $swap === [] ? $word : strtr($word, $swap);
-    }
-
-    /** One word in the site's own language (false) or its second (true): the owner's, else the one that ships. */
-    public static function word(string $key, bool $second): string
-    {
-        $mine = self::owner($second)[$key] ?? '';
-
-        return $mine !== '' ? $mine : (self::shipped($second)[$key] ?? '');
+        return self::fill(self::named(self::word($key, Language::drawn() !== '')), $fill);
     }
 
     /**
-     * The words that ship for the site's own language (false) or its second
-     * (true): French's for French, English's for any other.
+     * The same, escaped whole, as a template prints it.
      *
-     * @return array<string, string>
+     * @param array<string, string|int> $fill
      */
-    public static function shipped(bool $second): array
+    public static function say(string $key, array $fill = []): string
     {
-        $tag = $second ? Language::second() : Language::own();
-
-        return strtolower(substr($tag, 0, 2)) === 'fr' ? self::FRENCH + self::english() : self::english();
+        return htmlspecialchars(self::of($key, $fill), ENT_QUOTES, 'UTF-8');
     }
 
-    /** @return array<string, string> key => its English word */
-    public static function english(): array
+    /**
+     * A PHRASE THE ADMIN AND AN EMAIL PRINT TOO — an order's status, a row of
+     * its totals: the page's language where a visitor reads it, and the
+     * English that ships anywhere else, which is what the admin is in.
+     *
+     * @param array<string, string|int> $fill
+     */
+    public static function label(string $key, array $fill = []): string
     {
-        $out = [];
-        foreach (self::GROUPS as $words) {
-            foreach ($words as $key => [$word]) {
-                $out[$key] = $word;
+        return Language::visiting() && !self::$plain ? self::of($key, $fill) : self::fill(self::about($key)[0], $fill);
+    }
+
+    /** What `$make` returns, with every `label()` in it the English that ships, as an email's rows are whoever's request sends it. */
+    public static function plainly(callable $make): mixed
+    {
+        $was         = self::$plain;
+        self::$plain = true;
+        try {
+            return $make();
+        } finally {
+            self::$plain = $was;
+        }
+    }
+
+    /** Is a sentence being made for an email or a kept document, in the English that ships (`plainly()`)? */
+    public static function plain(): bool
+    {
+        return self::$plain;
+    }
+
+    /**
+     * A LIST IN WORDS, "1 month, 1 week and 2 days".
+     *
+     * @param list<string> $items
+     */
+    public static function listed(array $items): string
+    {
+        $last = (string) array_pop($items);
+
+        return $items === [] ? $last : self::label('list_and', ['list' => implode(', ', $items), 'last' => $last]);
+    }
+
+    /** A DAY IN WORDS, "Mon, Jan 4", or "Monday, January 4" with `$long`, and its year when it is asked for. */
+    public static function dayWords(\DateTimeInterface $at, bool $year = false, bool $long = false): string
+    {
+        return self::label($year ? 'date_words_year' : 'date_words', [
+            'weekday' => self::label(($long ? 'day_' : 'dy_') . $at->format('w')),
+            'month'   => self::label(($long ? 'month_' : 'mon_') . $at->format('n')),
+            'day'     => $at->format('j'),
+            'year'    => $at->format('Y'),
+        ]);
+    }
+
+    /**
+     * The same as HTML, for a phrase that holds a link or a number in its own
+     * element: the phrase is escaped, then `$fill` put in as it is, so what is
+     * filled in must be HTML that is already safe to print.
+     *
+     * @param array<string, string|int> $fill
+     */
+    public static function html(string $key, array $fill = []): string
+    {
+        return self::fill(htmlspecialchars(self::of($key), ENT_QUOTES, 'UTF-8'), $fill);
+    }
+
+    /**
+     * A PHRASE THAT COUNTS: `$key . '_one'` for one, `$key . '_many'` for any
+     * other number, `{n}` filled with it. French says none as it says one
+     * ("0 article"); a language that counts in more ways than two has the
+     * `_many` phrase for the rest.
+     *
+     * @param array<string, string|int> $fill
+     */
+    public static function many(string $key, int $n, array $fill = []): string
+    {
+        $one = $n === 1 || ($n === 0 && self::base(Language::current()) === 'fr');
+
+        return self::of($key . ($one ? '_one' : '_many'), $fill + ['n' => $n]);
+    }
+
+    /** One phrase in the site's own language (false) or its second (true): the site's wording, else the one that ships. */
+    public static function word(string $key, bool $second): string
+    {
+        $mine = self::owner($second)[$key] ?? '';
+        if ($mine !== '') {
+            return $mine;
+        }
+        $row = self::row($key);
+        if ($row === null) {
+            error_log('Site text: "' . $key . '" is not a phrase the CMS, the site or an active add-on has.');
+
+            return '';
+        }
+
+        return $row[2][self::base(self::tag($second))] ?? $row[0];
+    }
+
+    /**
+     * Add a source's phrases: group => key => [the English, where it is seen,
+     * the French or a list by language]. The site's own are under 'theme'; an
+     * add-on's are read from its addon.php. A row that is not one is said in
+     * the log and left out, so a fault costs one phrase and never the page.
+     *
+     * @param array<mixed> $groups
+     */
+    public static function register(string $source, array $groups): void
+    {
+        self::index();
+        [$rows, $problems] = self::rows($source, $groups);
+        foreach ($problems as $problem) {
+            error_log('Site text: ' . $problem);
+        }
+        foreach ($rows as $group => $phrases) {
+            foreach ($phrases as $key => $row) {
+                if (!isset(self::$index[$key])) {
+                    self::$added[$source][$group][] = $key;
+                }
+                self::$index[$key] = $row;
             }
+        }
+    }
+
+    /**
+     * A source's phrases checked: the ones that are, by group, each under its
+     * whole key, and what is wrong with the rest, in words.
+     *
+     * @param array<mixed> $groups
+     * @return array{0: array<string, array<string, array{0: string, 1: string, 2: array<string, string>}>>, 1: list<string>}
+     */
+    public static function rows(string $source, array $groups): array
+    {
+        if (preg_match(self::SOURCE, $source) !== 1) {
+            return [[], ['"' . $source . '" is not a name to add phrases under: lower-case letters, digits and hyphens.']];
+        }
+        $rows = $problems = [];
+        foreach ($groups as $group => $phrases) {
+            if (!is_string($group) || trim($group) === '' || !is_array($phrases)) {
+                $problems[] = '"' . $source . '" has a group that is not a name and its phrases (\'Membership\' => [\'join\' => [\'Become a member\', \'Where it is seen\']]).';
+                continue;
+            }
+            foreach ($phrases as $key => $row) {
+                $row  = is_string($row) ? [$row] : $row;
+                $more = is_array($row) ? ($row[2] ?? []) : [];
+                $more = is_string($more) ? ['fr' => $more] : $more;
+                if (!is_string($key) || preg_match(self::KEY, $key) !== 1) {
+                    $problems[] = '"' . $source . '.' . $key . '" left out: a phrase\'s key is lower-case letters, digits and _.';
+                    continue;
+                }
+                if (!is_array($row) || !is_string($row[0] ?? null) || trim($row[0]) === '' || !is_string($row[1] ?? '') || !is_array($more)) {
+                    $problems[] = '"' . $source . '.' . $key . '" left out: it is not [the English, where it is seen, the French].';
+                    continue;
+                }
+                $by = [];
+                foreach ($more as $tag => $phrase) {
+                    if (is_string($tag) && is_string($phrase) && trim($phrase) !== '') {
+                        $by[self::base($tag)] = trim($phrase);
+                    }
+                }
+                $rows[trim($group)][$source . '.' . $key] = [trim($row[0]), trim($row[1] ?? ''), $by];
+            }
+        }
+
+        return [$rows, $problems];
+    }
+
+    /**
+     * EVERY PHRASE THERE IS, as Settings → Site text shows them: a list of
+     * sources, the CMS's, then the site's own, then each active add-on's, each
+     * with its parts. A part is its name, its title where the parts of every
+     * source are named together, and its keys by the heading they are under: a
+     * part of the CMS's has several groups (`BuiltInWords::AREAS`), and a group
+     * from anywhere else is a part of its own, under no heading. A part of the
+     * CMS's whose module is off is left out, as its pages are.
+     *
+     * @return list<array{source: string, name: string, parts: list<array{name: string, title: string, groups: array<string, list<string>>}>}>
+     */
+    public static function sources(): array
+    {
+        self::load();
+        $parts = [];
+        foreach (BuiltInWords::AREAS as $area => [$module, $groups]) {
+            if ($module === '' || Modules::enabled($module)) {
+                $keys = [];
+                foreach ($groups as $group) {
+                    $keys[$group] = array_keys(BuiltInWords::GROUPS[$group]);
+                }
+                $parts[] = ['name' => $area, 'title' => $area, 'groups' => $keys];
+            }
+        }
+        $out = [['source' => '', 'name' => 'Built in', 'parts' => $parts]];
+        foreach (self::$added as $source => $groups) {
+            $name  = $source === self::THEME ? 'This site’s theme' : 'Add-on: ' . (string) (Addons::loaded()[$source]['name'] ?? $source);
+            $parts = [];
+            foreach ($groups as $group => $keys) {
+                $parts[] = ['name' => (string) $group, 'title' => $name . ', ' . $group, 'groups' => ['' => $keys]];
+            }
+            $out[] = ['source' => $source, 'name' => $name, 'parts' => $parts];
         }
 
         return $out;
     }
 
     /**
-     * The owner's own words for the site's language (false) or its second
-     * (true), key => word, empty ones left out.
+     * THE NAMES A PAGE IN THE SECOND LANGUAGE GIVES the types and taxonomies
+     * that have pages there, for Settings → Site text: for each, the key its
+     * name there is kept under and the key one of them is, each => what the
+     * site calls it. Empty without a second language.
+     *
+     * @return list<array<string, string>>
+     */
+    public static function names(): array
+    {
+        $names = [];
+        if (Language::second() === '') {
+            return $names;
+        }
+        foreach (Registry::all() as $key => $type) {
+            if (Translation::translates((string) $key) && Registry::hasPages((string) $key)) {
+                $names[] = ['type:' . $key => (string) ($type['label'] ?? $key), 'type1:' . $key => (string) ($type['label_single'] ?? $type['label'] ?? $key)];
+            }
+        }
+        foreach (TaxonomyRegistry::all() as $key => $taxonomy) {
+            if (Translation::taxonomyTranslates((string) $key) && (string) ($taxonomy['public_slug'] ?? '') !== '') {
+                $names[] = ['tax:' . $key => (string) ($taxonomy['label'] ?? $key), 'tax1:' . $key => (string) ($taxonomy['label_single'] ?? $taxonomy['label'] ?? $key)];
+            }
+        }
+
+        return $names;
+    }
+
+    /** The English of a phrase, and where a visitor sees it; ['', ''] for one there is not. @return array{0: string, 1: string} */
+    public static function about(string $key): array
+    {
+        $row = self::row($key);
+
+        return [str_replace('{basket}', 'basket', $row[0] ?? ''), $row[1] ?? ''];
+    }
+
+    /** The phrase that ships for the site's own language (false) or its second (true): the English when it ships in no other. */
+    public static function shipped(string $key, bool $second): string
+    {
+        $row = self::row($key);
+
+        return $row === null ? '' : ($row[2][self::base(self::tag($second))] ?? $row[0]);
+    }
+
+    /** The same as Settings → Site text shows it, with the site's own name for its basket in it. */
+    public static function shippedShown(string $key, bool $second): string
+    {
+        $phrase = self::shipped($key, $second);
+
+        return str_contains($phrase, '{basket}') ? str_replace('{basket}', \Cms\Commerce\Words::basketInline($second), $phrase) : $phrase;
+    }
+
+    /**
+     * The site's own wording for its language (false) or its second (true),
+     * key => phrase, empty ones left out.
      *
      * @return array<string, string>
      */
     public static function owner(bool $second): array
     {
-        if (!isset(self::$owner[(int) $second])) {
-            $stored = json_decode((string) (Option::get($second ? self::OPTION_SECOND : self::OPTION, '') ?? ''), true);
+        $option = self::option($second);
+        if ($option === '') {
+            return [];
+        }
+        if (!isset(self::$kept[$option])) {
+            $stored = json_decode((string) (Option::get($option, '') ?? ''), true);
             $words  = [];
             foreach (is_array($stored) ? $stored : [] as $key => $word) {
                 if (is_string($key) && is_string($word) && trim($word) !== '') {
                     $words[$key] = trim($word);
                 }
             }
-            self::$owner[(int) $second] = $words;
+            self::$kept[$option] = $words;
         }
 
-        return self::$owner[(int) $second];
+        return self::$kept[$option];
     }
 
     /**
-     * Keep the owner's words for a language: each key this class knows, or a
-     * type's or taxonomy's name for the second language (`type:`, `type1:`,
-     * `tax:`), with what was typed; an empty one goes back to the shipped word.
+     * CHANGE THE SITE'S WORDING FOR A LANGUAGE: each phrase named, or a type's
+     * or taxonomy's name in the second language (`type:`, `type1:`, `tax:`, `tax1:`),
+     * with what was typed; an empty one goes back to the phrase that ships.
+     * One that is not named keeps what it had, so two people changing
+     * different phrases keep both, and an add-on's wording is there again when
+     * the add-on is.
      *
-     * @param array<string, mixed> $words
+     * @param array<mixed> $words
      */
     public static function save(bool $second, array $words): void
     {
-        $known = self::english();
-        $keep  = [];
+        $option = self::option($second);
+        if ($option === '') {
+            return;
+        }
+        $keep = self::owner($second);
         foreach ($words as $key => $word) {
             $key  = (string) $key;
-            $word = is_string($word) ? trim($word) : '';
-            $name = $second && preg_match('/^(type|type1|tax):[a-z0-9_-]+$/', $key) === 1;
-            if ($word !== '' && (isset($known[$key]) || $name)) {
-                $keep[$key] = mb_substr($word, 0, 500);
+            $name = $second && preg_match('/^(type1?|tax1?):[a-z0-9_-]+$/', $key) === 1;
+            if (!is_string($word) || (!$name && self::row($key) === null)) {
+                continue;
+            }
+            $word = mb_substr(trim((string) preg_replace('/\s+/u', ' ', $word)), 0, self::LONGEST);
+            if ($word === '') {
+                unset($keep[$key]);
+            } else {
+                $keep[$key] = $word;
             }
         }
-        Option::set($second ? self::OPTION_SECOND : self::OPTION, (string) json_encode($keep, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-        unset(self::$owner[(int) $second]);
+        self::keep($option, $keep);
+    }
+
+    /** Take away the wording typed for a source's phrases, in every language it is kept in: a deleted add-on's go with it. */
+    public static function forget(string $source): void
+    {
+        $kept = Database::getInstance()->query("SELECT option_key, option_value FROM options WHERE option_key LIKE 'site_text.%'")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        foreach ($kept as $option => $stored) {
+            $words = json_decode((string) $stored, true);
+            $words = is_array($words) ? $words : [];
+            $left  = array_filter($words, static fn (string|int $key): bool => !str_starts_with((string) $key, $source . '.'), ARRAY_FILTER_USE_KEY);
+            if (count($left) !== count($words)) {
+                self::keep((string) $option, $left);
+            }
+        }
+    }
+
+    /** @param array<string|int, mixed> $words */
+    private static function keep(string $option, array $words): void
+    {
+        Option::set($option, (string) json_encode((object) $words, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Where the wording for the site's own language (false) or its second
+     * (true) is kept, '' when there is no second: `site_text.fr`. A site in
+     * two kinds of one language keeps the second's under its whole tag.
+     */
+    public static function option(bool $second): string
+    {
+        $tag = self::tag($second);
+        if ($tag === '') {
+            return '';
+        }
+        $base = self::base($tag);
+
+        return self::OPTION . ($second && $base === self::base(self::tag(false)) ? strtolower($tag) : $base);
+    }
+
+    /**
+     * The site's own language (false) or its second (true, '' for none). A
+     * page asks once a phrase, so it is read once, and again after any option
+     * is written, as the wording is: a screen that changes either draws what
+     * it changed.
+     */
+    private static function tag(bool $second): string
+    {
+        if (self::$asOf !== Option::writes()) {
+            self::$asOf = Option::writes();
+            self::$tags = self::$kept = [];
+        }
+
+        return self::$tags[(int) $second] ??= $second ? Language::second() : Language::own();
+    }
+
+    /** The language a tag names, without its place: `fr` for fr-CA. The two ways to write Chinese are two languages here. */
+    private static function base(string $tag): string
+    {
+        $tag = strtolower($tag);
+
+        return str_starts_with($tag, 'zh-') ? $tag : explode('-', $tag)[0];
+    }
+
+    /** `{basket}` in any phrase is what the site calls its basket, as the middle of a sentence writes it. */
+    private static function named(string $phrase): string
+    {
+        return str_contains($phrase, '{basket}') ? str_replace('{basket}', \Cms\Commerce\Words::basketInline(), $phrase) : $phrase;
+    }
+
+    /** @param array<string, string|int> $fill */
+    private static function fill(string $phrase, array $fill): string
+    {
+        $swap = [];
+        foreach ($fill as $name => $value) {
+            $swap['{' . $name . '}'] = (string) $value;
+        }
+
+        return $swap === [] ? $phrase : strtr($phrase, $swap);
+    }
+
+    /** @return array{0: string, 1: string, 2: array<string, string>}|null */
+    private static function row(string $key): ?array
+    {
+        self::index();
+        if (str_contains($key, '.')) {
+            self::load();
+        }
+
+        return self::$index[$key] ?? null;
+    }
+
+    /** The CMS's own phrases, by key. */
+    private static function index(): void
+    {
+        if (self::$index !== null) {
+            return;
+        }
+        self::$index = [];
+        foreach (BuiltInWords::GROUPS as $phrases) {
+            foreach ($phrases as $key => [$english, $where, $french]) {
+                self::$index[$key] = [$english, $where, ['fr' => $french]];
+            }
+        }
+    }
+
+    /**
+     * The site's and the active add-ons', read once, the first time a page
+     * asks for one of theirs or the whole list is asked for.
+     */
+    private static function load(): void
+    {
+        if (self::$loaded) {
+            return;
+        }
+        self::$loaded = true;
+        if (defined('ROOT_PATH')) {
+            ConfigFile::read(ROOT_PATH . self::FILE);
+        }
+        foreach (Addons::loaded() as $name => $manifest) {
+            if (($manifest['site_text'] ?? []) !== []) {
+                self::register((string) $name, $manifest['site_text']);
+            }
+        }
     }
 
     /** A type's name as the page being drawn says it: in the second language, the owner's name for it there, else its own. */
@@ -278,14 +554,14 @@ final class Words
         return $word !== '' ? $word : $own;
     }
 
-    /** A taxonomy's name as the page being drawn says it, as `typeLabel()` does a type's. */
-    public static function taxonomyLabel(array $taxonomy): string
+    /** A taxonomy's name as the page being drawn says it, as `typeLabel()` does a type's: its key when it has no name. */
+    public static function taxonomyLabel(array $taxonomy, bool $single = false): string
     {
-        $own = (string) ($taxonomy['label'] ?? '');
+        $own = (string) (($single ? $taxonomy['label_single'] ?? null : null) ?? $taxonomy['label'] ?? $taxonomy['key'] ?? '');
         if (Language::drawn() === '') {
             return $own;
         }
-        $word = self::owner(true)['tax:' . (string) ($taxonomy['key'] ?? '')] ?? '';
+        $word = self::owner(true)[($single ? 'tax1:' : 'tax:') . (string) ($taxonomy['key'] ?? '')] ?? '';
 
         return $word !== '' ? $word : $own;
     }

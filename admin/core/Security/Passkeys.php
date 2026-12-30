@@ -24,9 +24,25 @@ use PDO;
  *
  * Losing a device loses its passkey and nothing else: the password and every
  * other way in stay as they were.
+ *
+ * ── WHOSE ───────────────────────────────────────────────────────────────────
+ * An account here is a user's of the admin, or, asked for with `MEMBERS`, a
+ * member's of the site (migration 191), kept in a table of its own and never
+ * mixed: a passkey of one is not a passkey of the other, and a challenge made
+ * for one answers only there.
  */
 final class Passkeys
 {
+    /** Whose a passkey is: someone's who signs in to the admin, or a member's of the site. */
+    public const USERS   = 'users';
+    public const MEMBERS = 'members';
+
+    /** @var array<string, array{0: string, 1: string}> whose => [the table theirs are kept in, its column for the account] */
+    private const KEPT = [
+        self::USERS   => ['user_passkeys', 'user_id'],
+        self::MEMBERS => ['member_passkeys', 'member_id'],
+    ];
+
     public const NAME_MAX = 100;
 
     /** How long a ceremony's challenge stands: the browser is told the same. */
@@ -34,17 +50,42 @@ final class Passkeys
 
     private const SESSION_KEY = 'cms_passkey';
 
+    /** @var array<string, string> `?done=` => what the screen says after one is added or removed */
+    public const DONE = [
+        'passkey-on'      => 'The passkey is added. Sign in with it from the sign-in page.',
+        'passkey-off'     => 'The passkey is removed. Your other browsers have been signed out.',
+        'passkey-removed' => 'The passkey is removed, and this account has been signed out everywhere.',
+    ];
+
+    /** @var array<string, string> what passkeys.js says on the admin's own pages, by what it is for */
+    public const SAID = [
+        'expired' => 'This page had expired. Please reload it and try again.',
+        'held'    => 'This device already has a passkey for your account.',
+        'address' => 'This browser will not use a passkey at this address.',
+        'cannot'  => 'This device cannot make a passkey this site takes.',
+        'none'    => 'This device has no passkey this site takes.',
+        'unmade'  => 'The passkey was not made. Try again.',
+        'silent'  => 'The passkey did not answer. Try again.',
+    ];
+
+    /** How many of the admin's users have at least one. */
+    public static function accounts(): int
+    {
+        return (int) Database::getInstance()->query('SELECT COUNT(DISTINCT user_id) FROM user_passkeys')->fetchColumn();
+    }
+
     /**
      * The account's passkeys, oldest first, without their keys.
      *
      * @return list<array{id: int, name: string, created_at: string, last_used_at: string|null}>
      */
-    public static function of(int $userId): array
+    public static function of(int $accountId, string $whose = self::USERS): array
     {
+        [$table, $account] = self::KEPT[$whose];
         $stmt = Database::getInstance()->prepare(
-            'SELECT id, name, created_at, last_used_at FROM user_passkeys WHERE user_id = :u ORDER BY id'
+            "SELECT id, name, created_at, last_used_at FROM {$table} WHERE {$account} = :u ORDER BY id"
         );
-        $stmt->execute([':u' => $userId]);
+        $stmt->execute([':u' => $accountId]);
 
         return array_map(static fn (array $row): array => [
             'id'           => (int) $row['id'],
@@ -58,22 +99,24 @@ final class Passkeys
      * What `navigator.credentials.create()` is given to add a passkey to the
      * signed-in account, its challenge kept in this session.
      *
-     * @param array<string, mixed> $user the account row
+     * @param array<string, mixed> $user the account: its id, `username`, what it signs in as, and `display_name`
      * @return array<string, mixed>
      */
-    public static function creationOptions(array $user): array
+    public static function creationOptions(array $user, string $whose = self::USERS): array
     {
+        [$table, $account] = self::KEPT[$whose];
         $id     = (int) $user['id'];
-        $handle = self::handleOf($id) ?? random_bytes(32);
+        $handle = self::handleOf($id, $whose) ?? random_bytes(32);
         $_SESSION[self::SESSION_KEY] = [
             'for'       => 'create',
+            'whose'     => $whose,
             'user'      => $id,
             'handle'    => WebAuthn::b64u($handle),
             'challenge' => WebAuthn::b64u($challenge = random_bytes(32)),
             'until'     => time() + self::SECONDS,
         ];
 
-        $stmt = Database::getInstance()->prepare('SELECT credential_id FROM user_passkeys WHERE user_id = :u ORDER BY id');
+        $stmt = Database::getInstance()->prepare("SELECT credential_id FROM {$table} WHERE {$account} = :u ORDER BY id");
         $stmt->execute([':u' => $id]);
 
         $name = (string) $user['username'];
@@ -104,9 +147,10 @@ final class Passkeys
      * @param array<string, mixed> $post the browser's answer: id, client_data, attestation
      * @return array{0: int|null, 1: string} the new passkey's id or null, and the log's detail
      */
-    public static function add(array $user, array $post, string $name): array
+    public static function add(array $user, array $post, string $name, string $whose = self::USERS): array
     {
-        $ceremony = self::spend('create');
+        [$table, $account] = self::KEPT[$whose];
+        $ceremony = self::spend('create', $whose);
         $name     = trim($name);
         if ($ceremony === null || (int) $ceremony['user'] !== (int) $user['id']) {
             return [null, 'old or wrong challenge'];
@@ -136,8 +180,8 @@ final class Passkeys
 
         try {
             Database::getInstance()->prepare(
-                'INSERT INTO user_passkeys (user_id, name, credential_hash, credential_id, user_handle, public_key, algorithm, sign_count, created_at)
-                 VALUES (:u, :name, :hash, :cred, :handle, :pem, :alg, :count, UTC_TIMESTAMP())'
+                "INSERT INTO {$table} ({$account}, name, credential_hash, credential_id, user_handle, public_key, algorithm, sign_count, created_at)
+                 VALUES (:u, :name, :hash, :cred, :handle, :pem, :alg, :count, UTC_TIMESTAMP())"
             )->execute([
                 ':u'      => (int) $user['id'],
                 ':name'   => $name,
@@ -165,11 +209,12 @@ final class Passkeys
      *
      * @return array<string, mixed>
      */
-    public static function requestOptions(): array
+    public static function requestOptions(string $whose = self::USERS): array
     {
         $challenge = random_bytes(32);
         $_SESSION[self::SESSION_KEY] = [
             'for'       => 'get',
+            'whose'     => $whose,
             'challenge' => WebAuthn::b64u($challenge),
             'until'     => time() + self::SECONDS,
         ];
@@ -192,11 +237,12 @@ final class Passkeys
      * @param array<string, mixed> $post id, client_data, authenticator_data, signature, user_handle
      * @return array{user: int|null, owner: int|null, detail: string}
      */
-    public static function signIn(array $post): array
+    public static function signIn(array $post, string $whose = self::USERS): array
     {
+        [$table, $account] = self::KEPT[$whose];
         $refused = static fn (string $why, ?int $owner = null): array => ['user' => null, 'owner' => $owner, 'detail' => $why];
 
-        $ceremony = self::spend('get');
+        $ceremony = self::spend('get', $whose);
         if ($ceremony === null) {
             return $refused('old or wrong challenge');
         }
@@ -211,14 +257,14 @@ final class Passkeys
         }
 
         $stmt = Database::getInstance()->prepare(
-            'SELECT id, user_id, name, user_handle, public_key, sign_count FROM user_passkeys WHERE credential_hash = :hash'
+            "SELECT id, {$account} AS account, name, user_handle, public_key, sign_count FROM {$table} WHERE credential_hash = :hash"
         );
         $stmt->execute([':hash' => hash('sha256', $rawId, true)]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($row === false) {
             return $refused('not a passkey of this site');
         }
-        $owner = (int) $row['user_id'];
+        $owner = (int) $row['account'];
         $named = ' (“' . $row['name'] . '”)';
         // The device names the account it made the passkey for; it must be
         // the account that keeps it.
@@ -237,8 +283,8 @@ final class Passkeys
         // Kept only if it still goes up from what was read: two sign-ins
         // racing with one counter cannot both pass.
         $update = Database::getInstance()->prepare(
-            'UPDATE user_passkeys SET sign_count = :count, last_used_at = UTC_TIMESTAMP()
-              WHERE id = :id AND (sign_count < :above OR :zero = 0)'
+            "UPDATE {$table} SET sign_count = :count, last_used_at = UTC_TIMESTAMP()
+              WHERE id = :id AND (sign_count < :above OR :zero = 0)"
         );
         $update->execute([':count' => $count, ':id' => (int) $row['id'], ':above' => $count, ':zero' => $count]);
         if ($count !== 0 && $update->rowCount() !== 1) {
@@ -252,16 +298,17 @@ final class Passkeys
      * Remove one of an account's passkeys. Its name, or null when the account
      * has no such passkey.
      */
-    public static function remove(int $userId, int $passkeyId): ?string
+    public static function remove(int $accountId, int $passkeyId, string $whose = self::USERS): ?string
     {
+        [$table, $account] = self::KEPT[$whose];
         $pdo  = Database::getInstance();
-        $stmt = $pdo->prepare('SELECT name FROM user_passkeys WHERE id = :id AND user_id = :u');
-        $stmt->execute([':id' => $passkeyId, ':u' => $userId]);
+        $stmt = $pdo->prepare("SELECT name FROM {$table} WHERE id = :id AND {$account} = :u");
+        $stmt->execute([':id' => $passkeyId, ':u' => $accountId]);
         $name = $stmt->fetchColumn();
         if ($name === false) {
             return null;
         }
-        $pdo->prepare('DELETE FROM user_passkeys WHERE id = :id AND user_id = :u')->execute([':id' => $passkeyId, ':u' => $userId]);
+        $pdo->prepare("DELETE FROM {$table} WHERE id = :id AND {$account} = :u")->execute([':id' => $passkeyId, ':u' => $accountId]);
 
         return (string) $name;
     }
@@ -273,26 +320,28 @@ final class Passkeys
     }
 
     /** The account's own user handle, from a passkey it has; null before its first. */
-    private static function handleOf(int $userId): ?string
+    private static function handleOf(int $accountId, string $whose): ?string
     {
-        $stmt = Database::getInstance()->prepare('SELECT user_handle FROM user_passkeys WHERE user_id = :u ORDER BY id LIMIT 1');
-        $stmt->execute([':u' => $userId]);
+        [$table, $account] = self::KEPT[$whose];
+        $stmt = Database::getInstance()->prepare("SELECT user_handle FROM {$table} WHERE {$account} = :u ORDER BY id LIMIT 1");
+        $stmt->execute([':u' => $accountId]);
         $handle = $stmt->fetchColumn();
 
         return $handle === false ? null : (string) $handle;
     }
 
     /**
-     * This session's ceremony of the kind asked, taken out of the session
-     * whatever happens next, so a challenge answers once.
+     * This session's ceremony of the kind asked, for whom it was asked, taken
+     * out of the session whatever happens next, so a challenge answers once.
      *
      * @return array<string, mixed>|null
      */
-    private static function spend(string $for): ?array
+    private static function spend(string $for, string $whose): ?array
     {
         $ceremony = $_SESSION[self::SESSION_KEY] ?? null;
         unset($_SESSION[self::SESSION_KEY]);
-        if (!is_array($ceremony) || ($ceremony['for'] ?? '') !== $for || (int) ($ceremony['until'] ?? 0) < time()) {
+        if (!is_array($ceremony) || ($ceremony['for'] ?? '') !== $for || ($ceremony['whose'] ?? '') !== $whose
+            || (int) ($ceremony['until'] ?? 0) < time()) {
             return null;
         }
 

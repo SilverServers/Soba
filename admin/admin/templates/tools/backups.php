@@ -170,6 +170,10 @@ ob_start();
                     <p class="form-help" data-backup-copies>
                         Kept only on this server: <?= h($copyProblem) ?>.
                     </p>
+                <?php elseif ($copyOthers !== ''): ?>
+                    <p class="form-help" data-backup-copies>
+                        Kept here, and in <?= h($copyOthers) ?>, as config.php's <code>backup_copied_by</code> says.
+                    </p>
                 <?php else: ?>
                     <p class="form-help" data-backup-copies>
                         Kept only on this server. config.php's <code>backup_copy</code> sends a copy of each to S3-compatible storage,

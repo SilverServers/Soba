@@ -47,6 +47,15 @@ final class Sent
         }
     }
 
+    /** How many messages with this subject went to this one address in the last hours. */
+    public static function countTo(string $to, string $subject, int $hours): int
+    {
+        $q = Database::getInstance()->prepare('SELECT COUNT(*) FROM mail_log WHERE recipients = ? AND subject = ? AND sent_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL ' . max(1, $hours) . ' HOUR)');
+        $q->execute([$to, mb_substr(trim((string) preg_replace('/\s+/', ' ', $subject)), 0, 255)]);
+
+        return (int) $q->fetchColumn();
+    }
+
     /**
      * A page of the log, newest first, by what came of each and by words in
      * its recipients or its subject.

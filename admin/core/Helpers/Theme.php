@@ -19,9 +19,11 @@ use Cms\Update\Release;
  * ── WHAT A THEME IS ─────────────────────────────────────────────────────────
  * A directory holding `theme.json` — `name` (required), `description`,
  * `version`, `author`, `mode`, `page_lists`, what its pages list
- * (`Site\PageLists`), and `content_classes`, the classes its stylesheet gives
- * content (`contentClasses()`) — its templates, and an `assets/` directory for
- * what a browser fetches (`theme.css` there is loaded on every framed page).
+ * (`Site\PageLists`), `content_classes`, the classes its stylesheet gives
+ * content (`contentClasses()`), and `announcements`, which of them a page
+ * takes (`Site\Announcements::waysOn()`) — its templates, and an `assets/`
+ * directory for what a browser fetches (`theme.css` there is loaded on every
+ * framed page).
  * Where they are found:
  *
  *   built in            "Default": `admin/templates/`, what the CMS ships
@@ -143,6 +145,7 @@ final class Theme
             'problem'     => null,
             'page_lists'  => [],
             'content_classes' => [],
+            'announcements'   => [],
         ]];
 
         $configured = self::configuredPath();
@@ -466,6 +469,8 @@ final class Theme
             'page_lists'  => is_array($data['page_lists'] ?? null) ? $data['page_lists'] : [],
             // The classes its content may keep, as written: `contentClasses()` checks each.
             'content_classes' => is_array($data['content_classes'] ?? null) ? $data['content_classes'] : [],
+            // The announcements each page takes, as written: `Site\Announcements` checks each.
+            'announcements'   => is_array($data['announcements'] ?? null) ? $data['announcements'] : [],
         ];
     }
 

@@ -53,6 +53,11 @@
                 wrap.hidden = !on;
                 if (control) { control.disabled = !on; }
             }
+            // AND THE ONE SENTENCE THAT SAYS WHAT THE CHOSEN STATUS DOES.
+            var helps = doc.querySelectorAll('[data-status-help]');
+            for (var j = 0; j < helps.length; j++) {
+                helps[j].hidden = helps[j].getAttribute('data-status-help') !== select.value;
+            }
         }
 
         select.addEventListener('change', sync);
@@ -480,9 +485,16 @@
 
             if (item.is_image) {
                 var img = doc.createElement('img');
-                img.src = item.url;
                 img.alt = item.alt_text || '';
+                // BEFORE ITS ADDRESS: one set later fetches the whole picture as well.
                 img.loading = 'lazy';
+                // The smaller copies it is kept at, to fill a 120px square from
+                // (`.media-grid`): a wide picture is drawn wider than its tile.
+                if (item.srcset) {
+                    img.sizes  = Math.ceil(120 * Math.max(1, item.height > 0 ? item.width / item.height : 1)) + 'px';
+                    img.srcset = item.srcset;
+                }
+                img.src = item.url;
                 // A SQUARE FRAME, cut about the picture's focal point when it
                 // has one (the media API's `focus` and `position`), as the
                 // library's own tiles are.
@@ -687,15 +699,33 @@
         return out;
     }
 
+    /** The signs a price is written with: $, £, ¤, ¥, the currency block (€ among them), and their full-width forms. */
+    var CURRENCY = /[$\u00a3-\u00a5\u20a0-\u20cf\ufe69\uff04\uffe1\uffe5\uffe6]/;
+
+    /**
+     * A figure without its currency sign, before it, after its minus or behind
+     * it: $612.50, -$5, 612.50 $. As it came where the sign stands anywhere
+     * else, where nothing is left, or where the box's own words name another
+     * currency.
+     */
+    function withoutSign(n, own) {
+        var at = n.search(CURRENCY);
+        if (at === -1 || (own && own[0] !== n.charAt(at))) { return n; }
+        var before = n.slice(0, at).trim();
+        var after  = n.slice(at + 1).trim();
+        return before + after !== '' && (before === '' || before === '-' || after === '') ? before + after : n;
+    }
+
     /** Put one pasted value in a cell, as if typed; '' when it fits, else why not. */
     function tablePut(el, raw) {
         var v   = String(raw).trim();
         var why = '';
         if (el.type === 'number') {
             // A spreadsheet's figure is the same number typed: the column's own
-            // prefix and suffix and thousands in threes come off ($1,250.00 is
-            // 1250.00, 12 kg is 12); anything else that is not a number is
-            // refused, never guessed at.
+            // prefix and suffix, a currency's sign whatever the column shows,
+            // and thousands in threes come off ($1,250.00 is 1250.00, 12 kg is
+            // 12); anything else that is not a number is refused, never
+            // guessed at.
             var box    = closest(el, '.prefixed');
             var pre    = box ? box.querySelector('.prefixed__prefix') : null;
             var post   = box ? box.querySelector('.prefixed__suffix') : null;
@@ -704,6 +734,7 @@
             var n      = v.replace(/\u00a0/g, ' ');
             if (prefix && n.indexOf(prefix) === 0) { n = n.slice(prefix.length).trim(); }
             if (suffix && n.length > suffix.length && n.slice(-suffix.length) === suffix) { n = n.slice(0, -suffix.length).trim(); }
+            n = withoutSign(n, CURRENCY.exec(prefix + suffix));
             if (/^-?\d{1,3}([, ]\d{3})+(\.\d+)?$/.test(n)) { n = n.replace(/[, ]/g, ''); }
             if (n !== '' && !/^-?(\d+(\.\d*)?|\.\d+)$/.test(n)) {
                 why = '"' + v + '" is not a number.';

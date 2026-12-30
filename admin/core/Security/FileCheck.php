@@ -24,7 +24,7 @@ use Cms\Update\Ownership;
  * every screen says so rather than calling the files fine.
  *
  * ── LIVE ON THE SCREEN; ONCE A DAY BY ITSELF ────────────────────────────────
- * 820 files compare in about 60 ms, so Security → Files compares every time it
+ * 820 files compare in about 60 ms, so Security → Protection compares every time it
  * is opened: it shows what is true now, not what was true at the last check.
  * Once a day the site checks by itself, after a page has gone (`poke()`), with
  * no cron. Whichever check first sees a change the last check did not — a file

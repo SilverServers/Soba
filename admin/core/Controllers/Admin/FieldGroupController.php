@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Controllers\Admin;
 
 use Cms\Auth\Auth;
+use Cms\ContentType\FieldRenderer;
 use Cms\ContentType\Registry;
 use Cms\Forms\Logic;
 use Cms\Models\FieldGroup;
@@ -408,6 +409,25 @@ class FieldGroupController
                     }
                     $field['sub_fields'] = $subFields;
                     break;
+            }
+
+            // ── WHAT A NEW ENTRY STARTS WITH (`FieldRenderer::starting()`) ────
+            // Each type's box posts under a name of its own, since a panel the
+            // script has not hidden still posts. A choice is named as it is
+            // kept or as it is shown.
+            $starts = trim((string) ($settings['starts_' . $type] ?? ''));
+            if ($starts !== '' && in_array($type, ['text', 'number', 'date', 'select'], true)) {
+                if ($type === 'select' && !isset($field['options'][$starts])) {
+                    $shown  = array_search(mb_strtolower($starts), array_map(static fn (mixed $l): string => mb_strtolower((string) $l), $field['options']), true);
+                    $starts = $shown !== false ? (string) $shown : $starts;
+                }
+                $field['default'] = $starts;
+                $why = FieldRenderer::starting($field) === null
+                    ? '"' . $label . '": the starting value "' . $starts . '" is not ' . ['number' => 'a number', 'date' => 'a date', 'select' => 'one of its choices'][$type] . '.'
+                    : FieldRenderer::validateField($field, $starts);
+                if ($why !== null) {
+                    $errors['field_' . $i] = $why;
+                }
             }
 
             // ── SETTINGS EVERY TYPE HAS ─────────────────────────────────────

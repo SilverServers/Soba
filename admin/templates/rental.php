@@ -3,14 +3,16 @@
 declare(strict_types=1);
 
 use Cms\Commerce\Money;
-use Cms\Rentals\Basket;
 use Cms\Rentals\Deposit;
 use Cms\Rentals\Rental;
 use Cms\Rentals\RentalMail;
+use Cms\Rentals\Times;
+use Cms\Site\Words;
 
 /**
  * A RENTAL'S OWN PAGE, for its renter (`Controllers\Public\RentalController`):
- * where it stands, in words; what happens next with its dates (the
+ * where it stands, in words; what is to be signed again once it is moved to
+ * other days; what happens next with its dates (the
  * confirmation, the pickup or delivery, the deposit, the return); the deposit's
  * approval while it is due, which is where the code at the counter leads; each
  * line with its days; and the signed copies and the rental agreement, as
@@ -21,37 +23,34 @@ use Cms\Rentals\RentalMail;
  * @var list<array<string, mixed>> $signed     `Documents\Signing::forRental()`
  * @var list<array<string, mixed>> $agreements `Rentals\Agreement::forRental()`, the renter's copies
  * @var string                     $depositUrl `Deposit::approvalUrl()`
+ * @var string                     $signUrl    where its documents are signed again, or '' with nothing to sign
  */
 
 $e      = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES);
 $status = (string) $rental['status'];
 $id     = (int) $rental['id'];
 // THE SYSTEM DESCRIBING THE RENTAL'S OWN STATE, as an order's page does its own.
-$said = [
-    'pending'   => 'Your rental is held while you pay.', // audit-ok: the rental's own state
-    'requested' => 'We have your reservation request and will confirm it, or say why we cannot.', // audit-ok: the rental's own state
-    'confirmed' => 'Your rental is confirmed.', // audit-ok: the rental's own state
-    'out'       => 'Your rental is out with you.', // audit-ok: the rental's own state
-    'returned'  => 'Everything is back. Thank you.', // audit-ok: the rental's own state
-    'declined'  => 'We could not take this reservation.', // audit-ok: the rental's own state
-    'cancelled' => 'This rental was cancelled.', // audit-ok: the rental's own state
-][$status] ?? '';
+$said = isset(Rental::STATUSES[$status]) ? Words::of('rental_said_' . $status) : '';
 $approve = (int) $rental['deposit_total'] > 0 && in_array((string) $rental['deposit_how'], ['hold', 'charge'], true)
     && in_array((string) $rental['deposit_status'], ['due', 'asked'], true) && in_array($status, ['confirmed', 'out'], true);
 ?>
 <article class="post rental" data-rental="<?= $e($status) ?>">
-    <h1 class="post-title">Rental #<?= $id ?></h1><?php /* audit-ok: the rental's own number */ ?>
+    <h1 class="post-title"><?= Words::say('rental_title', ['n' => $id]) ?></h1>
 
     <section class="shop-panel shop-panel--instructions" data-rental-state="<?= $e($status) ?>">
-        <h2 class="shop-panel__title"><?= $e(Rental::STATUSES[$status] ?? $status) ?></h2>
-        <p class="shop-instructions"><?= $e($said) ?></p><?php /* audit-ok: the system describing the rental's own state */ ?>
+        <h2 class="shop-panel__title"><?= $e(Rental::statusLabel($status)) ?></h2>
+        <p class="shop-instructions"><?= $e($said) ?></p>
         <?php if (in_array($status, ['confirmed', 'requested', 'pending'], true)): ?>
-            <p class="shop-instructions rental__next" data-rental-next><?= nl2br($e(RentalMail::nextSteps($rental))) ?></p><?php /* audit-ok: what happens next, from the rental's own dates and deposit */ ?>
+            <p class="shop-instructions rental__next" data-rental-next><?= nl2br($e(RentalMail::nextSteps($rental))) ?></p>
+        <?php endif; ?>
+        <?php if (($signUrl ?? '') !== ''): ?>
+            <p class="shop-instructions" data-rental-sign-again><?= Words::say('rental_sign_again' . (!empty($rental['delivery']) ? '_delivery' : '')) ?></p>
+            <p><a class="shop-btn" href="<?= $e($signUrl) ?>" data-rental-sign-link><?= Words::say('rental_sign') ?></a></p>
         <?php endif; ?>
         <?php if ($approve): ?>
-            <p><a class="shop-btn" href="<?= $e($depositUrl) ?>" data-rental-deposit-approve>Approve the deposit of <?= $e(Money::format((int) $rental['deposit_total'])) ?></a></p><?php /* audit-ok: the action the counter's code leads to */ ?>
+            <p><a class="shop-btn" href="<?= $e($depositUrl) ?>" data-rental-deposit-approve><?= Words::say('rental_approve', ['amount' => Money::format((int) $rental['deposit_total'])]) ?></a></p>
         <?php elseif ((int) $rental['deposit_total'] > 0): ?>
-            <p class="u-text-muted" data-rental-deposit="<?= $e((string) $rental['deposit_status']) ?>">Deposit: <?= $e(Deposit::STATUSES[(string) $rental['deposit_status']] ?? '') ?>, <?= $e(Money::format((int) $rental['deposit_total'])) ?>.</p><?php /* audit-ok: the deposit's own state */ ?>
+            <p class="u-text-muted" data-rental-deposit="<?= $e((string) $rental['deposit_status']) ?>"><?= Words::say('rental_deposit_line', ['status' => Deposit::statusLabel((string) $rental['deposit_status']), 'amount' => Money::format((int) $rental['deposit_total'])]) ?></p>
         <?php endif; ?>
     </section>
 
@@ -59,10 +58,10 @@ $approve = (int) $rental['deposit_total'] > 0 && in_array((string) $rental['depo
         <dl class="booking__facts">
             <?php foreach ($lines as $line): ?>
                 <dt><?= $e((string) $line['title']) ?><?= (int) $line['quantity'] > 1 ? ' × ' . (int) $line['quantity'] : '' ?></dt>
-                <dd><?= $e(Basket::spanWords((string) $line['pickup_on'], (string) $line['return_on'])) ?></dd>
+                <dd data-rental-line-span><?= $e(Times::ofRental($rental, $line)['words']) ?></dd>
             <?php endforeach; ?>
             <?php if (!empty($rental['delivery'])): ?>
-                <dt>Delivery to</dt><?php /* audit-ok: a label over the rental's own value */ ?>
+                <dt><?= Words::say('rental_delivery_to') ?></dt>
                 <dd><?= nl2br($e((string) $rental['delivery_address'])) ?><?= $rental['delivery_fee'] !== null ? ', ' . $e(Money::format((int) $rental['delivery_fee'])) : '' ?></dd>
             <?php endif; ?>
             <?php // WHAT THE RENTER TOLD US (`Rentals\Questions::details()`). ?>
@@ -75,13 +74,13 @@ $approve = (int) $rental['deposit_total'] > 0 && in_array((string) $rental['depo
 
     <?php if ($signed !== [] || ($agreements ?? []) !== []): ?>
         <section class="shop-panel" data-rental-documents>
-            <h2 class="shop-panel__title">Signed documents</h2><?php /* audit-ok: the heading over the rental's own signed copies */ ?>
+            <h2 class="shop-panel__title"><?= Words::say('rental_documents') ?></h2>
             <ul>
                 <?php foreach ($signed as $s): ?>
-                    <li><a class="shop__link" href="<?= $e(\Cms\Helpers\Url::page('rental/' . $rental['token'] . '/documents/' . (int) $s['id'])) ?>" data-rental-document="<?= (int) $s['id'] ?>"><?= $e((string) $s['title']) ?></a> (PDF)</li><?php /* audit-ok: a link naming the file it opens */ ?>
+                    <li><a class="shop__link" href="<?= $e(\Cms\Helpers\Url::page('rental/' . $rental['token'] . '/documents/' . (int) $s['id'])) ?>" data-rental-document="<?= (int) $s['id'] ?>"><?= $s['superseded_at'] === null ? $e((string) $s['title']) : Words::say('rental_signed_before', ['title' => (string) $s['title']]) ?></a> (PDF)</li>
                 <?php endforeach; ?>
                 <?php foreach ($agreements ?? [] as $a): ?>
-                    <li><a class="shop__link" href="<?= $e(\Cms\Helpers\Url::page('rental/' . $rental['token'] . '/agreements/' . (int) $a['id'])) ?>" data-rental-agreement="<?= (int) $a['id'] ?>"><?= $e(\Cms\Rentals\Agreement::title($a)) ?></a> (PDF)</li><?php /* audit-ok: a link naming the file it opens */ ?>
+                    <li><a class="shop__link" href="<?= $e(\Cms\Helpers\Url::page('rental/' . $rental['token'] . '/agreements/' . (int) $a['id'])) ?>" data-rental-agreement="<?= (int) $a['id'] ?>"><?= Words::say((string) $a['stage'] === 'back' ? 'rental_agreement_back' : 'rental_agreement_out') ?></a> (PDF)</li>
                 <?php endforeach; ?>
             </ul>
         </section>

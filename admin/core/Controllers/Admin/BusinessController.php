@@ -60,7 +60,7 @@ final class BusinessController
         $pages   = [];
         if (\Cms\Helpers\Modules::enabled('pages')) {
             $pages = Database::getInstance()
-                ->query("SELECT id, title FROM pages WHERE status = 'published' ORDER BY title")
+                ->query("SELECT id, title FROM pages WHERE status IN ('published', 'unlisted') ORDER BY title")
                 ->fetchAll(\PDO::FETCH_KEY_PAIR);
         }
 

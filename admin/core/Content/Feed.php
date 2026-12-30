@@ -90,7 +90,7 @@ final class Feed
         $label  = (string) ($type['label'] ?? $typeKey);
 
         $stmt = Database::getInstance()->prepare(
-            'SELECT p.title, p.slug, p.lang, p.content, p.excerpt, p.published_at FROM posts p
+            'SELECT p.id, p.title, p.slug, p.lang, p.content, p.excerpt, p.published_at FROM posts p
              WHERE p.post_type = :pt AND ' . Post::live('p') . '
              ORDER BY p.published_at DESC, p.id DESC LIMIT ' . self::ITEMS
         );
@@ -99,7 +99,7 @@ final class Feed
 
         $items = '';
         foreach ($rows as $row) {
-            $link    = Url::entry($row, $public);
+            $link    = Url::entryLink($row, $public);   // the original, for one published elsewhere
             $summary = Post::summary($row);
             $items  .= "    <item>\n"
                 . '      <title>' . $x((string) $row['title']) . "</title>\n"

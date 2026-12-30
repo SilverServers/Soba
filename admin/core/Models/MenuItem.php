@@ -125,7 +125,7 @@ class MenuItem
                         // a type gets no public routes at all in `www/index.php`,
                         // so an address built here would 404.
                         if ($tp !== '') {
-                            return \Cms\Helpers\Url::entry($post, $tp);
+                            return \Cms\Helpers\Url::entryLink($post, $tp);   // the original, for one published elsewhere
                         }
                     }
                 }

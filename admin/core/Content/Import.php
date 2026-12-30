@@ -46,6 +46,13 @@ final class Import
     public const KINDS = ['pages', 'content_types', 'settings'];
 
     /**
+     * SETTINGS THAT STAY WHERE THEY ARE: passwords kept encrypted with a site's
+     * own app_secret, which open nowhere else. An export leaves them out, and
+     * one a file from an earlier release carries is neither shown nor written.
+     */
+    public const KEPT_HERE = ['smtp_password', 'tickets_mailbox_password'];
+
+    /**
      * Read an export file and say what importing it would do. Writes nothing.
      *
      * @param  string $json the uploaded file's contents
@@ -225,7 +232,7 @@ final class Import
         $settings = $data['settings'] ?? [];
         if (is_array($settings)) {
             foreach ($settings as $key => $value) {
-                if (!is_string($key) || is_array($value)) {
+                if (!is_string($key) || is_array($value) || in_array($key, self::KEPT_HERE, true)) {
                     continue;
                 }
                 $current = Option::get($key);
@@ -371,7 +378,7 @@ final class Import
             // KEPT AS IT WAS THERE, when the person asked: published, or behind
             // its password, which comes as its hash (`statusOf()`).
             if ($keepStatus) {
-                [$fields['status'], $hash] = self::statusOf($row, true);
+                [$fields['status'], $hash] = self::statusOf($row);
                 if ($hash !== null) {
                     $fields['password_hash'] = $hash;
                 }
@@ -566,7 +573,7 @@ final class Import
         if ($withSettings) {
             $settings = $data['settings'] ?? [];
             foreach (is_array($settings) ? $settings : [] as $k => $v) {
-                if (is_string($k) && !is_array($v)) {
+                if (is_string($k) && !is_array($v) && !in_array($k, self::KEPT_HERE, true)) {
                     Option::set($k, (string) $v);
                     $out['settings']++;
                 }
@@ -578,24 +585,23 @@ final class Import
     }
 
     /**
-     * HOW A ROW WAS THERE, AS IT CAN BE HERE: published, an entry's Unlisted
-     * (`Post::UNLISTED`; a page has none, so a page's is Private), behind a
-     * password with the password's hash the file carries, a sample
-     * (`Post::SAMPLE`), or Private. A row behind a password whose file carries
+     * HOW A ROW WAS THERE, AS IT CAN BE HERE: published, Unlisted
+     * (`Post::UNLISTED`), behind a password with the password's hash the file
+     * carries, a sample (`Post::SAMPLE`), or Private. A row behind a password whose file carries
      * no usable hash (a file made before exports carried one) is Private: kept
      * behind a password nobody knows, it could never be opened.
      *
      * @param  array<string, mixed> $row
      * @return array{0: string, 1: ?string} the status, and the hash for 'password'
      */
-    private static function statusOf(array $row, bool $page = false): array
+    private static function statusOf(array $row): array
     {
         $hash = is_string($row['password_hash'] ?? null) && \Cms\Auth\Password::isHash($row['password_hash'])
             ? $row['password_hash'] : null;
 
         return match ((string) ($row['status'] ?? '')) {
             'published' => ['published', null],
-            'unlisted'  => $page ? ['private', null] : ['unlisted', null],
+            'unlisted'  => ['unlisted', null],
             'password'  => $hash !== null ? ['password', $hash] : ['private', null],
             'sample'    => ['sample', null],
             default     => ['private', null],

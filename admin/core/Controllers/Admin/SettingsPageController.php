@@ -16,7 +16,7 @@ use Cms\Site\SettingsPages;
  * edits that language's values (`Site\Settings`), every field's but a tick
  * box's, which is the same in both. A refusal writes nothing
  * and draws the page again as posted; each save is one line in Security →
- * Activity log → Changes, as every admin save is (`Security\Audit`).
+ * Activity and alerts → Changes, as every admin save is (`Security\Audit`).
  */
 final class SettingsPageController
 {

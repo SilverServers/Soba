@@ -10,13 +10,11 @@ use Cms\Security\Csrf;
  *
  * A FRAGMENT — the controller owns `ob_start()` and `layout.php`.
  *
- * ── WHAT ACTUALLY READS THESE, CHECKED ──────────────────────────────────────
- * One consumer: `Controllers\Public\FormController`, when a form submission is
- * emailed to its recipients. It reads host, username, password, port and
- * encryption, and it does so INSIDE `if ($smtpHost !== '')` — so a blank host is
- * not a broken configuration, it is the switch that leaves PHPMailer on PHP's
- * own `mail()`. The hints below say exactly that and nothing more; there is no
- * other mail in this system to describe.
+ * ── WHAT ACTUALLY READS THESE ───────────────────────────────────────────────
+ * One reader, `Mail\Mailer`, for every message the site sends: host, port,
+ * encryption, username and password (`Mail\Smtp`). A blank host is not a
+ * broken configuration, it is the switch that leaves PHPMailer on PHP's own
+ * `mail()`, and the hint below says so.
  *
  * ── THE PASSWORD FIELD IS BLANK ON PURPOSE, AND SAYS SO ─────────────────────
  * `handleEmail()` only writes `smtp_password` when the posted value is
@@ -24,12 +22,21 @@ use Cms\Security\Csrf;
  * into a `value=""` would put a live credential in the page source of every
  * settings visit — and this file is served over the dev gate to anyone with the
  * preview login. Blank, with the behaviour stated, is the only safe pairing:
- * without the sentence, a blank box looks like the password was lost.
+ * without the sentence, a blank box looks like the password was lost. It is
+ * kept encrypted; one that no longer opens is asked for again at the top.
  *
  * ── UNLESS config.php SENDS MAIL THROUGH BREVO ──────────────────────────────
  * Then every message goes through Brevo's API (`Mail\Brevo`), the sending
  * server's fields do not apply and are not drawn, and the screen says so. The
  * key is config.php's alone: nothing here shows or takes it.
+ *
+ * ── OR THROUGH MICROSOFT 365 ────────────────────────────────────────────────
+ * The same: the screen names the mailbox it is sent from, or what config.php
+ * leaves out (`Mail\Microsoft`), and never the app's secret.
+ *
+ * ── OR NAMES THE SMTP SERVER ITSELF ─────────────────────────────────────────
+ * config.php's `smtp`: the screen names the server and who it signs in as, and
+ * draws no boxes for either. The password is in that file alone.
  *
  * ── OR KEEPS IT IN THE MAIL LOG ─────────────────────────────────────────────
  * `'mail_transport' => 'log'`: nothing is sent, every message is written to
@@ -52,9 +59,10 @@ use Cms\Security\Csrf;
 $opt = static fn (string $k, string $fallback = ''): string
     => (string) ($options[$k] ?? $fallback);
 
-$hasPassword = $opt('smtp_password') !== '';
+$hasPassword = $opt(\Cms\Mail\Smtp::PASSWORD_KEY) !== '';
 $encryption  = $opt('smtp_encryption', 'tls');
 $transport   = \Cms\Mail\Mailer::transport();
+$smtp        = $transport === 'smtp' ? \Cms\Mail\Mailer::smtp() : null;
 $tested      = $tested ?? null;
 ?>
 <div class="page">
@@ -86,10 +94,11 @@ $tested      = $tested ?? null;
             <div class="flash flash--success" data-email-test="sent">
                 The test email to <?= h((string) $tested['to']) ?> went to <?= h((string) $tested['how']) ?>.
                 <?= h(match (\Cms\Mail\Mailer::transport()) {
-                    'log'   => 'Nothing left the server: config.php keeps mail in that file instead of sending it.',
-                    'brevo' => 'If it does not arrive within a few minutes, the site did its part: look in Brevo\'s log of sent email.',
-                    'smtp'  => 'If it does not arrive within a few minutes, the site did its part: look in the mail provider\'s log.',
-                    default => 'If it does not arrive within a few minutes, the site did its part: ask the host why the server\'s mail did not deliver it.',
+                    'log'       => 'Nothing left the server: config.php keeps mail in that file instead of sending it.',
+                    'brevo'     => 'If it does not arrive within a few minutes, the site did its part: look in Brevo\'s log of sent email.',
+                    'microsoft' => 'If it does not arrive within a few minutes, the site did its part: look in the mailbox\'s Sent Items.',
+                    'smtp'      => 'If it does not arrive within a few minutes, the site did its part: look in the mail provider\'s log.',
+                    default     => 'If it does not arrive within a few minutes, the site did its part: ask the host why the server\'s mail did not deliver it.',
                 }) ?>
             </div>
         </div>
@@ -115,6 +124,16 @@ $tested      = $tested ?? null;
                         <li><?= h($error) ?></li>
                     <?php endforeach; ?>
                 </ul>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($smtp !== null && $smtp->passwordLost()): ?>
+        <div class="alert alert--danger" data-smtp-lost>
+            <?= icon('triangle-exclamation', 'alert__icon icon', '', 18) ?>
+            <div class="alert__body">
+                <p class="alert__title">Type the SMTP password again</p>
+                <p class="alert__text">The saved one was encrypted with another <code>app_secret</code> than config.php has now, so it no longer opens and no email is being sent.</p>
             </div>
         </div>
     <?php endif; ?>
@@ -152,7 +171,7 @@ $tested      = $tested ?? null;
                         <p class="form-help">
                             Who form notifications appear to come from.
                             <?php if ($defaultFrom !== ''): ?>
-                                Left blank, mail comes from <code><?= h($defaultFrom) ?></code>, at the site's own domain.
+                                Left blank, mail comes from <code><?= h($defaultFrom) ?></code>, <?= $transport === 'microsoft' ? 'the Microsoft 365 mailbox' : "at the site's own domain" ?>.
                             <?php else: ?>
                                 Left blank, mail goes out with no sender address, which many mail servers refuse.
                             <?php endif; ?>
@@ -187,6 +206,35 @@ $tested      = $tested ?? null;
                         </p>
                     <?php endif; ?>
                 </div>
+                <?php elseif ($transport === 'microsoft'): ?>
+                <?php $microsoft = \Cms\Mail\Mailer::microsoft(); ?>
+                <div class="form-card__section" data-mail-transport="microsoft">
+                    <?= panel_title('Sending server', 'sending-server') ?>
+                    <?php if ($microsoft->problem() !== ''): ?>
+                        <p class="form-help"><?= h($microsoft->problem()) ?>.</p>
+                    <?php else: ?>
+                        <p class="form-help">
+                            Mail goes through Microsoft 365, set in config.php: every message this site sends, from the
+                            mailbox <?= h($microsoft->mailbox()) ?>, which keeps each in its Sent Items. For a From address
+                            above that is not that mailbox's own, Exchange has to let it send as that address.
+                        </p>
+                    <?php endif; ?>
+                </div>
+                <?php elseif (!\Cms\Mail\Mailer::serverIsTyped()): ?>
+                <div class="form-card__section" data-mail-transport="smtp">
+                    <?= panel_title('Sending server', 'sending-server') ?>
+                    <?php if ((string) $smtp?->problem() !== ''): ?>
+                        <p class="form-help">
+                            config.php's <code>smtp</code> names no host, so no mail can be sent until it does.
+                        </p>
+                    <?php else: ?>
+                        <p class="form-help">
+                            Mail goes through <?= h($smtp->host) ?><?= $smtp->username !== '' ? ', signed in as ' . h($smtp->username) : '' ?>:
+                            every message this site sends, from the From address above. The server and its password are
+                            set in config.php, and neither is kept in the database or its backups.
+                        </p>
+                    <?php endif; ?>
+                </div>
                 <?php else: ?>
                 <div class="form-card__section">
                     <?= panel_title('Sending server', 'sending-server') ?>
@@ -197,9 +245,8 @@ $tested      = $tested ?? null;
                                value="<?= h($opt('smtp_host')) ?>" spellcheck="false"
                                autocomplete="off">
                         <?php // THE SWITCH, STATED AS ONE. This is the field that
-                              // decides whether SMTP is used at all — FormController
-                              // wraps the whole SMTP block in `if ($smtpHost !== '')`
-                              // — and nothing about an empty text box says so. ?>
+                              // decides whether SMTP is used at all (`Mail\Smtp`),
+                              // and nothing about an empty text box says so. ?>
                         <p class="form-help">
                             Leave blank to send through the server's own mail
                             program. Fill it in to send through a mail provider
@@ -240,13 +287,16 @@ $tested      = $tested ?? null;
                         <input class="input" type="password" id="f-smtp-password"
                                name="smtp_password" value="" autocomplete="new-password">
                         <p class="form-help">
-                            <?php // THE TWO STATES ARE DIFFERENT FACTS. "Leave blank
+                            <?php // THE THREE STATES ARE DIFFERENT FACTS. "Leave blank
                                   // to keep it" is meaningless when there is nothing
-                                  // to keep, and an empty box with no explanation
-                                  // reads as a lost password when there is. ?>
-                            <?php if ($hasPassword): ?>
-                                A password is saved. Leave this blank to keep it, or
-                                type a new one to replace it.
+                                  // to keep, or when what is kept no longer opens,
+                                  // and an empty box with no explanation reads as a
+                                  // lost password when there is one. ?>
+                            <?php if ($smtp?->passwordLost()): ?>
+                                The saved one no longer opens, so type it again.
+                            <?php elseif ($hasPassword): ?>
+                                A password is saved<?= \Cms\Security\Sealed::isSealed($opt(\Cms\Mail\Smtp::PASSWORD_KEY)) ? ', encrypted' : '' ?>.
+                                Leave this blank to keep it, or type a new one to replace it.
                             <?php else: ?>
                                 No password is saved yet.
                             <?php endif; ?>

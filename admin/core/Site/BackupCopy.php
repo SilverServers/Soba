@@ -74,6 +74,20 @@ final class BackupCopy
         return null;
     }
 
+    /**
+     * WHO ELSE TAKES THEM OFF THE SERVER, in config.php's own words
+     * (`'backup_copied_by' => "the server's nightly backup"`), or ''. A host
+     * that copies the whole server every night takes these with it, and
+     * nothing here can see that, so the site says it. It starts no copy.
+     */
+    public static function byOthers(): string
+    {
+        $config = defined('ROOT_PATH') ? ConfigFile::read(ROOT_PATH . '/config/config.php') : null;
+        $who    = is_array($config) ? ($config['backup_copied_by'] ?? null) : null;
+
+        return is_string($who) ? mb_substr(rtrim(trim((string) preg_replace('/\s+/u', ' ', $who)), '.'), 0, 120) : '';
+    }
+
     /** Whether a copy of each backup goes off the server. */
     public static function ready(): bool
     {

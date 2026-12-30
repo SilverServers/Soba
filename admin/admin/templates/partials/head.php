@@ -148,6 +148,13 @@ $fontUrl = static fn (string $file): string => Url::admin('assets/fonts/' . $fil
       // touches it.
 if (($_themeCss = Theme::stylesheet($theme)) !== null): ?>
     <link rel="stylesheet" href="<?= h($_themeCss) ?>">
+<?php // A button is the CMS's solid green in its green themes and the site's
+      // accent wherever its theme has one of its own (`Theme::ownAccent()`).
+    if (($_ownAccent = Theme::ownAccent($theme)) !== ''): ?>
+    <style>
+<?= $_ownAccent ?>
+    </style>
+<?php endif; ?>
 <?php endif; ?>
 
     <?php // admin.js in <head>: page templates emit their own <script> tags

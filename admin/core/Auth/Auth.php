@@ -229,7 +229,8 @@ class Auth
     /**
      * Destroy the session and send the browser to the sign-in page — wherever
      * it lives now (`LoginUrl`), not where it used to — or to `$to`, an
-     * address on this site a login redirection rule chose.
+     * address on this site a login redirection rule chose. Only for somebody
+     * signed in: this answer names the sign-in page, which may be hidden.
      */
     public static function logout(?string $to = null): void
     {
@@ -564,9 +565,10 @@ class Auth
     public const GRANTABLE = [
         'admin_menu' => 'Appearance → Admin menu',
         'business'   => 'Settings → Business details',
+        'galleries'  => 'Files and media → Galleries',
         'menus'      => 'Appearance → Menus',
         'redirects'  => 'Tools → Redirects',
-        'words'      => 'Settings → Words',
+        'words'      => 'Settings → Site text',
     ];
 
     /** @var array<string, list<string>>|null each role's granted screens, read once a request */

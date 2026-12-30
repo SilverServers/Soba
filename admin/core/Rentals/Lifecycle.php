@@ -30,9 +30,6 @@ final class Lifecycle
     private const SWEPT_KEY = 'rental_swept_at';
     private const EVERY     = 300;
 
-    /** A hold the renter approved lasts this long on their card. */
-    public const HOLD_LASTS_DAYS = 7;
-
     /** On every visit: one read, and the work after the page when it is due. */
     public static function onVisit(): void
     {
@@ -69,10 +66,11 @@ final class Lifecycle
      * that was let go for it (`Rental::lapsed()`), is confirmed when its units
      * are still free; otherwise the order and its history say what to do. A
      * reservation request's order marked paid is only noted: staff confirm
-     * it.
+     * it. Whether the renter was emailed that theirs is confirmed.
      */
-    public static function paid(int $orderId, string $by = ''): void
+    public static function paid(int $orderId, string $by = ''): bool
     {
+        $told = false;
         foreach (Rental::forOrder($orderId) as $rental) {
             $id = (int) $rental['id'];
             if ((string) $rental['status'] === 'requested') {
@@ -90,15 +88,17 @@ final class Lifecycle
                 continue;
             }
             if (Rental::move($id, ['pending', 'cancelled'], 'confirmed', $late ? 'Paid after its hold ran out, its units still free: confirmed.' : 'Paid on Stripe\'s page: confirmed.')) {
-                RentalMail::confirmed(Rental::find($id) ?? $rental);
+                $told = RentalMail::confirmed(Rental::find($id) ?? $rental) || $told;
             }
         }
+
+        return $told;
     }
 
     /**
      * THE ORDER IS CANCELLED, or refunded in full: its rentals not yet out
-     * are cancelled with it, their units free again. One that is out stays
-     * out, its history saying so, to be checked in.
+     * are cancelled with it, their units free again and their deposits let
+     * go. One that is out stays out, its history saying so, to be checked in.
      */
     public static function cancelled(int $orderId, string $by = '', string $how = 'cancelled'): void
     {
@@ -108,7 +108,10 @@ final class Lifecycle
                 Rental::log($id, 'Its order was ' . $how . ' while it is out: check it in when it comes back.');
                 continue;
             }
-            Rental::move($id, ['pending', 'requested', 'confirmed'], 'cancelled', 'Cancelled: its order was ' . $how . ($by !== '' ? ' by ' . $by : '') . '.');
+            // ITS DEPOSIT LET GO with it, as Release does (`Deposit::cancelled()`).
+            if (Rental::move($id, ['pending', 'requested', 'confirmed'], 'cancelled', 'Cancelled: its order was ' . $how . ($by !== '' ? ' by ' . $by : '') . '.')) {
+                Deposit::cancelled($rental, null);
+            }
         }
     }
 
@@ -195,8 +198,7 @@ final class Lifecycle
             "SELECT * FROM rentals WHERE status = 'out' AND deposit_status = 'held' AND deposit_held_at IS NOT NULL AND hold_flagged_at IS NULL"
         )->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as $rental) {
-            $runsOut = (new \DateTimeImmutable((string) $rental['deposit_held_at'], new \DateTimeZone('UTC')))
-                ->modify('+' . self::HOLD_LASTS_DAYS . ' days')->setTimezone(Dates::zone())->format('Y-m-d');
+            $runsOut = (string) Deposit::runsOut($rental);
             if ($runsOut > $tomorrow || !self::claim1((int) $rental['id'], 'hold_flagged_at')) {
                 continue;
             }

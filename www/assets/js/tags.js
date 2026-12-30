@@ -54,7 +54,7 @@
             var kill = document.createElement('button');
             kill.type = 'button';
             kill.className = 'cms-form__tag-kill';
-            kill.setAttribute('aria-label', 'Remove ' + value);
+            kill.setAttribute('aria-label', (box.getAttribute('data-remove') || 'Remove {tag}').split('{tag}').join(value));
             kill.textContent = '×';
             kill.addEventListener('click', function () {
                 li.remove();

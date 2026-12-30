@@ -9,9 +9,11 @@ use Cms\Forms\Answers;
 use Cms\Forms\Captcha;
 use Cms\Forms\Appointments;
 use Cms\Forms\Embed;
+use Cms\Forms\Messages;
 use Cms\Forms\Notify;
 use Cms\Forms\FieldTypes;
 use Cms\Forms\Guard;
+use Cms\Forms\Quiz;
 use Cms\Forms\Sources;
 use Cms\Forms\Upload;
 use Cms\Helpers\Template;
@@ -22,6 +24,8 @@ use Cms\Models\Option;
 use Cms\SEO\Head;
 use Cms\Security\ClientIp;
 use Cms\Http\Cache;
+use Cms\Site\Language;
+use Cms\Site\Words;
 
 class FormController
 {
@@ -32,11 +36,18 @@ class FormController
      */
     public function handleSubmit(array $vars = []): void
     {
+        // IN THE LANGUAGE OF THE PAGE IT WAS SENT FROM, which its address names
+        // when that is the site's second (`Shortcode::renderForm()`).
+        $lang = $_GET['lang'] ?? '';
+        if (is_string($lang) && $lang !== '' && $lang === Language::prefix()) {
+            Language::draw($lang, true);
+        }
+
         $formId = (int) ($vars['id'] ?? 0);
         $form   = Form::find($formId);
 
         if ($form === null) {
-            $this->answer(false, 'Form not found.', 404, null, self::sourcePage());
+            $this->answer(false, Words::of('form_gone'), 404, null, self::sourcePage());
             return;
         }
 
@@ -94,7 +105,7 @@ class FormController
             }
         }
         if ($wantsCaptcha && !Captcha::passes()) {
-            $this->refuse($form, $fields, 'That answer was not right. Please try again.', 422, [], $meta);
+            $this->refuse($form, $fields, Words::of('captcha_wrong'), 422, [], $meta);
             return;
         }
 
@@ -150,6 +161,15 @@ class FormController
                 $this->turnAway($formId, $form, $fields, $turn, $meta);
                 return;
             }
+        }
+
+        // ── A FORM THAT OPENS SUPPORT TICKETS (`Tickets\Tickets`) ──────
+        // Its submission is a ticket, in the tickets' own pool: no inbox
+        // entry and no notification, and the browser goes on to the ticket's
+        // page. The files its file fields took go on the first message.
+        if (\Cms\Tickets\Tickets::isTicketForm($form)) {
+            $this->openTicket($form, $fields, $data, $admitted, $meta, $staff);
+            return;
         }
 
         // ── Take the appointment, BEFORE the submission is written ──
@@ -231,6 +251,12 @@ class FormController
         // marked, so the inbox can show it and leave it out.
         $testInbox = Notify::testInbox($form, $data);
 
+        // ── A QUIZ'S MARK (`Forms\Quiz`): its score and its result, from
+        // the answers kept, so a field logic hid counts nothing. Kept with the
+        // submission, in the notification and the confirmation, and shown in
+        // place of the thank-you message.
+        $quiz = Quiz::mark($form, $fields, $raw, $data);
+
         // ── Save submission ─────────────────────────────────────────
         // With the token it carried, so the same page cannot send it twice
         // (`Guard::screen()` refuses a token a received submission holds).
@@ -239,6 +265,8 @@ class FormController
             'user_agent'  => $meta['user_agent'],
             'token_hash'  => Guard::postedTokenHash($_POST),
             'is_test'     => $testInbox !== null,
+            'quiz_score'  => $quiz['score'] ?? null,
+            'quiz_result' => $quiz['result']['title'] ?? null,
         ]);
 
         // Tie each booking to the row that now exists, so deleting the
@@ -257,23 +285,77 @@ class FormController
 
         if ($recipients !== '' || $testInbox !== null) {
             \Cms\Mail\Mailer::clearResult();
-            FormSubmission::setNotified($submissionId, $this->sendNotification($form, $data, $recipients, $settings, $raw,
-                $meta + ['submission_id' => (string) $submissionId], $testInbox));
+            FormSubmission::setNotified($submissionId, Language::inOwn(fn (): bool => $this->sendNotification($form, $data, $recipients, $settings, $raw,
+                $meta + ['submission_id' => (string) $submissionId] + Notify::quizMeta($quiz), $testInbox)));
             FormSubmission::recordMail($submissionId, 'notification', \Cms\Mail\Mailer::lastResult());
         }
         // A CONFIRMATION TO THE SENDER, when the form has one: here, past
         // every spam check above, so no address a bot typed is written to.
         \Cms\Mail\Mailer::clearResult();
-        if (Notify::confirm($form, $data, $testInbox) !== null) {
+        if (Notify::confirm($form, $data, $testInbox, $quiz['result'] ?? null) !== null) {
             FormSubmission::recordMail($submissionId, 'confirmation', \Cms\Mail\Mailer::lastResult());
         }
         self::maybePurge();
 
-        $successMessage = $settings['success_message'] ?? 'Thank you! Your submission has been received.';
+        $successMessage = Messages::said($settings, 'success_message', 'form_thanks');
         // THE CONVERSION IS THIS ONE'S ALONE: a real submission, received,
         // and named by its stored id. A caught bot's thank-you (`turnAway()`)
         // and a refusal send none.
-        $this->answer(true, (string) $successMessage, 200, $form, $meta['source_page'], \Cms\Site\Google::conversionFor($form, $submissionId));
+        $this->answer(true, $successMessage, 200, $form, $meta['source_page'], \Cms\Site\Google::conversionFor($form, $submissionId),
+            $quiz['result'] ?? null);
+    }
+
+    /**
+     * A ticket form's submission, past every check a submission goes through:
+     * the ticket opened (`Tickets::fromForm()`), and the sender sent on to
+     * its page by its private link, which keeps the ticket in their browser.
+     * A script is given the link as a path on the site, the only kind of
+     * address the form's script goes to; with the ticket pages on a host name
+     * of their own, it goes on from there.
+     *
+     * @param array<string, mixed>       $form
+     * @param list<array<string, mixed>> $fields
+     * @param array<string, string>      $data
+     * @param array<string, array{kind: string, admitted: array<string, mixed>}> $admitted
+     * @param array<string, string>      $meta
+     */
+    private function openTicket(array $form, array $fields, array $data, array $admitted, array $meta, bool $staff): void
+    {
+        $pick = \Cms\Tickets\Tickets::pick($fields, $data);
+        if (!\Cms\Tickets\Text::validEmail($pick['email'])) {
+            $this->refuse($form, $fields, Words::of('form_answer_at'), 422, [], $meta);
+            return;
+        }
+        if (!$staff && !\Cms\Tickets\Tickets::allowed($meta['ip'], $pick['email'])) {
+            $this->refuse($form, $fields, Guard::message('rate_limited'), 429, [], $meta);
+            return;
+        }
+        // The files, read from where PHP left them; a drawn signature is not one.
+        $files = [];
+        foreach ($admitted as $name => $one) {
+            if ($one['kind'] === 'file' && array_key_exists($name, $data)) {
+                $bytes = @file_get_contents((string) $one['admitted']['tmp']);
+                if (is_string($bytes)) {
+                    $files[] = ['name' => (string) $one['admitted']['name'], 'bytes' => $bytes];
+                }
+            }
+        }
+        try {
+            $t = Language::inOwn(static fn (): array => \Cms\Tickets\Tickets::fromForm($form, $fields, $data, $meta, Guard::postedTokenHash($_POST), $files));
+        } catch (\Throwable $e) {
+            error_log('Tickets: a ticket from form #' . (int) $form['id'] . ' could not be opened: ' . $e->getMessage());
+            $this->refuse($form, $fields, Words::of('form_failed'), 500, [], $meta);
+            return;
+        }
+        $message = Messages::said(is_array($form['settings'] ?? null) ? $form['settings'] : [], 'success_message', 'form_thanks_ticket');
+        $accept  = strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? ''));
+        $ajax    = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest';
+        if ($ajax || str_contains($accept, 'application/json')) {
+            $this->jsonResponse(true, $message, 200, null, \Cms\Tickets\Portal::sitePath($t) . '?opened=1');
+            return;
+        }
+        Cache::noStore();
+        header('Location: ' . \Cms\Tickets\Portal::link($t) . '?opened=1', true, 303);
     }
 
     /**
@@ -331,7 +413,7 @@ class FormController
         }
 
         if (Guard::answersSent($turn, $settings)) {
-            $this->answer(true, (string) ($settings['success_message'] ?? 'Thank you! Your submission has been received.'),
+            $this->answer(true, Messages::said($settings, 'success_message', 'form_thanks'),
                 200, $form, $meta['source_page']);
             return;
         }
@@ -409,9 +491,8 @@ class FormController
         $page = explode('#', $page, 2)[0];
         if ($page !== '' && self::onSite($page) && !in_array($code, ['cross_site', 'token_invalid', 'flood'], true)) {
             $settings = is_array($form['settings'] ?? null) ? $form['settings'] : [];
-            $fix      = trim((string) ($settings['msg_fix'] ?? ''));
             $plain[''] = $plain !== []
-                ? ($fix !== '' ? $fix : 'Please check the highlighted fields and try again.')
+                ? Messages::said($settings, 'msg_fix', 'form_fix')
                 : html_entity_decode($message, ENT_QUOTES | ENT_HTML5, 'UTF-8');
             if (\Cms\Models\FormReturn::keep((int) ($form['id'] ?? 0), self::typed($fields), $plain)) {
                 Cache::noStore();
@@ -529,12 +610,12 @@ class FormController
         $error = null;
 
         if (!preg_match('~^data:image/png;base64,([A-Za-z0-9+/=]+)$~', trim($dataUrl), $m)) {
-            $error = 'That signature could not be read.';
+            $error = Words::of('form_signature_read');
             return null;
         }
         $bytes = base64_decode($m[1], true);
         if ($bytes === false || $bytes === '') {
-            $error = 'That signature could not be read.';
+            $error = Words::of('form_signature_read');
             return null;
         }
 
@@ -544,7 +625,7 @@ class FormController
             finfo_close($finfo);
         }
         if ($mime !== 'image/png' || strlen($bytes) > Upload::limitFor($field)) {
-            $error = 'That signature could not be stored.';
+            $error = Words::of('form_signature_kept');
             return null;
         }
 
@@ -566,7 +647,7 @@ class FormController
         $dir    = PUBLIC_PATH . '/uploads/private';
         if ((!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir))
             || @file_put_contents($dir . '/' . $stored, $admitted['bytes']) === false) {
-            $error = 'That signature could not be stored.';
+            $error = Words::of('form_signature_kept');
             return null;
         }
         // Readable by the site's group (a backup job, say), as an upload is.
@@ -583,6 +664,7 @@ class FormController
             'height'        => is_array($size) ? (int) $size[1] : null,
             'folder_id'     => null,
             'visibility'    => 'private',
+            'belongs_to'    => \Cms\Forms\Access::FILE,
             'alt_text'      => 'Signature drawn on a form',
         ]);
     }
@@ -647,8 +729,14 @@ class FormController
      * @param array<string, mixed>|null $form
      * @param array{event: string, form: int, id: string}|null $conversion
      */
-    private function answer(bool $success, string $message, int $status, ?array $form, string $sourcePage, ?array $conversion = null): void
+    private function answer(bool $success, string $message, int $status, ?array $form, string $sourcePage, ?array $conversion = null, ?array $result = null): void
     {
+        // A QUIZ'S RESULT, in place of the thank-you message (`Forms\Quiz`):
+        // the words a site's own script or page reads as the message, and the
+        // result itself for the CMS's own.
+        if ($success && $result !== null) {
+            $message = Quiz::text($result);
+        }
         $accept = strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? ''));
         $ajax   = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest';
         if ($ajax || str_contains($accept, 'application/json')) {
@@ -666,13 +754,13 @@ class FormController
                 $this->jsonResponse(true, $message, $status, null, $to);
                 return;
             }
-            $this->jsonResponse($success, $message, $status, $success ? $conversion : null);
+            $this->jsonResponse($success, $message, $status, $success ? $conversion : null, null, $success ? $result : null);
             return;
         }
 
         Cache::noStore();
         if ($success) {
-            $to = self::afterSend($form ?? [], $sourcePage);
+            $to = self::afterSend($form ?? [], $sourcePage, $result !== null ? Quiz::carry((int) ($form['id'] ?? 0), (string) $result['key']) : null);
             if ($to !== null) {
                 if ($conversion !== null) {
                     \Cms\Site\Google::sendAfterRedirect($conversion);
@@ -693,7 +781,7 @@ class FormController
         if ($success && $conversion !== null) {
             \Cms\Site\Google::sentHere($conversion);
         }
-        Head::set(['title' => $success ? 'Sent' : 'Not sent', 'robots' => 'noindex, nofollow']);
+        Head::set(['title' => Words::of($success ? 'form_sent' : 'form_not_sent_title'), 'robots' => 'noindex, nofollow']);
         $answer = [
             'success' => $success,
             // THE REASON, ESCAPED ONCE. The validator's messages come escaped
@@ -705,6 +793,8 @@ class FormController
             // without JavaScript sees, so `history.back()` would be a link
             // that does nothing; the browser's own Back keeps what was typed.
             'back'    => self::onSite($sourcePage) ? rtrim((string) BASE_URL, '/') . $sourcePage : rtrim((string) BASE_URL, '/') . '/',
+            // A quiz's result, drawn (`Quiz::html()`), in place of the message.
+            'result'  => $success && $result !== null ? Quiz::html($result) : null,
         ];
         ob_start();
         require Template::locate('form-answer.php');
@@ -715,7 +805,8 @@ class FormController
     /**
      * Where a browser goes after sending: the form's own address (Settings →
      * After submitting), else the page it was sent from, marked; null when
-     * there is neither. Only ever an address on this site — a path, or a full
+     * there is neither, with a quiz's result (`Quiz::carry()`) for the page it
+     * was sent from to show. Only ever an address on this site — a path, or a full
      * address on this site's own host — since the page it was sent from is
      * whatever the post says it was. AS A PATH: the browser stays on the host
      * it sent from, so a site answering on both `www.` and its bare name keeps
@@ -723,7 +814,7 @@ class FormController
      *
      * @param array<string, mixed> $form
      */
-    private static function afterSend(array $form, string $sourcePage): ?string
+    private static function afterSend(array $form, string $sourcePage, ?string $quiz = null): ?string
     {
         $own = self::ownAddress($form);
         if ($own !== null) {
@@ -735,7 +826,7 @@ class FormController
         $sourcePage = explode('#', $sourcePage, 2)[0];
         if (self::onSite($sourcePage)) {
             return self::pathOf($base . $sourcePage . (str_contains($sourcePage, '?') ? '&' : '?')
-                . 'sent=1&form=' . (int) ($form['id'] ?? 0));
+                . 'sent=1&form=' . (int) ($form['id'] ?? 0) . ($quiz !== null ? '&quiz=' . rawurlencode($quiz) : ''));
         }
         return null;
     }
@@ -789,8 +880,9 @@ class FormController
     /**
      * @param array{event: string, form: int, id: string, submission: int}|null $conversion a real submission's, for its script to send
      * @param string|null $redirect the form's after-sending page, a path, for its script to go to
+     * @param array<string, mixed>|null $result a quiz's result, for its script to draw in place of the message
      */
-    protected function jsonResponse(bool $success, string $message, int $httpCode = 200, ?array $conversion = null, ?string $redirect = null): void
+    protected function jsonResponse(bool $success, string $message, int $httpCode = 200, ?array $conversion = null, ?string $redirect = null, ?array $result = null): void
     {
         http_response_code($httpCode);
         header('Content-Type: application/json; charset=utf-8');
@@ -804,6 +896,9 @@ class FormController
         }
         if ($redirect !== null) {
             $answer['redirect'] = $redirect;
+        }
+        if ($result !== null) {
+            $answer['result'] = Quiz::forScript($result);
         }
         echo json_encode($answer);
     }

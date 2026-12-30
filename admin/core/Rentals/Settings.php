@@ -19,6 +19,9 @@ use Cms\Models\Option;
  *   hours          pickup and return on the days Business details says the
  *                  business is open or open by appointment (`open`), or on any
  *                  day (`any`). Open days.
+ *   due_by         the time a rental is due back by on its return day, 'HH:MM',
+ *                  on every day but one open by appointment (`Times::dueBy()`).
+ *                  The day's closing time in Business details when blank.
  *   hold_minutes   how long a paid-online basket's units are held while the
  *                  renter pays on Stripe's page. 35, the least: Stripe's page
  *                  lasts 30 minutes, and a card is never paid after its hold.
@@ -47,6 +50,11 @@ use Cms\Models\Option;
  *   ask_street     whether the checkout asks a rental's renter for their street
  *                  address, as it asks it for a delivery, and a staff rental
  *                  asks it too. No.
+ *   ask_place      whether a checkout of rentals alone asks for a billing
+ *                  country and province. They are asked with the street
+ *                  address, and with anything else in the basket, whatever
+ *                  this says; a rental's tax needs neither
+ *                  (`Checkout::taxPlace()`). No.
  *   ask_time       whether a pickup's time is asked, within the hours Business
  *                  details gives for the day. No.
  *   ask_jobsite    whether a pickup is asked where it will be used; a
@@ -56,20 +64,21 @@ final class Settings
 {
     public const PREFIX = 'rental_';
 
-    /** The counter's steps a Shop manager may be let take. */
+    /** The counter's steps a Shop manager may be let take, and the documents behind it (`DocumentController`). */
     public const MANAGER = [
         'checkout' => 'Check a rental out',
         'checkin'  => 'Check a rental in',
         'payments' => 'Record a payment taken in person',
         'release'  => 'Release a deposit',
         'keep'     => 'Keep part of a deposit, for damage or the charges at return',
-        'confirm'  => 'Confirm or decline a reservation request',
+        'confirm'  => 'Confirm, decline, move or cancel a rental',
         'delivery' => 'Quote a delivery fee',
         'rent'     => 'Add a rental for a walk-in or a phone call',
         'service'  => 'Put a unit out of service for some days, and back',
+        'documents' => 'Change the documents renters sign',
     ];
 
-    /** What a Shop manager may do when nothing is set: every step but keeping a deposit. */
+    /** What a Shop manager may do when nothing is set: every step but keeping a deposit and changing the documents, which they read. */
     public const MANAGER_DEFAULT = ['checkout', 'checkin', 'payments', 'release', 'confirm', 'delivery', 'rent', 'service'];
 
     public const DEFAULTS = [
@@ -77,6 +86,7 @@ final class Settings
         'rule'            => 'cheapest',
         'closed_free'     => '0',
         'hours'           => 'open',
+        'due_by'          => '',
         'hold_minutes'    => '35',
         'hold_days'       => '6',
         'deposit_cap'     => '0',
@@ -88,6 +98,7 @@ final class Settings
         'alert_email'     => '',
         'terms'           => '',
         'ask_street'      => '0',
+        'ask_place'       => '0',
         'ask_time'        => '0',
         'ask_jobsite'     => '0',
     ];
@@ -140,6 +151,14 @@ final class Settings
         return self::get('hours') !== 'any';
     }
 
+    /** The site's own time a rental is due back by, 'HH:MM'; null for each day's closing time. */
+    public static function dueBy(): ?string
+    {
+        $time = \Cms\Bookings\Schedule::time(self::get('due_by'));
+
+        return $time !== null ? substr($time, 0, 5) : null;
+    }
+
     public static function holdMinutes(): int
     {
         return max(self::LEAST_HOLD, min(1440, (int) self::get('hold_minutes')));
@@ -177,6 +196,19 @@ final class Settings
         return is_array($keys) ? array_values(array_intersect(array_keys(self::MANAGER), array_map('strval', $keys))) : self::MANAGER_DEFAULT;
     }
 
+    /**
+     * The documents' step alone let to a Shop manager or kept, the others as
+     * they are: a site with bookings and no rentals has it on Settings →
+     * Bookings.
+     */
+    public static function letDocuments(bool $let): void
+    {
+        $now = self::managerMay();
+        if (in_array('documents', $now, true) !== $let) {
+            Option::set(self::PREFIX . 'manager', json_encode(array_values($let ? [...$now, 'documents'] : array_diff($now, ['documents'])), JSON_THROW_ON_ERROR));
+        }
+    }
+
     /** Whether the account signed in may take a counter step: an administrator any, a Shop manager those `managerMay()` names. */
     public static function lets(string $step): bool
     {
@@ -187,6 +219,12 @@ final class Settings
     public static function asksStreet(): bool
     {
         return self::get('ask_street') === '1';
+    }
+
+    /** Whether a checkout of rentals alone asks for a billing country and province. */
+    public static function asksPlace(): bool
+    {
+        return self::get('ask_place') === '1';
     }
 
     /** Whether a pickup's time of day is asked. */

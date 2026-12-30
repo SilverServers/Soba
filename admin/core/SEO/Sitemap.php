@@ -312,7 +312,8 @@ class Sitemap
         $entries = [];
         foreach (self::languages() as $lang) {
             $loc = \Cms\Helpers\Url::home($lang);
-            if (!in_array($loc, $listed, true)) {
+            // Not while its own Page is Unlisted, which asks search engines to leave it out.
+            if (!in_array($loc, $listed, true) && !\Cms\Models\Page::frontUnlisted($lang)) {
                 $entries[] = ['loc' => $loc, 'lastmod' => self::frontLastmod($lang), 'alternates' => $pair];
             }
         }
@@ -446,8 +447,10 @@ class Sitemap
      */
     private static function termRows(string $taxonomyKey, bool $hierarchical, string $lang = ''): array
     {
-        // Only entries with pages of their own: a term's archive lists no other (`Registry::withPagesSql()`).
-        [$paged, $pagedTypes] = Registry::withPagesSql('p');
+        // Only entries with pages of their own: a term's archive lists no
+        // other (`Registry::withPagesSql()`), unless the theme has a page of
+        // its own for this taxonomy, which can list any.
+        [$paged, $pagedTypes] = \Cms\Helpers\Template::hasOwn('term', $taxonomyKey) ? ['', []] : Registry::withPagesSql('p');
         $stmt = Database::getInstance()->prepare(
             "SELECT ptr.term_id, MAX(p.updated_at) AS lastmod
                FROM post_term_relationships ptr
@@ -636,7 +639,8 @@ class Sitemap
         // page itself says not to.
         $where  = "post_type = :type AND " . \Cms\Models\Post::live('', $lang) . "
                    AND id NOT IN (SELECT post_id FROM post_meta
-                                   WHERE meta_key = '_seo_robots' AND meta_value LIKE '%noindex%')";
+                                   WHERE meta_key = '_seo_robots' AND meta_value LIKE '%noindex%')
+                   AND " . \Cms\Models\Post::notOffsiteSql();   // nor one published elsewhere: its page is the original's
 
         // Optional meta filter — e.g. 'entry' CT restricts sitemap to view=article only.
         $filterMeta = Registry::get($contentTypeKey)['sitemap_filter_meta'] ?? null;

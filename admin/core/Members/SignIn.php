@@ -7,13 +7,15 @@ namespace Cms\Members;
 use Cms\Database\Database;
 use Cms\Security\AccountLock;
 use Cms\Security\ClientIp;
+use Cms\Security\Passkeys;
 use Cms\Security\Throttle;
+use Cms\Site\Words;
 use PDO;
 
 /**
- * A MEMBER SIGNING IN WITH A PASSWORD, and the limits that make guessing it
- * worth nothing: the staff sign-in's, with their numbers (Security → Login
- * protection), counted in members' own rows (`member_sign_ins`,
+ * A MEMBER SIGNING IN, with a passkey or a password, and the limits that make
+ * guessing a password worth nothing: the admin sign-in's, with their numbers (Security →
+ * Protection), counted in members' own rows (`member_sign_ins`,
  * `member_lockouts`, migration 152) so a visitor guessing here never shuts
  * staff out of the admin from the same address, and the other way round.
  *
@@ -35,13 +37,14 @@ use PDO;
  * A wrong password and an unknown address say the same, and an unknown one is
  * checked against a hash anyway, as `Auth::attempt()` does, so the clock does
  * not say which addresses have accounts either.
+ *
+ * ── A PASSKEY ───────────────────────────────────────────────────────────────
+ * `Security\Passkeys`, a member's own (migration 191). A device's signature
+ * cannot be guessed, so no limit applies: one signs its member in while their
+ * address or their account is locked, and a refused one counts against neither.
  */
 final class SignIn
 {
-    public const WRONG     = 'That email address and password do not match.';
-    public const SUSPENDED = 'This account is suspended. Please get in touch with us.';
-    public const LOCKED    = 'Too many failed attempts on this account. Try again in {time}, or choose a new password from the link we have emailed.';
-
     /** Joins one address may make in an hour. */
     public const JOINS_PER_HOUR = 10;
 
@@ -89,7 +92,7 @@ final class SignIn
         if ((string) $row['status'] !== 'active') {
             self::record($id, $email, $key, 'suspended');
 
-            return ['member' => null, 'error' => self::SUSPENDED];
+            return ['member' => null, 'error' => Words::label('sign_in_suspended')];
         }
         if (\Cms\Auth\Password::needsRehash($hash)) {
             Member::setPassword($id, $password);
@@ -97,6 +100,33 @@ final class SignIn
         self::record($id, $email, $key, 'ok');
 
         return ['member' => Member::find($id), 'error' => null];
+    }
+
+    /**
+     * The member whose passkey answered, or the words for why nobody is signed in.
+     *
+     * @param array<string, mixed> $post the device's answer (`Passkeys::signIn()`)
+     * @return array{member: array<string, mixed>|null, error: string|null}
+     */
+    public static function byPasskey(array $post): array
+    {
+        $proved = Passkeys::signIn($post, Passkeys::MEMBERS);
+        $owner  = $proved['owner'] !== null ? Member::find($proved['owner']) : null;
+        $email  = (string) ($owner['email'] ?? '');
+        $id     = $owner !== null ? (int) $owner['id'] : null;
+        if ($proved['user'] === null || $owner === null) {
+            self::record($id, $email, ClientIp::key(), 'passkey_refused');
+
+            return ['member' => null, 'error' => Words::label('sign_in_passkey_refused')];
+        }
+        if ((string) $owner['status'] !== 'active') {
+            self::record($id, $email, ClientIp::key(), 'suspended');
+
+            return ['member' => null, 'error' => Words::label('sign_in_suspended')];
+        }
+        self::record($id, $email, ClientIp::key(), 'ok');
+
+        return ['member' => $owner, 'error' => null];
     }
 
     /** A sign-in that did not test a password here, by an emailed link, counted as one. */
@@ -161,7 +191,7 @@ final class SignIn
     /** The page's words for an account's lock, with the time left in them. */
     public static function lockMessage(array $lock): string
     {
-        return str_replace('{time}', Throttle::duration(Throttle::minutesLeft($lock)), self::LOCKED);
+        return Words::label('sign_in_locked_account', ['time' => Throttle::duration(Throttle::minutesLeft($lock))]);
     }
 
     /**
@@ -179,7 +209,7 @@ final class SignIn
             return self::lockMessage(self::lockAccount($email, $memberId, $a['minutes']));
         }
 
-        return self::WRONG;
+        return Words::label('sign_in_wrong');
     }
 
     /** @return array<string, mixed>|null */

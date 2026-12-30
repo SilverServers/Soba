@@ -25,7 +25,12 @@ use Cms\Security\Csrf;
  * and the row says which is which by what you click, rather than by a pair of
  * identically-weighted buttons in an actions column.
  *
+ * Someone who reads submissions and does not change forms (`Forms\Access`) has
+ * the one place: the title opens the submissions too, and there is nothing to
+ * add, copy or delete.
+ *
  * @var list<array<string, mixed>> $forms  id, title, submission_count, unread_count
+ * @var bool                       $mayChange
  * @var array<string, mixed>       $user
  */
 
@@ -47,7 +52,9 @@ ob_start();
         <div class="page__header-actions">
             <?php if ($forms !== []): ?>
                 <a class="btn" href="<?= h(Url::admin('forms/submissions')) ?>">All submissions</a>
-                <a class="btn btn--primary" href="<?= h(Url::admin('forms/new')) ?>">Add form</a>
+                <?php if ($mayChange): ?>
+                    <a class="btn btn--primary" href="<?= h(Url::admin('forms/new')) ?>">Add form</a>
+                <?php endif; ?>
             <?php endif; ?>
         </div>
     </div>
@@ -56,9 +63,11 @@ ob_start();
         <div class="empty">
             <?= icon('list-check', 'empty__glyph', '', 28) ?>
             <p class="empty__title">No forms yet</p>
-            <div class="empty__action">
-                <a class="btn btn--primary" href="<?= h(Url::admin('forms/new')) ?>">Add form</a>
-            </div>
+            <?php if ($mayChange): ?>
+                <div class="empty__action">
+                    <a class="btn btn--primary" href="<?= h(Url::admin('forms/new')) ?>">Add form</a>
+                </div>
+            <?php endif; ?>
         </div>
     <?php else: ?>
         <div class="list entry-list user-list form-list">
@@ -71,7 +80,7 @@ ob_start();
                 <div class="list__row">
                     <div class="entry-list__main">
                         <a class="list__row-link list__row-title"
-                           href="<?= h(Url::admin('forms/' . $formId . '/edit')) ?>"><?= h((string) $form['title']) ?></a>
+                           href="<?= h(Url::admin('forms/' . $formId . ($mayChange ? '/edit' : '/submissions'))) ?>"><?= h((string) $form['title']) ?></a>
                         <div class="list__row-sub">
                             Updated <?= h(Dates::short((string) $form['updated_at'])) ?>
                         </div>
@@ -126,16 +135,15 @@ ob_start();
                         <?php endif; ?>
                     </div>
 
+                    <?php if ($mayChange): ?>
                     <div class="list__row-actions">
-                        <?php // A FORM COPIED to start the next one: its fields
-                              // and settings, not its submissions or its place. ?>
-                        <form method="post" action="<?= h(Url::admin('forms/' . $formId . '/copy')) ?>">
-                            <?= Csrf::field() ?>
-                            <button type="submit" class="icon-btn"
-                                    data-tip="Copy form" aria-label="Copy form">
-                                <?= icon('copy', 'icon') ?>
-                            </button>
-                        </form>
+                        <?php // THE NEXT ONE STARTED FROM THIS (`Content\Copy`): a
+                              // new form's screen with its fields and settings,
+                              // nothing saved, not its submissions or its place. ?>
+                        <a class="icon-btn" href="<?= h(Url::admin('forms/new') . '?copy=' . $formId) ?>"
+                           data-tip="Copy form" aria-label="Copy form">
+                            <?= icon('copy', 'icon') ?>
+                        </a>
                         <form method="post"
                               action="<?= h(Url::admin('forms/' . $formId . '/delete')) ?>"
                               data-confirm="Delete the <?= h((string) $form['title']) ?> form?"
@@ -150,6 +158,7 @@ ob_start();
                             </button>
                         </form>
                     </div>
+                    <?php endif; ?>
                 </div>
             <?php endforeach; ?>
         </div>

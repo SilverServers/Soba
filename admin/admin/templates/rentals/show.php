@@ -7,10 +7,10 @@ use Cms\Helpers\Asset;
 use Cms\Helpers\Dates;
 use Cms\Helpers\Url;
 use Cms\Rentals\Agreement;
-use Cms\Rentals\Basket;
 use Cms\Rentals\Charges;
 use Cms\Rentals\Counter;
 use Cms\Rentals\Deposit;
+use Cms\Rentals\Times;
 use Cms\Security\Csrf;
 use Cms\Ui\RentalStatus;
 
@@ -66,7 +66,7 @@ ob_start();
     <div class="page__header">
         <div class="page__header-main">
             <h1 class="page__title">Rental #<?= $id ?></h1>
-            <p class="page__subtitle"><?= RentalStatus::render($status) ?> <?= h(Basket::spanWords((string) $rental['pickup_on'], (string) $rental['return_on'])) ?></p>
+            <p class="page__subtitle"><?= RentalStatus::render($status) ?> <span data-rental-span><?= h(Times::ofRental($rental)['words']) ?></span></p>
         </div>
     </div>
 
@@ -102,7 +102,7 @@ ob_start();
                     <div class="list__row" data-rental-line="<?= (int) $line['id'] ?>">
                         <div class="entry-list__main">
                             <span class="list__row-title"><?= h((string) $line['title']) ?><?= (int) $line['quantity'] > 1 ? ' × ' . (int) $line['quantity'] : '' ?></span>
-                            <div class="list__row-sub"><?= h(Basket::spanWords((string) $line['pickup_on'], (string) $line['return_on'])) ?> · <?= (int) $line['days'] ?> day<?= (int) $line['days'] === 1 ? '' : 's' ?> · <?= h(Money::format((int) $line['fee'])) ?></div>
+                            <div class="list__row-sub"><?= h(Times::ofRental($rental, $line)['words']) ?> · <?= (int) $line['days'] ?> day<?= (int) $line['days'] === 1 ? '' : 's' ?> · <?= h(Money::format((int) $line['fee'])) ?></div>
                             <div class="list__row-sub" data-rental-units>
                                 <?php foreach ($line['units'] as $u): ?>
                                     <span data-rental-unit="<?= (int) $u['unit_id'] ?>"><?= h((string) $u['number']) ?><?= (string) $u['serial'] !== '' ? ' (' . h((string) $u['serial']) . ')' : '' ?><?= $u['back_at'] !== null ? ', back ' . h((string) $u['back_as']) : ($u['out_at'] !== null ? ', out' : '') ?></span>
@@ -121,6 +121,9 @@ ob_start();
                     </div>
                 <?php endforeach; ?>
             </div>
+            <?php if (in_array($status, \Cms\Rentals\Move::FROM, true) && $may['confirm']): ?>
+                <div class="form-actions form-actions--bare"><a class="btn" href="<?= $act('move') ?>" data-rental-move><?= icon('calendar', 'icon icon--sm') ?>Change days or unit</a></div>
+            <?php endif; ?>
         </div>
 
         <?php if ($status === 'requested' && $may['confirm']): ?>
@@ -463,7 +466,7 @@ ob_start();
                         <div class="list__row" data-rental-signed="<?= (int) $s['id'] ?>">
                             <div class="entry-list__main">
                                 <a class="list__row-link list__row-title" href="<?= h(Url::admin('rentals/' . $id . '/documents/' . (int) $s['id'])) ?>"><?= h((string) $s['title']) ?> (PDF)</a>
-                                <div class="list__row-sub">Signed by <?= h((string) $s['name']) ?>, <?= (string) $s['signed_where'] === 'counter' ? 'at the counter' : 'at the checkout' ?>, version <?= h((string) $s['version']) ?></div>
+                                <div class="list__row-sub">Signed by <?= h((string) $s['name']) ?>, <?= h(\Cms\Documents\Signing::where((string) $s['signed_where'])) ?>, version <?= h((string) $s['version']) ?><?= $s['superseded_at'] !== null ? ', for the days it had before' : '' ?></div>
                             </div>
                         </div>
                     <?php endforeach; ?>
@@ -532,16 +535,19 @@ ob_start();
                 <?= panel_title('Deposit', 'rental-deposit') ?>
                 <div class="kv-list">
                     <div class="kv-list__row"><span class="kv-list__key">Deposit</span><span class="kv-list__val"><?= h(Money::format($deposit)) ?>, <?= h(['in_person' => 'taken in person', 'hold' => 'held on the card', 'charge' => 'charged and refunded'][(string) $rental['deposit_how']] ?? '') ?></span></div>
-                    <div class="kv-list__row"><span class="kv-list__key">Now</span><span class="kv-list__val" data-rental-deposit-now><?= h(Deposit::STATUSES[(string) $rental['deposit_status']] ?? '') ?><?= (int) $rental['deposit_kept'] > 0 ? ': ' . h(Money::format((int) $rental['deposit_kept'])) . ' kept' : '' ?></span></div>
+                    <div class="kv-list__row"><span class="kv-list__key">Now</span><span class="kv-list__val" data-rental-deposit-now><?= h(Deposit::STATUSES[(string) $rental['deposit_status']] ?? '') ?><?= Deposit::heldUntil($rental) !== '' ? ', until ' . h(Deposit::heldUntil($rental)) : '' ?><?= (int) $rental['deposit_kept'] > 0 ? ': ' . h(Money::format((int) $rental['deposit_kept'])) . ' kept' : '' ?></span></div>
                 </div>
-                <?php if (in_array((string) $rental['deposit_status'], ['held', 'charged', 'taken'], true) && $status === 'returned' && (string) ($rental['charges_status'] ?? '') !== 'due'): ?>
+                <?php // LET GO from any rental not out: one returned, its charges at
+                      // return settled, or one cancelled whose deposit Stripe would
+                      // not let go then. Part of it is kept only once it is back. ?>
+                <?php if (in_array((string) $rental['deposit_status'], ['held', 'charged', 'taken'], true) && $status !== 'out' && (string) ($rental['charges_status'] ?? '') !== 'due'): ?>
                     <?php if ($may['release']): ?>
                         <form method="post" action="<?= $act('deposit') ?>" class="form-actions form-actions--bare">
                             <?= Csrf::field() ?><input type="hidden" name="do" value="release">
                             <button class="btn" type="submit" data-rental-deposit-release>Release the deposit</button>
                         </form>
                     <?php endif; ?>
-                    <?php if ($may['keep']): ?>
+                    <?php if ($may['keep'] && $status === 'returned'): ?>
                         <form method="post" action="<?= $act('deposit') ?>" data-rental-deposit-keep-form>
                             <?= Csrf::field() ?><input type="hidden" name="do" value="keep">
                             <div class="form-grid form-grid--12">
@@ -607,7 +613,7 @@ ob_start();
         <?php if (in_array($status, ['pending', 'requested', 'confirmed'], true) && $may['confirm']): ?>
             <div class="form-card__section" data-rental-cancel>
                 <?= panel_title('Cancel', 'rental-cancel') ?>
-                <form method="post" action="<?= $act('cancel') ?>" data-confirm="Cancel this rental?" data-confirm-detail="Its units are free again. Money taken is refunded on its order." data-confirm-verb="Cancel it">
+                <form method="post" action="<?= $act('cancel') ?>" data-confirm="Cancel this rental?" data-confirm-detail="<?= h(implode(' ', array_filter(['Its units are free again.', Deposit::onCancel($rental), 'Money taken is refunded on its order.']))) ?>" data-confirm-verb="Cancel it">
                     <?= Csrf::field() ?>
                     <div class="field"><label class="label" for="f-cancel-why">Why</label><input class="input" type="text" id="f-cancel-why" name="reason"></div>
                     <button class="btn" type="submit" data-rental-cancel-go>Cancel the rental</button>

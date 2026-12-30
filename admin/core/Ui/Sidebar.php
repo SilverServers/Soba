@@ -237,6 +237,9 @@ final class Sidebar
             'group-bookings' => 'calendar-plus',
             // RENTALS: out and back, the Rentable archetype's own mark.
             'group-rentals'  => 'arrow-right-arrow-left',
+            // SUPPORT TICKETS: the help desk's headset. NOT `bell-concierge`,
+            // which is Business details, nor `comment`, the Assistant's.
+            'group-tickets'  => 'headphones',
             // Security GUARDS things. Not `shield-halved`, which System health
             // already wears one group up — two rows with one mark read as one.
             'group-security' => 'lock',
@@ -249,6 +252,10 @@ final class Sidebar
             'forms'          => 'list-check',
             'submissions'    => 'envelope',
             'spam'           => 'shield-halved',
+            // EVERY TICKET, as their group's mark: its first row.
+            'tickets'        => 'headphones',
+            // HOW TICKETS WORK (Tickets → Settings), the adjust mark.
+            'tickets-settings' => 'sliders',
             // A distinct mark from Library: two rows in the same section that
             // wear the same glyph are told apart only by reading them.
             'galleries'      => 'table-cells-large',
@@ -329,6 +336,9 @@ final class Sidebar
             // EVERY EMAIL SENT, a record kept in order: `list-ol`, as a history
             // is marked. NOT `mail`, which is Settings → Email.
             'email-log'      => 'list-ol',
+            // CODE A DEVELOPER WROTE FOR THIS SITE, run beside the CMS's own.
+            // NOT `terminal`, which is the Tools group itself.
+            'addons'         => 'laptop-code',
             'settings'       => 'sliders',
             // THE FRONT DESK: where a business meets the people it serves.
             'business'       => 'bell-concierge',
@@ -336,21 +346,12 @@ final class Sidebar
             // Security
             'security-overview' => 'binoculars',
             // The sign-in mark: the same glyph a sign-in wears in the log.
-            'login-protection'  => 'arrow-right-to-bracket',
-            // The second thing to have: the phone the code comes from.
-            'two-step'          => 'mobile',
-            // Sent by mail instead of typed.
-            'passwordless'      => 'paper-plane',
-            // A link with a lifespan, running down.
-            'temporary-access'  => 'stopwatch',
-            // The address bar's padlock.
-            'https'             => 'lock',
+            'signing-in'        => 'arrow-right-to-bracket',
+            // Who and what is shut out: an address in the sights.
+            'protection'        => 'location-crosshairs',
+            // Whoever is let in, and for how long.
+            'people-access'     => 'user-group',
             'activity-log'      => 'table-list',
-            // Who is shut out: an address in the sights.
-            'blocking'          => 'location-crosshairs',
-            // The CMS's own files against what shipped — the same mark a
-            // finding wears in the log.
-            'file-check'        => 'file',
             // ── PANEL-ONLY MARKS ───────────────────────────────────────────
             // Two aside panels have no nav row to borrow from, so their glyph
             // is declared here with everything else rather than inline at the
@@ -364,8 +365,12 @@ final class Sidebar
             'glyph'          => 'droplet',
             'entry-form'     => 'pen-to-square',
             'seo'            => 'magnifying-glass',
+            // Published elsewhere (`Post::offsite()`): it opens on another site.
+            'offsite'        => 'up-right-from-square',
             'permalinks'     => 'link',
             'words'          => 'quote-left',
+            // Settings → Fonts: the site's text, as it is set.
+            'fonts'          => 'align-left',
             // Settings → Branding: the site's own mark on the admin.
             'branding'       => 'star',
             'admin-themes'   => 'droplet',

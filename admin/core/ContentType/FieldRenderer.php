@@ -210,6 +210,43 @@ class FieldRenderer
         return $text;
     }
 
+    /** The types that take a starting value (`starting()`). */
+    public const STARTS = ['text', 'number', 'date', 'select', 'checkbox'];
+
+    /**
+     * WHAT A FIELD OF A NEW ENTRY OR TERM STARTS WITH, its `default`, as the
+     * field would keep it, or null: the form is opened with it filled in, and
+     * whoever adds the entry may change it. Only on a new one that starts from
+     * nothing: one already saved shows what it holds, empty included, and a
+     * copy what its original does. A default its field could not keep (a
+     * choice that is not one of its own, a word in a number box) is none, and
+     * a definition in code that has one is told so (`FieldOptions`).
+     *
+     * @param array<string, mixed> $field
+     */
+    public static function starting(array $field): ?string
+    {
+        $type  = $field['type'] ?? 'text';
+        $given = $field['default'] ?? null;
+        if (!in_array($type, self::STARTS, true) || !is_scalar($given) || $given === '') {
+            return null;
+        }
+
+        return match ($type) {
+            'checkbox' => in_array($given, [true, 1, '1'], true) ? '1' : null,
+            'number'   => is_numeric($given) ? (string) $given : null,
+            'date'     => self::isDay((string) $given) ? (string) $given : null,
+            'select'   => array_key_exists((string) $given, (array) ($field['options'] ?? [])) ? (string) $given : null,
+            default    => is_bool($given) ? null : (string) $given,
+        };
+    }
+
+    /** Whether it is a day as a date field keeps one: 2026-11-27. */
+    private static function isDay(string $day): bool
+    {
+        return preg_match('/^(\d{4})-(\d\d)-(\d\d)$/D', $day, $m) === 1 && checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
+    }
+
     /** The types whose stored value is HTML or JSON, which `plain()` must not touch. */
     private const NOT_PLAIN = ['rich_text', 'image', 'file', 'gallery', 'repeater', 'relationship', 'taxonomy'];
 
@@ -227,6 +264,7 @@ class FieldRenderer
             'number'       => self::renderNumber($name, $value, $field),
             'phone'        => self::renderPhone($name, $value, $field),
             'email'        => self::renderEmail($name, $value, $field),
+            'link'         => self::renderLink($name, $value, $field),
             'date'         => self::renderDate($name, $value, $field),
             'datetime'     => self::renderDatetime($name, $value, $field),
             'select'       => self::renderSelect($name, $value, $field),
@@ -306,6 +344,28 @@ class FieldRenderer
             . ' value="' . View::escape((string) ($value ?? '')) . '"'
             . self::placeholder($field)
             . '>';
+    }
+
+    /**
+     * A LINK: an http(s) address or a path on this site, in a text box (a
+     * `type="url"` box would refuse a path), with Open beside it opening the
+     * address in a new tab. Open follows what is typed (`admin.js`,
+     * `[data-link-field]`), shown only while it is an address the field keeps
+     * (`SEO\Redirects::isAllowedTarget()`, checked again on save).
+     */
+    private static function renderLink(string $name, mixed $value, array $field): string
+    {
+        $href = FieldDisplay::href(trim(self::plain((string) ($value ?? ''))));
+
+        return '<div class="input-row" data-link-field data-link-base="' . View::escape(rtrim(\Cms\Helpers\Url::public(''), '/')) . '">'
+            . '<input type="text" class="input" inputmode="url" spellcheck="false" autocomplete="off"'
+            . self::common($name, $field)
+            . ' value="' . View::escape((string) ($value ?? '')) . '"'
+            . self::placeholder($field)
+            . '>'
+            . '<a class="btn btn--sm" href="' . View::escape($href ?? '') . '" target="_blank" rel="noopener" data-link-open'
+            . ($href === null ? ' hidden' : '') . '>Open</a>'
+            . '</div>';
     }
 
     private static function renderTextarea(string $name, mixed $value, array $field): string
@@ -1495,6 +1555,12 @@ class FieldRenderer
         // AN EMAIL ADDRESS, checked as a form's email field is (`Forms\Answers`).
         if (($field['type'] ?? 'text') === 'email' && $typed !== '' && filter_var($typed, FILTER_VALIDATE_EMAIL) === false) {
             return "{$label} must be a valid email address.";
+        }
+        // A LINK, by a redirect's destination's rule (`SEO\Redirects::isAllowedTarget()`),
+        // as typed: `example.com` is neither an address nor a path, and is
+        // refused rather than kept as a path of this site.
+        if (($field['type'] ?? 'text') === 'link' && $typed !== '' && !\Cms\SEO\Redirects::isAllowedTarget(self::plain($typed))) {
+            return "{$label} must be a web address beginning with https://, or a path on this site beginning with /.";
         }
 
         // A PICTURE WITH NO ALT TEXT, while the site asks for it on every one

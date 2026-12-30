@@ -86,7 +86,7 @@ final class Board
         };
 
         $stmt = $pdo->prepare(
-            "SELECT lu.unit_id, l.pickup_on, l.return_on, lu.out_at, lu.back_at, l.title AS line, r.*
+            "SELECT lu.unit_id, lu.out_at, lu.back_at, l.title AS line, l.id AS line_id, l.pickup_on AS line_pickup, l.return_on AS line_return, r.*
                FROM rental_line_units lu JOIN rental_lines l ON l.id = lu.line_id JOIN rentals r ON r.id = l.rental_id
               WHERE r.status IN ('requested', 'confirmed', 'out', 'pending') AND (r.status <> 'pending' OR r.held_until > UTC_TIMESTAMP())
                 AND l.pickup_on <= ? AND (l.return_on >= ? OR (r.status = 'out' AND lu.back_at IS NULL))"
@@ -106,31 +106,32 @@ final class Board
             // A SEARCH CHOOSES THE BARS, never what is free: a unit is taken by every rental, found or not.
             $shown = $find === '' || self::found($r, $find);
             $out  = $r['status'] === 'out' && $r['out_at'] !== null && $r['back_at'] === null;
+            // THE DAYS OF ITS OWN LINE, which can be fewer than the whole rental's.
+            [$first, $back] = [(string) $r['line_pickup'], (string) $r['line_return']];
             $kind = match (true) {
-                $out && (string) $r['return_on'] === $today => 'due',
-                $out                                       => 'out',
-                $r['status'] === 'requested'               => 'requested',
-                default                                    => 'booked',
+                $out && $back === $today     => 'due',
+                $out                         => 'out',
+                $r['status'] === 'requested' => 'requested',
+                default                      => 'booked',
             };
             // HOW FAR THROUGH IT IS, for a rental out: its days gone by over all of them.
-            $span = max(1, (int) ((new \DateTimeImmutable((string) $r['return_on']))->diff(new \DateTimeImmutable((string) $r['pickup_on']))->days) + 1);
-            $gone = $out ? min($span, max(0, (int) ((new \DateTimeImmutable($today))->diff(new \DateTimeImmutable((string) $r['pickup_on']))->days) + 1)) : 0;
+            $span = max(1, (int) ((new \DateTimeImmutable($back))->diff(new \DateTimeImmutable($first))->days) + 1);
+            $gone = $out ? min($span, max(0, (int) ((new \DateTimeImmutable($today))->diff(new \DateTimeImmutable($first))->days) + 1)) : 0;
             $r['done'] = (int) round(100 * $gone / $span);
             $r['day_of'] = [$gone, $span];
             $post = $units[$unit];
-            if ($shown && ($b = $bar($kind, (string) $r['pickup_on'], (string) $r['return_on'], $r)) !== null) {
+            if ($shown && ($b = $bar($kind, $first, $back, $r)) !== null) {
                 // ITS LINE RUNS THROUGH TODAY across the days in view: all of a bar that ended before them, none of one after.
                 $through = $today < $from ? -1 : ($today > $last ? PHP_INT_MAX : $index[$today]);
                 $b['done'] = (int) round(100 * max(0, min($b['days'], $through - $b['at'] + 1)) / $b['days']);
                 $items[$post]['units'][$unit]['bars'][] = $b;
             }
-            if ($shown && $out && (string) $r['return_on'] < $today
-                && ($b = $bar('late', Availability::plusDays((string) $r['return_on'], 1), $today, $r)) !== null) {
+            if ($shown && $out && $back < $today && ($b = $bar('late', Availability::plusDays($back, 1), $today, $r)) !== null) {
                 $items[$post]['units'][$unit]['bars'][] = $b;
             }
-            $through = $out && (string) $r['return_on'] < $today ? $today : (string) $r['return_on'];
+            $through = $out && $back < $today ? $today : $back;
             foreach ($list as $day) {
-                if ($day >= (string) $r['pickup_on'] && $day <= $through) {
+                if ($day >= $first && $day <= $through) {
                     $items[$post]['units'][$unit]['taken'][$day] = true;
                 }
             }
@@ -173,13 +174,16 @@ final class Board
             $items = array_filter($items, static fn (array $i): bool => $i['units'] !== []);
         }
 
+        // Each month over its days: its name, and its short one for a month
+        // with too few days in the window to hold the name.
         $months = [];
         foreach ($list as $day) {
-            $name = (new \DateTimeImmutable($day))->format('F Y');
+            $date = new \DateTimeImmutable($day);
+            $name = $date->format('F Y');
             if ($months !== [] && $months[count($months) - 1]['name'] === $name) {
                 $months[count($months) - 1]['days']++;
             } else {
-                $months[] = ['name' => $name, 'days' => 1];
+                $months[] = ['name' => $name, 'short' => $date->format('M'), 'days' => 1];
             }
         }
 

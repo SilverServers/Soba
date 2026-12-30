@@ -11,6 +11,7 @@ use Cms\Helpers\Url;
  * @var list<array<string, mixed>>            $documents
  * @var array<int, int>                       $signed    document id => signatures
  * @var array{text: string, refused: bool}|null $said
+ * @var bool                                  $may       whether this account may change them (`Rentals\Settings::lets()`)
  */
 
 $for = static function (array $applies): string {
@@ -18,8 +19,21 @@ $for = static function (array $applies): string {
     if ($applies['rentals']) {
         $parts[] = 'Every rental';
     }
-    if ($applies['items'] !== []) {
-        $parts[] = count($applies['items']) . ' item' . (count($applies['items']) === 1 ? '' : 's');
+    if ($applies['bookings']) {
+        $parts[] = 'Every booking';
+    }
+    // WHAT EACH CHOSEN ONE IS: a rental's item, or an offering booked
+    // (`Bookings\Offering`), counted apart, as the document's screen names them.
+    $offerings = 0;
+    foreach ($applies['items'] as $id) {
+        $offerings += \Cms\Bookings\Offering::isType((string) (\Cms\Models\Post::find((int) $id)['post_type'] ?? '')) ? 1 : 0;
+    }
+    $items = count($applies['items']) - $offerings;
+    if ($items > 0) {
+        $parts[] = $items . ' item' . ($items === 1 ? '' : 's');
+    }
+    if ($offerings > 0) {
+        $parts[] = $offerings . ' offering' . ($offerings === 1 ? '' : 's');
     }
     if ($applies['terms'] !== []) {
         $parts[] = count($applies['terms']) . ' categor' . (count($applies['terms']) === 1 ? 'y' : 'ies');
@@ -37,11 +51,13 @@ ob_start();
             <h1 class="page__title">Documents</h1>
             <p class="page__subtitle">Signed in the checkout, or at the counter, and kept as PDFs.</p>
         </div>
+        <?php if ($may): ?>
         <div class="page__header-actions">
             <a class="btn btn--primary" href="<?= h(Url::admin('rentals/documents/new')) ?>" data-documents-new>
                 <?= icon('plus', 'icon icon--sm') ?>New document
             </a>
         </div>
+        <?php endif; ?>
     </div>
 
     <?php if ($said !== null): ?>
@@ -71,7 +87,7 @@ ob_start();
                         <span data-document-signed><?= (int) ($signed[(int) $d['id']] ?? 0) ?> signed</span>
                     </div>
                     <div class="list__row-actions">
-                        <a class="btn btn--sm" href="<?= h($href) ?>">Edit</a>
+                        <a class="btn btn--sm" href="<?= h($href) ?>"><?= $may ? 'Edit' : 'Read' ?></a>
                     </div>
                 </div>
             <?php endforeach; ?>

@@ -30,7 +30,11 @@ $meta       = \Cms\ContentType\ContentTypeSchema::kept((string) ($p['post_type']
 // A plain-text field as typed — `FieldRenderer::plain()`; each print below
 // escapes it once.
 $plain      = static fn (string $key): string => \Cms\ContentType\FieldRenderer::plain($meta[$key] ?? '');
-$url        = \Cms\Helpers\Url::entry($p, (string) \Cms\ContentType\Registry::publicSlug((string) ($cardType['key'] ?? $p['post_type'] ?? '')));
+// PUBLISHED ELSEWHERE (`Post::offsite()`): the card opens the original in a
+// new tab, says where under its title, and tells a screen reader so.
+$offsite    = \Cms\Models\Post::offsite($p);
+$url        = $offsite['url'] ?? \Cms\Helpers\Url::entry($p, (string) \Cms\ContentType\Registry::publicSlug((string) ($cardType['key'] ?? $p['post_type'] ?? '')));
+$newTab     = $offsite !== null ? ' target="_blank" rel="noopener"' : '';
 ?>
             <li class="post-list__item">
 
@@ -53,7 +57,7 @@ $url        = \Cms\Helpers\Url::entry($p, (string) \Cms\ContentType\Registry::pu
                              library, not an empty string. A CMS that collects
                              alt text and then throws it away on output is the
                              same lie as a field nothing renders. */ ?>
-                    <a class="post-list__media" href="<?= htmlspecialchars($url) ?>" tabindex="-1" aria-hidden="true">
+                    <a class="post-list__media" href="<?= htmlspecialchars($url) ?>"<?= $newTab ?> tabindex="-1" aria-hidden="true">
                         <?php // 96px wide: a phone's screen takes the smallest width. ?>
                         <?php $coverSet = $image !== null ? \Cms\Media\Sizes::srcset($image) : ''; ?>
                         <img src="<?= htmlspecialchars($cover) ?>"<?= $coverSet !== '' ? ' srcset="' . htmlspecialchars($coverSet) . '" sizes="96px"' : '' ?>
@@ -62,8 +66,12 @@ $url        = \Cms\Helpers\Url::entry($p, (string) \Cms\ContentType\Registry::pu
                 <?php endif; ?>
 
                 <h2 class="post-list__title">
-                    <a href="<?= htmlspecialchars($url) ?>"><?= htmlspecialchars($p['title']) ?></a><?= \Cms\Site\EditBar::pencil($p) ?>
+                    <a href="<?= htmlspecialchars($url) ?>"<?= $newTab ?>><?= htmlspecialchars($p['title']) ?><?php if ($offsite !== null): ?><span class="u-visually-hidden"> <?= htmlspecialchars(\Cms\Site\Words::of('elsewhere_opens', ['site' => $offsite['source']])) ?></span><?php endif; ?></a>
                 </h2>
+
+                <?php if ($offsite !== null): ?>
+                    <p class="post-list__meta post-list__offsite"><?= htmlspecialchars(\Cms\Site\Words::of('elsewhere_on', ['site' => $offsite['source']])) ?> <span aria-hidden="true">&#8599;</span></p>
+                <?php endif; ?>
 
                 <?php if ($isListing && !empty($meta['listing_subtitle'])): ?>
                     <p class="listing-subtitle"><?= htmlspecialchars($plain('listing_subtitle')) ?></p>

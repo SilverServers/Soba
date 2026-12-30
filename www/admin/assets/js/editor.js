@@ -116,15 +116,36 @@
   }());
   var STYLED_BLOCKS = Object.keys(STYLES).filter(function (t) { return t !== 'img' && t !== 'figure'; });
 
-  /** The innermost element round the caret whose tag the theme has styles for, or null. */
-  function themeStyledBlock(surface) {
+  /** Every element round the caret whose tag the theme has styles for, innermost first. */
+  function themeStyledBlocks(surface) {
     var sel = window.getSelection();
     var n = sel && sel.rangeCount ? sel.anchorNode : null;
+    var out = [];
     while (n && n !== surface) {
-      if (n.nodeType === 1 && STYLED_BLOCKS.indexOf(n.nodeName.toLowerCase()) !== -1) { return n; }
+      if (n.nodeType === 1 && STYLED_BLOCKS.indexOf(n.nodeName.toLowerCase()) !== -1) { out.push(n); }
       n = n.parentNode;
     }
-    return null;
+    return n === surface ? out : [];
+  }
+
+  // WHAT EACH IS CALLED in the Style menu when the caret is in more than one:
+  // an item and the list it is in, a cell, its row and its table.
+  var STYLED_NAMES = {
+    p: 'This paragraph', li: 'This item', dt: 'This item', dd: 'This item',
+    ul: 'The whole list', ol: 'The whole list', dl: 'The whole list',
+    blockquote: 'The whole quote', td: 'This cell', th: 'This cell', tr: 'This row', table: 'The whole table'
+  };
+  function styledName(el, others) {
+    var tag = el.nodeName.toLowerCase();
+    // A LIST IN A LIST: the outermost is the whole one, and an item that
+    // holds the list the caret is in is not the caret's own.
+    if (/^[uod]l$/.test(tag) && others.some(function (o) { return o !== el && /^[UOD]L$/.test(o.nodeName) && o.contains(el); })) {
+      return 'The list inside it';
+    }
+    if (tag === 'li' && others.some(function (o) { return o !== el && o.nodeName === 'LI' && el.contains(o); })) {
+      return 'The item it is in';
+    }
+    return STYLED_NAMES[tag] || (/^h[1-6]$/.test(tag) ? 'This heading' : 'This block');
   }
 
   /** Put one of its tag's styles on an element, taking off the others; '' takes them all off. */
@@ -887,9 +908,11 @@
           var at = caretOffset(surface);
           surface.focus();
           setCaretOffset(surface, at);
-          var el = themeStyledBlock(surface);
+          // "1:checklist" is the second block out from the caret, in that style.
+          var cut = styleSelect.value.indexOf(':');
+          var el = themeStyledBlocks(surface)[parseInt(styleSelect.value.slice(0, cut), 10)];
           if (el) {
-            setThemeStyle(el, styleSelect.value);
+            setThemeStyle(el, styleSelect.value.slice(cut + 1));
             textarea.value = htmlOut(surface);
             textarea.dispatchEvent(new Event('input', { bubbles: true }));
           }
@@ -1275,18 +1298,32 @@
         blockSelect.value = known ? block : 'p';
       }
       if (styleSelect) {
-        var styled = themeStyledBlock(surface);
-        var offered = styled ? (STYLES[styled.nodeName.toLowerCase()] || {}) : {};
+        // EACH STYLED BLOCK ROUND THE CARET, INNERMOST FIRST: with more than
+        // one, each is a group under its own name, so a list is styled from
+        // inside any of its items. The menu shows the innermost one's style, or
+        // the nearest that has one; another's own says it is on.
+        var styled = themeStyledBlocks(surface);
+        var wears = styled.map(themeStyleOf);
+        var shown = Math.max(0, wears.findIndex(function (c) { return c !== ''; }));
         styleSelect.innerHTML = '';
-        [['', 'No style']].concat(Object.keys(offered).map(function (c) { return [c, offered[c]]; }))
-          .forEach(function (pair) {
-            var o = document.createElement('option');
-            o.value = pair[0];
-            o.textContent = pair[1];
-            styleSelect.appendChild(o);
-          });
-        styleSelect.value = styled ? themeStyleOf(styled) : '';
-        styleSelect.disabled = !styled;
+        (styled.length ? styled : [null]).forEach(function (el, i) {
+          var offered = el ? (STYLES[el.nodeName.toLowerCase()] || {}) : {};
+          var into = styleSelect;
+          if (styled.length > 1) {
+            into = document.createElement('optgroup');
+            into.label = styledName(el, styled);
+            styleSelect.appendChild(into);
+          }
+          [['', 'No style']].concat(Object.keys(offered).map(function (c) { return [c, offered[c]]; }))
+            .forEach(function (pair) {
+              var o = document.createElement('option');
+              o.value = i + ':' + pair[0];
+              o.textContent = pair[1] + (i !== shown && pair[0] !== '' && pair[0] === wears[i] ? ' (on)' : '');
+              into.appendChild(o);
+            });
+        });
+        styleSelect.value = shown + ':' + (wears[shown] || '');
+        styleSelect.disabled = !styled.length;
       }
 
       // WHICH ALIGNMENT THE SELECTION ALREADY HAS. Reported from the first

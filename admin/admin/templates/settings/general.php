@@ -146,11 +146,6 @@ $now         = time();
                         </p>
                     </div>
 
-                    <div class="field">
-                        <label class="label" for="f-admin-email">Administrator email</label>
-                        <input class="input" type="email" id="f-admin-email" name="admin_email"
-                               value="<?= h($opt('admin_email')) ?>">
-                    </div>
                     <?php // THE LANGUAGE THE PAGES ARE WRITTEN IN, said to the
                           // visitor's browser and screen reader as `<html lang>`
                           // (`Site\Language`). The admin stays in English. ?>
@@ -385,7 +380,7 @@ $now         = time();
                         Captcha field. To ask none anywhere, choose Never and None.</p>
 
                     <?php // THE SIGN-IN PAGES' QUESTION: the setting Security →
-                          // Blocking → CAPTCHA keeps, here too, where spam
+                          // Protection → CAPTCHA keeps, here too, where spam
                           // protection is set (`Security\Challenge`). ?>
                     <div class="field field--narrow">
                         <label class="label" for="f-signin-question">Sign-in pages</label>
@@ -401,7 +396,7 @@ $now         = time();
                             Sign in, lost password and its reset, and the emailed sign-in. After a failed attempt
                             from the same address, or at every sign-in. Always the built-in question, never a
                             service's. The same choice as
-                            <a class="link" href="<?= h(Url::admin('security/blocking') . '?tab=captcha') ?>">Security → Blocking → CAPTCHA</a>.<?php
+                            <a class="link" href="<?= h(\Cms\Ui\SecurityScreens::href('captcha')) ?>">Security → Protection → CAPTCHA</a>.<?php
                             if (!empty($signInRefused)): ?>
                             <a class="link" href="<?= h(Url::admin('confirm') . '?return=' . rawurlencode('/admin/settings/general')) ?>">Confirm your password</a>, then change it.<?php
                             endif; ?><?= \Cms\Auth\Auth::enforcesPasswordChanges() ? '' : ' This is a development install: it never asks the question, because its test tools sign in by script.' ?>

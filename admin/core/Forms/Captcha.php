@@ -6,6 +6,7 @@ namespace Cms\Forms;
 
 use Cms\Database\Database;
 use Cms\Models\Option;
+use Cms\Site\Words;
 
 /**
  * CAPTCHA — three providers, one of which needs nothing from anybody.
@@ -178,12 +179,10 @@ final class Captcha
     {
         // SMALL NUMBERS, WRITTEN AS WORDS ON ONE SIDE. A visitor should answer
         // without thinking; a naive scraper matching /\d+ \+ \d+/ should not.
-        $words = ['zero', 'one', 'two', 'three', 'four', 'five',
-                  'six', 'seven', 'eight', 'nine', 'ten'];
         $a = random_int(1, 9);
         $b = random_int(1, 9);
 
-        $question = 'What is ' . $words[$a] . ' plus ' . $b . '?';
+        $question = Words::label('captcha_question', ['a' => Words::label('number_' . $a), 'b' => $b]);
 
         return [self::seal($a + $b, bin2hex(random_bytes(16)), time() + self::TTL), $question];
     }

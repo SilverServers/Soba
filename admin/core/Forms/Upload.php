@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Forms;
 
 use Cms\Models\Media;
+use Cms\Site\Words;
 
 /**
  * WHAT A STRANGER IS ALLOWED TO PUT ON YOUR SERVER.
@@ -67,7 +68,7 @@ final class Upload
     /** What each kind is called to a visitor: Word is two extensions, one name. */
     private const NAMES = [
         'jpg' => 'JPG', 'png' => 'PNG', 'gif' => 'GIF', 'webp' => 'WebP', 'pdf' => 'PDF',
-        'txt' => 'text', 'csv' => 'CSV', 'doc' => 'Word', 'docx' => 'Word',
+        'csv' => 'CSV', 'doc' => 'Word', 'docx' => 'Word',
     ];
 
     /**
@@ -122,23 +123,47 @@ final class Upload
             return '';
         }
         $names = array_values(array_unique(array_map(
-            static fn (string $ext): string => self::NAMES[$ext] ?? strtoupper($ext),
+            static fn (string $ext): string => $ext === 'txt' ? Words::of('form_file_text') : (self::NAMES[$ext] ?? strtoupper($ext)),
             self::allowedFor($field)
         )));
         $last = array_pop($names);
 
-        return $names === [] ? (string) $last : implode(', ', $names) . ' or ' . $last;
+        return $names === [] ? (string) $last : Words::of('list_or', ['list' => implode(', ', $names), 'last' => $last]);
     }
 
-    /** The limit in force for one field: its own, clamped to ours. */
+    /** The limit in force for one field: its own, clamped to ours and to what PHP takes here. */
     public static function limitFor(array $field): int
     {
-        $mb = (float) ($field['max'] ?? 0);
-        if ($mb <= 0) {
-            return self::MAX_BYTES;
-        }
+        $most = min(self::MAX_BYTES, self::phpMost());
+        $mb   = (float) ($field['max'] ?? 0);
 
-        return (int) min(self::MAX_BYTES, $mb * 1024 * 1024);
+        return $mb <= 0 ? $most : (int) min($most, $mb * 1024 * 1024);
+    }
+
+    /**
+     * The most one file can be on this server, by PHP's own two settings
+     * (`upload_max_filesize` and `post_max_size`): often 2 or 8 MB on shared
+     * hosting, whatever the CMS would take. Neither set is no limit.
+     */
+    public static function phpMost(): int
+    {
+        return min(array_map(static function (string $setting): int {
+            $size = trim((string) ini_get($setting));
+            $n    = (int) $size;
+
+            return $n <= 0 ? PHP_INT_MAX : $n * match (strtolower(substr($size, -1))) {
+                'g'     => 1073741824,
+                'm'     => 1048576,
+                'k'     => 1024,
+                default => 1,
+            };
+        }, ['upload_max_filesize', 'post_max_size']));
+    }
+
+    /** Why a file over this field's limit is refused, for the visitor. */
+    public static function tooLarge(array $field): string
+    {
+        return Words::of('form_file_over', ['size' => (string) round(self::limitFor($field) / 1024 / 1024, 1)]);
     }
 
     /** Why a file of a kind this field does not take is refused, for the visitor. */
@@ -146,8 +171,8 @@ final class Upload
     {
         $names = self::namesFor($field);
 
-        return $names === '' ? 'That kind of file is not accepted.'
-            : 'That kind of file is not accepted here. It takes ' . $names . ' files.';
+        return $names === '' ? Words::of('form_file_kind')
+            : Words::of('form_file_takes', ['kinds' => $names]);
     }
 
     /**
@@ -194,8 +219,8 @@ final class Upload
             // staring at a form needs to be told which limit they hit rather
             // than "upload failed".
             $error = $code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE
-                ? 'That file is too large.'
-                : 'That file could not be uploaded.';
+                ? Words::of('form_file_large')
+                : Words::of('form_file_failed');
             return null;
         }
 
@@ -204,13 +229,12 @@ final class Upload
         // upload from a path the request talked PHP into naming — the whole
         // point of the function.
         if ($tmp === '' || !is_uploaded_file($tmp)) {
-            $error = 'That file could not be uploaded.';
+            $error = Words::of('form_file_failed');
             return null;
         }
 
-        $limit = self::limitFor($field);
-        if ((int) ($file['size'] ?? 0) > $limit) {
-            $error = 'That file is larger than ' . round($limit / 1024 / 1024, 1) . ' MB.';
+        if ((int) ($file['size'] ?? 0) > self::limitFor($field)) {
+            $error = self::tooLarge($field);
             return null;
         }
 
@@ -255,11 +279,11 @@ final class Upload
         // uploads directory is a directory anybody can walk.
         $dir = PUBLIC_PATH . '/uploads/private';
         if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
-            $error = 'That file could not be stored.';
+            $error = Words::of('form_file_kept');
             return null;
         }
         if (!move_uploaded_file($tmp, $dir . '/' . $stored)) {
-            $error = 'That file could not be stored.';
+            $error = Words::of('form_file_kept');
             return null;
         }
         // A PHOTO LOSES WHAT IT SAYS ABOUT ITS SENDER: where it was taken,
@@ -267,7 +291,7 @@ final class Upload
         // cannot be read is not kept.
         if (!\Cms\Media\Optimizer::scrub($dir . '/' . $stored, $mime)) {
             @unlink($dir . '/' . $stored);
-            $error = 'That picture could not be read.';
+            $error = Words::of('form_picture_read');
             return null;
         }
 
@@ -289,6 +313,7 @@ final class Upload
             'height'        => $height,
             'folder_id'     => null,
             'visibility'    => 'private',
+            'belongs_to'    => Access::FILE,
             // The alt text a visitor did not write. Naming the form it arrived
             // from is more use in the library than an empty string.
             'alt_text'      => 'Uploaded through a form',

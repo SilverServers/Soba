@@ -57,8 +57,9 @@ ob_start();
             <?= Csrf::field() ?>
             <div class="form-main">
                 <div class="form-card">
+                    <?php $given = $typed; // `wording.php` takes a `$typed` of its own ?>
                     <?php foreach ($documents as $doc): ?>
-                        <?php $did = (int) $doc['id']; $in = is_array($typed[$did] ?? null) ? $typed[$did] : []; ?>
+                        <?php $did = (int) $doc['id']; $in = is_array($given[$did] ?? null) ? $given[$did] : []; ?>
                         <div class="form-card__section" data-sign-document="<?= $did ?>">
                             <h2 class="form-card__title"><?= icon('file-pdf', 'icon icon--sm') ?><?= h((string) $doc['title']) ?></h2>
                             <input type="hidden" name="doc[<?= $did ?>][version]" value="<?= h((string) $doc['version']) ?>">

@@ -221,7 +221,8 @@ final class Variation
     }
 
     /**
-     * Take `$quantity` off one variant, atomically. True if it was taken.
+     * Take `$quantity` off one variant, atomically: how many came off it, 0
+     * when it is not counted, or null when there are not enough.
      *
      * ── THE GUARD IS IN THE WHERE ───────────────────────────────────────────
      * `Commerce\Stock` has the argument and this is the same statement one
@@ -229,11 +230,11 @@ final class Variation
      * decide it is fine, and both write 0. `rowCount()` is what decides, and it
      * decides once.
      */
-    public static function take(int $id, int $quantity): bool
+    public static function take(int $id, int $quantity): ?int
     {
         self::$primed = [];
         if ($quantity <= 0) {
-            return true;
+            return 0;
         }
 
         $stmt = Database::getInstance()->prepare(
@@ -249,48 +250,15 @@ final class Variation
             self::syncStatus($id);
             self::logged($id, -$quantity);
 
-            return true;
+            return $quantity;
         }
 
         // NOT COUNTING IS NOT THE SAME AS NOT HAVING. A variant with
-        // `manage_stock` off matches nothing above and must still sell.
+        // `manage_stock` off matches nothing above and must still sell, giving
+        // up none.
         $row = self::find($id);
 
-        return $row !== null && empty($row['manage_stock']);
-    }
-
-    /**
-     * Option rows written as given, for a product copied from another
-     * (`ContentTypeController::handleCopy()`): every column but the id, and the
-     * copy's own product. A counted option with nothing in it is sold out.
-     *
-     * @param list<array<string, mixed>> $rows
-     */
-    public static function copyRows(int $postId, array $rows): void
-    {
-        self::$primed = [];
-        $stmt = Database::getInstance()->prepare(
-            'INSERT INTO product_variations
-                (post_id, label, terms, sku, price, sale_price, manage_stock, stock_qty, stock_status, image_id, sort_order)
-             VALUES (:p, :l, :t, :s, :pr, :sp, :m, :q, :st, :i, :o)'
-        );
-        foreach ($rows as $row) {
-            $managed = !empty($row['manage_stock']);
-            $qty     = (int) ($row['stock_qty'] ?? 0);
-            $stmt->execute([
-                ':p'  => $postId,
-                ':l'  => (string) $row['label'],
-                ':t'  => $row['terms'] ?? null,
-                ':s'  => (string) ($row['sku'] ?? ''),
-                ':pr' => $row['price'] ?? null,
-                ':sp' => $row['sale_price'] ?? null,
-                ':m'  => $managed ? 1 : 0,
-                ':q'  => $qty,
-                ':st' => $managed && $qty <= 0 ? Product::OUT_OF_STOCK : (string) ($row['stock_status'] ?? Product::IN_STOCK),
-                ':i'  => $row['image_id'] ?? null,
-                ':o'  => (int) ($row['sort_order'] ?? 0),
-            ]);
-        }
+        return $row !== null && empty($row['manage_stock']) ? 0 : null;
     }
 
     /** Put `$quantity` back. */

@@ -30,7 +30,7 @@ use Cms\Models\Option;
  * of two forms:
  *
  *   AS FIELDS, sent like every other message the CMS sends (`Mailer::send()`,
- *   through Settings → Email or config.php's Brevo):
+ *   through Settings → Email or the way config.php names):
  *       ['subject'       => …, the subject, one line
  *        'text'          => …, the plain-text body
  *        'reply_to'      => …, 'reply_to_name' => …,
@@ -38,8 +38,8 @@ use Cms\Models\Option;
  *        'to_names'      => [address => name, …]], optional
  *   A subject or Reply-To left out is the CMS's own for the form.
  *
- *   RAW, exactly as written, through the server's own mail program
- *   (`Mailer::sendRaw()`): ['subject' (ready for mail()), 'headers', 'body',
+ *   RAW, exactly as written, through the server's own mail program, or the
+ *   site's Microsoft 365 mailbox (`Mailer::sendRaw()`): ['subject' (ready for mail()), 'headers', 'body',
  *   'envelope_from']. A message with `headers` or `body` is this form.
  *
  * A site's own lead forms can go out as its approved lead email this way.
@@ -62,7 +62,11 @@ use Cms\Models\Option;
  * in, to the address in the Reply-to field, and a test's to the test inbox.
  * Both handlers call it only for a submission that passed the spam checks,
  * so the site writes to no address a bot typed in, and a blank message sends
- * none.
+ * none. A quiz's result goes under the message (`Forms\Quiz::text()`).
+ *
+ * A QUIZ (`Forms\Quiz`): the notification says its score, by points, and
+ * the result the taker was shown, from `meta` (`quizMeta()`), which a site's
+ * composer gets too: `quiz` (its kind), `quiz_score` and `quiz_result`.
  */
 final class Notify
 {
@@ -122,7 +126,7 @@ final class Notify
      * @param array<string, mixed> $form
      * @param array<string, mixed> $data what was stored, name => text
      */
-    public static function confirm(array $form, array $data, ?string $testInbox = null): ?bool
+    public static function confirm(array $form, array $data, ?string $testInbox = null, ?array $result = null): ?bool
     {
         $settings = is_array($form['settings'] ?? null) ? $form['settings'] : [];
         $message  = trim((string) ($settings['confirm_message'] ?? ''));
@@ -134,7 +138,29 @@ final class Notify
         $recipients = array_values(array_filter(array_map('trim', explode(',', (string) ($settings['recipients'] ?? ''))), 'strlen'));
 
         return Mailer::send([$to], $subject !== '' ? $subject : 'Received: ' . (string) ($form['title'] ?? ''),
-            self::fill($message, $data, $form), $recipients !== [] ? ['reply_to' => $recipients[0]] : []);
+            self::fill($message, $data, $form) . ($result !== null ? "\n\n" . Quiz::text($result) : ''),
+            $recipients !== [] ? ['reply_to' => $recipients[0]] : []);
+    }
+
+    /**
+     * A quiz's mark as a notification's `meta`: its kind, its score by
+     * points, and the title of the result shown ('' for none). Nothing for a
+     * form that is not a quiz.
+     *
+     * @param array{score: ?int, result: ?array<string, mixed>}|null $quiz `Quiz::mark()`
+     * @return array<string, string>
+     */
+    public static function quizMeta(?array $quiz, string $kind = ''): array
+    {
+        if ($quiz === null) {
+            return [];
+        }
+
+        return [
+            'quiz'        => $kind !== '' ? $kind : ($quiz['score'] !== null ? 'points' : 'outcome'),
+            'quiz_score'  => $quiz['score'] !== null ? (string) $quiz['score'] : '',
+            'quiz_result' => (string) ($quiz['result']['title'] ?? ''),
+        ];
     }
 
     /**
@@ -186,6 +212,13 @@ final class Notify
             'submission_id' => (string) (int) $submission['id'],
             'resent'       => '1',
         ];
+        // A QUIZ'S MARK AS IT WAS KEPT, not marked again by a form changed since.
+        if (Quiz::kind($form) !== '' || ($submission['quiz_score'] ?? null) !== null || ($submission['quiz_result'] ?? null) !== null) {
+            $meta += self::quizMeta([
+                'score'  => ($submission['quiz_score'] ?? null) !== null ? (int) $submission['quiz_score'] : null,
+                'result' => ($submission['quiz_result'] ?? null) !== null ? ['title' => (string) $submission['quiz_result']] : null,
+            ], ($submission['quiz_score'] ?? null) !== null ? 'points' : Quiz::kind($form));
+        }
         $sent = self::send($form, $data, $data, $meta, $inbox);
         \Cms\Models\FormSubmission::setNotified((int) $submission['id'], $sent);
 
@@ -321,7 +354,15 @@ final class Notify
         foreach ($data as $key => $value) {
             $text  = is_array($value) ? implode(', ', $value) : (string) $value;
             $text  = in_array($types[$key] ?? '', ['file', 'signature'], true) ? self::fileAnswer($text) : $text;
-            $body .= ($labels[$key] ?? $key) . ': ' . $text . "\n";
+            $body .= Answers::before($labels[$key] ?? (string) $key) . $text . "\n";
+        }
+        // A QUIZ'S MARK, after the answers it came from.
+        if (($meta['quiz'] ?? '') !== '') {
+            $body .= "\n";
+            if (($meta['quiz_score'] ?? '') !== '') {
+                $body .= 'Score: ' . $meta['quiz_score'] . "\n";
+            }
+            $body .= 'Result: ' . (($meta['quiz_result'] ?? '') !== '' ? $meta['quiz_result'] : 'none of the results') . "\n";
         }
         $body .= "\n" . str_repeat('-', 50) . "\n";
         // THE SITE'S CLOCK, as the submissions screen shows it (`Dates`), and
